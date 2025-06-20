@@ -1,0 +1,1657 @@
+%PDF-1.4
+%âãÏÓ
+
+1 0 obj
+<< 
+  /Type /Catalog
+  /Outlines 2 0 R
+  /Pages 3 0 R
+>>
+endobj
+
+2 0 obj
+<<
+  /Type /Outlines
+  /Count 0
+>>
+endobj
+
+3 0 obj
+<<
+  /Type /Pages
+  /Kids [ 4 0 R ]
+  /Count 1
+>>
+endobj
+
+4 0 obj
+<<
+  /Type /Page
+  /Parent 3 0 R
+  /MediaBox [ 0 0 612 792 ]
+  /CropBox [ 125 251 486 540 ]
+  /Contents 5 0 R
+  /Resources 7 0 R
+>>
+endobj
+
+5 0 obj
+<<
+  /Length 6 0 R
+>>
+stream
+% 124 250 363 291 Re f
+% Convert origin to upper-left of area
+  1 0 0 1 0 792 cm
+  1 0 0 1 125 -251 cm
+  0.24 0 0 -0.24 0 0 cm
+  /F1 11.7818 Tf
+  0.996078 0.996078 0.996078 rg
+  q         % Save state for clipping to plot area
+  142 18 1338 1096 re
+  W
+  f
+% Axis x: grid line attributes
+  0.678431 0.847059 0.901961 RG
+  1 w
+  [ 1 ] 0 d
+  0 j
+  0 J
+
+% Axis x: major grid line segments
+    143.0000    20.0000 m   143.0000  1111.0000 l s
+    476.5000    20.0000 m   476.5000  1111.0000 l s
+    810.0000    20.0000 m   810.0000  1111.0000 l s
+   1143.5000    20.0000 m  1143.5000  1111.0000 l s
+   1477.0000    20.0000 m  1477.0000  1111.0000 l s
+  0.678431 0.847059 0.901961 RG
+  1 w
+  [ 1 ] 0 d
+  0 j
+  0 J
+
+% Axis x: minor grid line segments
+    309.7500    20.0000 m   309.7500  1111.0000 l s
+    643.2500    20.0000 m   643.2500  1111.0000 l s
+    976.7500    20.0000 m   976.7500  1111.0000 l s
+   1310.2500    20.0000 m  1310.2500  1111.0000 l s
+% Axis y: grid line attributes
+  0.678431 0.847059 0.901961 RG
+  1 w
+  [ 1 ] 0 d
+  0 j
+  0 J
+
+% Axis y: major grid line segments
+    144.0000   159.9216 m  1477.0000   159.9216 l s
+    144.0000   107.4753 m  1477.0000   107.4753 l s
+    144.0000    55.0291 m  1477.0000    55.0291 l s
+  0.678431 0.847059 0.901961 RG
+  1 w
+  [ 1 ] 0 d
+  0 j
+  0 J
+
+% Axis y: minor grid line segments
+    144.0000   133.6984 m  1477.0000   133.6984 l s
+    144.0000    81.2522 m  1477.0000    81.2522 l s
+% Axis temp: grid line attributes
+  0.678431 0.847059 0.901961 RG
+  1 w
+  [ 1 ] 0 d
+  0 j
+  0 J
+
+% Axis temp: major grid line segments
+    144.0000   328.8530 m  1477.0000   328.8530 l s
+    144.0000   286.0931 m  1477.0000   286.0931 l s
+    144.0000   243.3333 m  1477.0000   243.3333 l s
+  0.678431 0.847059 0.901961 RG
+  1 w
+  [ 1 ] 0 d
+  0 j
+  0 J
+
+% Axis temp: minor grid line segments
+    144.0000   350.2329 m  1477.0000   350.2329 l s
+    144.0000   307.4730 m  1477.0000   307.4730 l s
+    144.0000   264.7132 m  1477.0000   264.7132 l s
+    144.0000   221.9534 m  1477.0000   221.9534 l s
+% Axis pressure: grid line attributes
+  0.678431 0.847059 0.901961 RG
+  1 w
+  [ 1 ] 0 d
+  0 j
+  0 J
+
+% Axis pressure: major grid line segments
+    144.0000   522.3710 m  1477.0000   522.3710 l s
+    144.0000   481.7253 m  1477.0000   481.7253 l s
+    144.0000   441.0795 m  1477.0000   441.0795 l s
+    144.0000   400.4337 m  1477.0000   400.4337 l s
+  0.678431 0.847059 0.901961 RG
+  1 w
+  [ 1 ] 0 d
+  0 j
+  0 J
+
+% Axis pressure: minor grid line segments
+    144.0000   542.6939 m  1477.0000   542.6939 l s
+    144.0000   502.0481 m  1477.0000   502.0481 l s
+    144.0000   461.4024 m  1477.0000   461.4024 l s
+    144.0000   420.7566 m  1477.0000   420.7566 l s
+% Axis volume: grid line attributes
+  0.678431 0.847059 0.901961 RG
+  1 w
+  [ 1 ] 0 d
+  0 j
+  0 J
+
+% Axis volume: major grid line segments
+    144.0000   704.4243 m  1477.0000   704.4243 l s
+    144.0000   656.2794 m  1477.0000   656.2794 l s
+    144.0000   608.1345 m  1477.0000   608.1345 l s
+  0.678431 0.847059 0.901961 RG
+  1 w
+  [ 1 ] 0 d
+  0 j
+  0 J
+
+% Axis volume: minor grid line segments
+    144.0000   728.4967 m  1477.0000   728.4967 l s
+    144.0000   680.3518 m  1477.0000   680.3518 l s
+    144.0000   632.2070 m  1477.0000   632.2070 l s
+    144.0000   584.0621 m  1477.0000   584.0621 l s
+% Axis power: grid line attributes
+  0.678431 0.847059 0.901961 RG
+  1 w
+  [ 1 ] 0 d
+  0 j
+  0 J
+
+% Axis power: major grid line segments
+    144.0000   909.8772 m  1477.0000   909.8772 l s
+    144.0000   851.5435 m  1477.0000   851.5435 l s
+    144.0000   793.2098 m  1477.0000   793.2098 l s
+  0.678431 0.847059 0.901961 RG
+  1 w
+  [ 1 ] 0 d
+  0 j
+  0 J
+
+% Axis power: minor grid line segments
+    144.0000   880.7104 m  1477.0000   880.7104 l s
+    144.0000   822.3767 m  1477.0000   822.3767 l s
+    144.0000   764.0430 m  1477.0000   764.0430 l s
+% Axis work: grid line attributes
+  0.678431 0.847059 0.901961 RG
+  1 w
+  [ 1 ] 0 d
+  0 j
+  0 J
+
+% Axis work: major grid line segments
+    144.0000  1083.5965 m  1477.0000  1083.5965 l s
+    144.0000  1051.6567 m  1477.0000  1051.6567 l s
+    144.0000  1019.7168 m  1477.0000  1019.7168 l s
+    144.0000   987.7769 m  1477.0000   987.7769 l s
+    144.0000   955.8370 m  1477.0000   955.8370 l s
+  0.678431 0.847059 0.901961 RG
+  1 w
+  [ 1 ] 0 d
+  0 j
+  0 J
+
+% Axis work: minor grid line segments
+    144.0000  1067.6266 m  1477.0000  1067.6266 l s
+    144.0000  1035.6867 m  1477.0000  1035.6867 l s
+    144.0000  1003.7468 m  1477.0000  1003.7468 l s
+    144.0000   971.8069 m  1477.0000   971.8069 l s
+% Markers (under=1)
+  /F1 7.85455 Tf
+  0.803922 0.521569 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 145 42.4982 cm
+      BT
+        (916.9) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0.803922 0.521569 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 145 1105.5 cm
+      BT
+        (285.4) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0.803922 0.803922 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 235 42.4982 cm
+      BT
+        (0.01507) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0.803922 0.803922 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 235 1105.5 cm
+      BT
+        (0.009859) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0.803922 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 361 42.4982 cm
+      BT
+        (50.3) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0.803922 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 379 1105.5 cm
+      BT
+        (31.6) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0.803922 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 433 42.4982 cm
+      BT
+        (2.928) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0.803922 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 451 1105.5 cm
+      BT
+        (2.217) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0.803922 0 0.803922 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 523 42.4982 cm
+      BT
+        (8.371) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0.803922 0 0.803922 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 541 1105.5 cm
+      BT
+        (3.612) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+
+% Element "work"
+
+% Element "work" area under curve 
+  q    % Begin image
+    321 0 0 -153 144 1098 cm
+    /Im1 Do
+  Q    % End image
+  0.803922 0 0.803922 RG
+  1 w
+  [ ] 0 d
+  0 j
+  0 J
+
+  143 1019.07 m
+  143.667 961.733 l
+  157.007 977.027 l
+  170.347 990.792 l
+  183.687 944 l
+  197.027 961.068 l
+  210.367 976.428 l
+  223.707 990.253 l
+  237.047 1002.7 l
+  250.387 1013.89 l
+  263.727 1023.97 l
+  277.067 1033.04 l
+  290.407 1041.21 l
+  303.747 1048.55 l
+  317.087 1055.16 l
+  330.427 1061.12 l
+  343.767 1066.47 l
+  357.107 1071.29 l
+  370.447 1075.63 l
+  383.787 1079.53 l
+  397.127 1083.05 l
+  410.467 1086.21 l
+  423.807 1089.06 l
+  437.147 1091.62 l
+  450.487 1093.93 l
+  463.827 1096 l
+  S
+  s
+
+% Element "power"
+
+% Element "power" area under curve 
+  q    % Begin image
+    321 0 0 -153 144 916 cm
+    /Im2 Do
+  Q    % End image
+  0.803922 0.803922 0 RG
+  1 w
+  [ ] 0 d
+  0 j
+  0 J
+
+  143 782.077 m
+  143.667 779.474 l
+  157.007 777.131 l
+  170.347 775.022 l
+  183.687 773.124 l
+  197.027 771.417 l
+  210.367 769.879 l
+  223.707 768.496 l
+  237.047 767.251 l
+  250.387 766.13 l
+  263.727 765.122 l
+  277.067 764.214 l
+  290.407 763.397 l
+  303.747 762.662 l
+  317.087 762 l
+  330.427 914 l
+  343.767 898.204 l
+  357.107 883.988 l
+  370.447 871.194 l
+  383.787 859.679 l
+  397.127 849.316 l
+  410.467 839.989 l
+  423.807 831.594 l
+  437.147 824.039 l
+  450.487 817.24 l
+  463.827 811.12 l
+  S
+  s
+
+% Element "volume"
+
+% Element "volume" area under curve 
+  q    % Begin image
+    321 0 0 -153 144 734 cm
+    /Im3 Do
+  Q    % End image
+  0.803922 0.521569 0 RG
+  1 w
+  [ ] 0 d
+  0 j
+  0 J
+
+  143 580 m
+  143.667 596.376 l
+  157.007 611.114 l
+  170.347 624.378 l
+  183.687 636.316 l
+  197.027 647.06 l
+  210.367 656.729 l
+  223.707 665.432 l
+  237.047 673.264 l
+  250.387 680.314 l
+  263.727 686.658 l
+  277.067 692.368 l
+  290.407 697.506 l
+  303.747 702.131 l
+  317.087 706.294 l
+  330.427 710.04 l
+  343.767 713.412 l
+  357.107 716.446 l
+  370.447 719.177 l
+  383.787 721.635 l
+  397.127 723.847 l
+  410.467 725.838 l
+  423.807 727.63 l
+  437.147 729.242 l
+  450.487 730.694 l
+  463.827 732 l
+  S
+  s
+
+% Element "pressure"
+
+% Element "pressure" area under curve 
+  q    % Begin image
+    321 0 0 -153 144 552 cm
+    /Im4 Do
+  Q    % End image
+  0 0.803922 0 RG
+  1 w
+  [ ] 0 d
+  0 j
+  0 J
+
+  143 398 m
+  143.667 414.376 l
+  157.007 429.114 l
+  170.347 442.378 l
+  183.687 454.316 l
+  197.027 465.06 l
+  210.367 474.729 l
+  223.707 483.432 l
+  237.047 491.264 l
+  250.387 498.314 l
+  263.727 504.658 l
+  277.067 510.368 l
+  290.407 515.506 l
+  303.747 520.131 l
+  317.087 524.294 l
+  330.427 528.04 l
+  343.767 531.412 l
+  357.107 534.446 l
+  370.447 537.177 l
+  383.787 539.635 l
+  397.127 541.847 l
+  410.467 543.838 l
+  423.807 545.63 l
+  437.147 547.242 l
+  450.487 548.694 l
+  463.827 550 l
+  S
+  s
+
+% Element "temp"
+
+% Element "temp" area under curve 
+  q    % Begin image
+    321 0 0 -153 144 370 cm
+    /Im5 Do
+  Q    % End image
+  0 0 0.803922 RG
+  1 w
+  [ ] 0 d
+  0 j
+  0 J
+
+  143 368 m
+  143.667 351.624 l
+  157.007 336.886 l
+  170.347 323.622 l
+  183.687 311.684 l
+  197.027 300.94 l
+  210.367 291.271 l
+  223.707 282.568 l
+  237.047 274.736 l
+  250.387 267.686 l
+  263.727 261.342 l
+  277.067 255.632 l
+  290.407 250.494 l
+  303.747 245.869 l
+  317.087 241.706 l
+  330.427 237.96 l
+  343.767 234.588 l
+  357.107 231.554 l
+  370.447 228.823 l
+  383.787 226.365 l
+  397.127 224.153 l
+  410.467 222.162 l
+  423.807 220.37 l
+  437.147 218.758 l
+  450.487 217.306 l
+  463.827 216 l
+  S
+  s
+
+% Element "default"
+
+% Element "default" area under curve 
+  q    % Begin image
+    321 0 0 -153 144 188 cm
+    /Im6 Do
+  Q    % End image
+  1 0 0 RG
+  1 w
+  [ ] 0 d
+  0 j
+  0 J
+
+  143 58.3717 m
+  143.667 53.1703 l
+  157.007 48.489 l
+  170.347 44.2759 l
+  183.687 40.484 l
+  197.027 37.0714 l
+  210.367 34 l
+  223.707 178.813 l
+  237.047 161.567 l
+  250.387 146.046 l
+  263.727 132.077 l
+  277.067 119.506 l
+  290.407 108.191 l
+  303.747 98.0074 l
+  317.087 88.8424 l
+  330.427 80.5939 l
+  343.767 73.1703 l
+  357.107 66.489 l
+  370.447 60.4758 l
+  383.787 55.064 l
+  397.127 50.1934 l
+  410.467 45.8098 l
+  423.807 186 l
+  437.147 168.036 l
+  450.487 151.868 l
+  463.827 137.317 l
+  S
+  s
+% Markers (under=0)
+  Q         % Unset clipping
+
+% Margins
+% No decs clear backrgound
+  1 1 1 rg
+  0 0 1504 19 re
+  f
+  0 19 143 1093 re
+  f
+  1478 19 26 1093 re
+  f
+  0 1112 1504 92 re
+  f
+% Interior 3D border
+  0 0 0 rg
+  142 1112 1337 1 re
+  f
+  1478 18 1 1095 re
+  f
+  0 0 0 rg
+  142 1113 m
+  142 18 l
+  1479 18 l
+  1478 19 l
+  143 19 l
+  143 1112 l
+  142 1113 l
+  142 1113 l
+  h
+  f
+% Axis "x"
+  /F1 8.50909 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 744 1189.46 cm
+      BT
+        (Time \(s\)) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 134 1149.5 cm
+      BT
+        (0) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 467 1149.5 cm
+      BT
+        (5) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 792 1149.5 cm
+      BT
+        (10) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 1125 1149.5 cm
+      BT
+        (15) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 1459 1149.5 cm
+      BT
+        (20) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  0 0 0 RG
+  1 w
+  [ ] 0 d
+  0 j
+  0 J
+
+    143.0000  1112.0000 m  1477.0000  1112.0000 l s
+    309.7500  1112.0000 m   309.7500  1117.0000 l s
+    143.0000  1112.0000 m   143.0000  1120.0000 l s
+    643.2500  1112.0000 m   643.2500  1117.0000 l s
+    476.5000  1112.0000 m   476.5000  1120.0000 l s
+    976.7500  1112.0000 m   976.7500  1117.0000 l s
+    810.0000  1112.0000 m   810.0000  1120.0000 l s
+   1310.2500  1112.0000 m  1310.2500  1117.0000 l s
+   1143.5000  1112.0000 m  1143.5000  1120.0000 l s
+   1477.0000  1112.0000 m  1477.0000  1120.0000 l s
+% Axis "y"
+  /F1 8.50909 Tf
+  0 0 0 rg
+  q         % Start of text block
+    % Rotate text block by 90 degrees
+    1 0 0 1 19 108 cm
+    0.000000 -1.000000 1.000000 0.000000 0 0 cm
+    1 0 0 1 -72 -55 cm
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 3 64.4564 cm
+      BT
+        (Samples) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 114 169.498 cm
+      BT
+        (2) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 114 117.498 cm
+      BT
+        (4) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 114 65.4982 cm
+      BT
+        (6) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  0 0 0 RG
+  1 w
+  [ ] 0 d
+  0 j
+  0 J
+
+    142.0000   186.0000 m   142.0000    34.0000 l s
+    142.0000   133.6984 m   137.0000   133.6984 l s
+    142.0000   159.9216 m   134.0000   159.9216 l s
+    142.0000    81.2522 m   137.0000    81.2522 l s
+    142.0000   107.4753 m   134.0000   107.4753 l s
+    142.0000    55.0291 m   134.0000    55.0291 l s
+% Axis "temp"
+  /F1 8.50909 Tf
+  0 0 0 rg
+  q         % Start of text block
+    % Rotate text block by 90 degrees
+    1 0 0 1 19 290 cm
+    0.000000 -1.000000 1.000000 0.000000 0 0 cm
+    1 0 0 1 -48.5 -260.5 cm
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 3 269.456 cm
+      BT
+        (Temp) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 87 338.498 cm
+      BT
+        (2.4) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 87 296.498 cm
+      BT
+        (2.6) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 87 253.498 cm
+      BT
+        (2.8) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  0 0 0 RG
+  1 w
+  [ ] 0 d
+  0 j
+  0 J
+
+    142.0000   368.0000 m   142.0000   216.0000 l s
+    142.0000   350.2329 m   137.0000   350.2329 l s
+    142.0000   307.4730 m   137.0000   307.4730 l s
+    142.0000   328.8530 m   134.0000   328.8530 l s
+    142.0000   264.7132 m   137.0000   264.7132 l s
+    142.0000   286.0931 m   134.0000   286.0931 l s
+    142.0000   221.9534 m   137.0000   221.9534 l s
+    142.0000   243.3333 m   134.0000   243.3333 l s
+% Axis "pressure"
+  /F1 8.50909 Tf
+  0 0 0 rg
+  q         % Start of text block
+    % Rotate text block by 90 degrees
+    1 0 0 1 19 472 cm
+    0.000000 -1.000000 1.000000 0.000000 0 0 cm
+    1 0 0 1 -74 -417 cm
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 3 426.456 cm
+      BT
+        (Pressure) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 96 532.498 cm
+      BT
+        (35) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 96 491.498 cm
+      BT
+        (40) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 96 451.498 cm
+      BT
+        (45) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 96 410.498 cm
+      BT
+        (50) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  0 0 0 RG
+  1 w
+  [ ] 0 d
+  0 j
+  0 J
+
+    142.0000   550.0000 m   142.0000   398.0000 l s
+    142.0000   542.6939 m   137.0000   542.6939 l s
+    142.0000   502.0481 m   137.0000   502.0481 l s
+    142.0000   522.3710 m   134.0000   522.3710 l s
+    142.0000   461.4024 m   137.0000   461.4024 l s
+    142.0000   481.7253 m   134.0000   481.7253 l s
+    142.0000   420.7566 m   137.0000   420.7566 l s
+    142.0000   441.0795 m   134.0000   441.0795 l s
+    142.0000   400.4337 m   134.0000   400.4337 l s
+% Axis "volume"
+  /F1 8.50909 Tf
+  0 0 0 rg
+  q         % Start of text block
+    % Rotate text block by 90 degrees
+    1 0 0 1 19 654 cm
+    0.000000 -1.000000 1.000000 0.000000 0 0 cm
+    1 0 0 1 -63 -610 cm
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 3 619.456 cm
+      BT
+        (Volume) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 77 714.498 cm
+      BT
+        (400) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 77 666.498 cm
+      BT
+        (600) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 77 618.498 cm
+      BT
+        (800) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  0 0 0 RG
+  1 w
+  [ ] 0 d
+  0 j
+  0 J
+
+    142.0000   732.0000 m   142.0000   580.0000 l s
+    142.0000   728.4967 m   137.0000   728.4967 l s
+    142.0000   680.3518 m   137.0000   680.3518 l s
+    142.0000   704.4243 m   134.0000   704.4243 l s
+    142.0000   632.2070 m   137.0000   632.2070 l s
+    142.0000   656.2794 m   134.0000   656.2794 l s
+    142.0000   584.0621 m   137.0000   584.0621 l s
+    142.0000   608.1345 m   134.0000   608.1345 l s
+% Axis "power"
+  /F1 8.50909 Tf
+  0 0 0 rg
+  q         % Start of text block
+    % Rotate text block by 90 degrees
+    1 0 0 1 19 836 cm
+    0.000000 -1.000000 1.000000 0.000000 0 0 cm
+    1 0 0 1 -53 -802 cm
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 3 811.456 cm
+      BT
+        (Power) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 68 919.498 cm
+      BT
+        (0.01) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 50 861.498 cm
+      BT
+        (0.012) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 50 803.498 cm
+      BT
+        (0.014) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  0 0 0 RG
+  1 w
+  [ ] 0 d
+  0 j
+  0 J
+
+    142.0000   914.0000 m   142.0000   762.0000 l s
+    142.0000   880.7104 m   137.0000   880.7104 l s
+    142.0000   909.8772 m   134.0000   909.8772 l s
+    142.0000   822.3767 m   137.0000   822.3767 l s
+    142.0000   851.5435 m   134.0000   851.5435 l s
+    142.0000   764.0430 m   137.0000   764.0430 l s
+    142.0000   793.2098 m   134.0000   793.2098 l s
+% Axis "work"
+  /F1 8.50909 Tf
+  0 0 0 rg
+  q         % Start of text block
+    % Rotate text block by 90 degrees
+    1 0 0 1 19 1018 cm
+    0.000000 -1.000000 1.000000 0.000000 0 0 cm
+    1 0 0 1 -44.5 -992.5 cm
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 3 1001.46 cm
+      BT
+        (Work) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 114 1093.5 cm
+      BT
+        (4) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 114 1061.5 cm
+      BT
+        (5) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 114 1029.5 cm
+      BT
+        (6) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 114 997.498 cm
+      BT
+        (7) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  /F1 7.85455 Tf
+  0 0 0 rg
+  q         % Start of text block
+    q       % Start of text fragment.
+      4.16667 0 0 -4.16667 114 965.498 cm
+      BT
+        (8) Tj
+      ET
+    Q       % End of text fragment.
+  Q         % End of text block
+
+  0 0 0 RG
+  1 w
+  [ ] 0 d
+  0 j
+  0 J
+
+    142.0000  1096.0000 m   142.0000   944.0000 l s
+    142.0000  1067.6266 m   137.0000  1067.6266 l s
+    142.0000  1083.5965 m   134.0000  1083.5965 l s
+    142.0000  1035.6867 m   137.0000  1035.6867 l s
+    142.0000  1051.6567 m   134.0000  1051.6567 l s
+    142.0000  1003.7468 m   137.0000  1003.7468 l s
+    142.0000  1019.7168 m   134.0000  1019.7168 l s
+    142.0000   971.8069 m   137.0000   971.8069 l s
+    142.0000   987.7769 m   134.0000   987.7769 l s
+    142.0000   955.8370 m   134.0000   955.8370 l s
+endstream
+endobj
+
+6 0 obj
+  24046
+endobj
+
+7 0 obj
+<<
+  /ProcSet [ /PDF /ImageC /ImageB /Text]
+  /Font 8 0 R
+  /XObject 9 0 R
+>>
+endobj
+
+8 0 obj
+<<
+  /F1 10 0 R
+>>
+endobj
+
+9 0 obj
+<<
+  /Im1 11 0 R
+  /Sm1 13 0 R
+  /Im2 15 0 R
+  /Sm2 17 0 R
+  /Im3 19 0 R
+  /Sm3 21 0 R
+  /Im4 23 0 R
+  /Sm4 25 0 R
+  /Im5 27 0 R
+  /Sm5 29 0 R
+  /Im6 31 0 R
+  /Sm6 33 0 R
+>>
+endobj
+
+10 0 obj
+<<
+  /Type /Font
+  /Subtype /Type1
+  /BaseFont /Helvetica
+  /Encoding /WinAnsiEncoding
+  /Name /F1
+>>
+endobj
+
+% Color picture (300068)
+11 0 obj
+<<
+  /Type /XObject
+  /Subtype /Image
+  /Name /Im1
+  /Length 12 0 R
+  /Width 321
+  /Height 153
+  /ColorSpace /DeviceRGB
+  /BitsPerComponent 8
+  /Filter [/ASCII85Decode /FlateDecode]
+  /SMask 13 0 R
+>>
+stream
+  Gb"0V=`.J7'EpejIrF&)/I8"$MB[DIQSh/R(I5XE#N/[u]`HpUa4lZ)X8`Ob
+  6,+a_`NUa(L3:2uf8=!*+!tgCYa.L$CrNW?:FBttY_9dYf7[Q=?VK+0@=DQZ
+  fSX*LhsT*R@:ghp9=o2\<Xa&\IDT"nZajkd<Xc<[@)>qQo.XTTf44]c@eeM3
+  )gQ&4<X`?FAg:)HfS\X+Y1^nf'=MBFe--e:aaU?/5'=\2?8u@DL(>ohL^CsY
+  UGqbtrE:q'0R=rg->^ZjDY-C&:"Y?^QdH`i2dn4k\%t:@20?T6$u^cJbj'cd
+  >;:mP\rgbTCrIB0kXI2ZY6f9OD'j)<S8%1V/tT9^F.f3G\UMCrb\>(6,h]@9
+  F..(f#q'Q.S7C>Dg'Lt<LD[C\I(r_++U2d/+0QE#Ld<!%QYXP[@aIU8fig+c
+  (pT3NYZAt.7Vj>WWtf]9&KAiiC;l\fhinkn1\*h70g$[fP81tkngR]r4<raG
+  'uMiu&`qOr!)L]Q1dgp\^uP"]9N(g!n=Y.j;cUR:gaumXCt0$tpW4d=@J-,*
+  *V-nf=oBmjX*cJI<kf'u,[\^<eW0gib@`SUp%uN`nr:k#rC$.?Hm#Ih588Jt
+  T>j4JDZucSGHk3AF2:BB.$go_1&+JWL_Zs4%K;R;@GU4HK:h]X/7&4#@)>sg
+  g@>Pd;#Q+g/\h=&WaCoVjd3_\oj`$:r9QACISYufhu%rR:Wci2KAX*5@6$c*
+  l5Ng>/P!nNI.-@`AUjN<T2>L-lmtBi6`T%3D<86T<:t%5U&:odX+##2PFqJu
+  eSi`6np<R/qW6BuI`Ws=5<_0McWKiHYdXI[otuZ46@QUoYJ(1+Pi&VB?[WEc
+  -U1f5=a_!c,X5@Y>(%2<,JR6,;10H9+MUg&>C@_i/\b*;;LKn9.mHeb?@=BK
+  -pLA\>CA9N,sOp`:jk2p,elf3>^\\-+hpB-=a`TSndEr?Wpba;IX?B@odS;0
+  %o9C24t*S"T:AAMT,#u"O%nZ7O,GOLB;X),-cT9aJa&Wg6XuAYZufmP\ab"A
+  ;<drBUZ7X1F&H"dHFu^r88>19OD!Z&U`$2YON6J'UNrl#O[nJFUY2YCP5F;F
+  UH,@cP?[.HU<0GhP],V!U*Zi.PeY@Z6OQn$/"and6H`Bd/AK<q60hPn00eQ2
+  T[g)=piQ<4BUe9k5#hOLg8t.FO-@>gG-*sq;reIkmAk/QF8>^uOQoKr<rTBc
+  Xnq+&P<Z"+XhOa.jR4MI,?S1LI+!B7)O?W&Re17c/67ouQLmW=4r06pO`X7h
+  ;!+$-NHA7p@]#@(M"GZZHDZe=K(OH`N(WodQX3lZWN5,&>T-STXc)8t=h:8P
+  B*78Q<k>eeF"`i/:FWC%h[AN&:n"2+M\!tFRl"RH0(4mO.r#"JR=6I^37;it
+  X8Pcl25I(L(Mpt:.l1UJVbC4H//+=mb(QV911=n'9N^#P8,r#^k40$!J)m(
+endstream
+endobj
+
+12 0 obj
+  1510
+endobj
+
+13 0 obj
+<<
+  /Type /XObject
+  /Subtype /Image
+  /Name /Sm1
+  /Length 14 0 R
+  /Width 321
+  /Height 153
+  /ColorSpace /DeviceGray
+  /BitsPerComponent 8
+  /Filter [/ASCII85Decode /FlateDecode]
+>>
+stream
+  Gb"0S6#m&N$q*tMM>Q0^'pk+DSf%Y:pbbtL'8X,+d>s(:;CV5A2m5d!QN2H!
+  ,!f:!K"d*FI2*(".K]6B,j;:"crDM-F<s1b7=r72"C7;=k_&<S!DnAr$..;O
+  :P*N<(2&.1r6;Z0"dIq@[`(8""CIQ4(Od!EAQi=?9(86_+i&Di`O2<@T32pe
+  5RBX@[A+'W6$r$u"%pq/3t+=[>'#H*QsS.DYQ9pq)AWd2!qZQV(,RS2!)j7D
+  (2\Si"mZq`I[LB*(<qAT"mZrkJ8#1f(*.j<"fiDEJ4TpF(4C]n"fiE0J11Y;
+  (;5/G"`"nPJ-cBp('B*_"@nP!pssQ&CkD6ZP6iiAbU'b#0U:Q/^eB>q!##Yk
+  !mDn!$8;qJ3l!"m$NY;SXoqEA\.gWLi**o!Jr9Zi$a'[B0=VuU3oL:YfRc0b
+  6ORc4N%DID0X0I^^po'P!2Bnh!t6Zh&MU*?:;DsEHN=3UD?c%I\/R,li-)nL
+  KE,C25lra)+9EC:&-@e88-+Ggj8af<Jq,QY8\bmj/78HD)"@NX[,:6SBtj%L
+  "'7>91E+(CD>/p"(lt![M09_rLAQmp(lW'RO1#m_7f+!]0bS?s&^A]F/TupS
+  l&GBt7Z2@XF.GahF@B]18#p`";dDi(1e0o=7`2T&4&r"hg7jk4d5W`*7Rf4q
+  *A(ek"'O#8%FIT:BUu#6Uft-"@l2YWZqPNte5`kK7l8bAZq=CVelf@OB/J3p
+  >,44ulnd@*+I_YH[)Q4Tg06DQBXHN41rOXGgaei0'5dK&7W:igh&_Y*Uu+B]
+  !P/r;56:ToTK<2N';.Pjq@fMd!W!J&56:ToTK`HP8:^[B3$A>!'B"NH3$A;t
+  8:V?di.M4m,6?(\J.iRRN!)*b!DZ4:1D8W1"?7\.cH5unPh?i]A'+T
+endstream
+endobj
+
+14 0 obj
+  938
+endobj
+
+% Color picture (300068)
+15 0 obj
+<<
+  /Type /XObject
+  /Subtype /Image
+  /Name /Im2
+  /Length 16 0 R
+  /Width 321
+  /Height 153
+  /ColorSpace /DeviceRGB
+  /BitsPerComponent 8
+  /Filter [/ASCII85Decode /FlateDecode]
+  /SMask 17 0 R
+>>
+stream
+  Gb"0MgMpFP&4AhGT:9llT?8I<1r]?Z*M?2N"Mi='LN_qRo,1-/omD_eOn<fu
+  9[\TjK>go+_U=Lak@VTZUZ,4X@d/1.V2Q]0.DCL6d[e>fIQc-D`NOS<dZNMo
+  N:]a46fepE>Oe3D=1!&=oA_gt;uG:XJlXIP>22J\'L*jpe6)WbQpZ#8Dh_+g
+  =8ZYI7<QRfL/CoOr+6d7FiA9R;,gWpAf*sZ`G^K.<*0!0(e&SdDh_+g=8ZZt
+  7U<tDL2#.;r*Ym]?,[>/C"-/\@$jDh`=I];e5cESQptB#%u+fJ<W$6l7U<tD
+  L2#.;r*Ym]?,[>/C"-/\?l2F'`NOuH<)id!(e@*7YD%O,<;]o:84CM$Kn33&
+  r)sq.7E)HaJQ,VH=r9e!`NOuH<)id!(e?6t:PH&1]_I17SAl>Z%4Z$pnWTW(
+  jqL#a)JMP.1SC)?`=IKB8eqAPetDnuIl]+-S]/@5p#r",+3gg-Fn%+sD7ZnF
+  kHYDb?MmUPMU!gQU$P6](&po"UuTEYOe(`-na?Rn?2X0LdtHU.rbM!l^FK4i
+  n;Ua*r_r;2]i+cti"8+*r^$$\H;sfXi"c*tpntpnoQTioJD\dVn\9T5kehXZ
+  VYCtC&N^eYHoQ#ui\(h?fWb.?_hiOernqauXbskO>[`EINssWC^A&)RV%t]_
+  [W$k!Ma&cJA'*`6$Fa0>pj9m&<\"*9E5,tA^Ec2u;#CbGW4hs.6<87!f7UTi
+  i_KeHe.mHf(o=;.F29\%`SV",C+9-Y0N1F1=+[]3(OmMDDK>9fJbd;$Ii51=
+  ZhUjlMh/k)"H#l'rZG$M8F^nS;A4pP!q_?dIfZK[^JN1(TpkpH2>`)Bp']F;
+  (TQ.A<3or1B"u^<I\E5/68eXoCA&%clkc\T03#8bW+Ne@c$l@TrB`C=Km*.t
+  ea+*Pfe6=2?`7SO:sFH_RL)>=qh8eY$e=S[WnB&4ZX9YC^JN1.TpkpH2>`)B
+  p']F;(TQ.A<&7s]B"q0eI]&<-h&g85e&_
+endstream
+endobj
+
+16 0 obj
+  1043
+endobj
+
+17 0 obj
+<<
+  /Type /XObject
+  /Subtype /Image
+  /Name /Sm2
+  /Length 18 0 R
+  /Width 321
+  /Height 153
+  /ColorSpace /DeviceGray
+  /BitsPerComponent 8
+  /Filter [/ASCII85Decode /FlateDecode]
+>>
+stream
+  Gb"0Rd;9h!%)pT[Pl5eVM?$,Hf,0h,KT8c%E-4A;p@e9p?a?$rLu,=GDgTR.
+  JHbhp2Ili;FMHK:"9'[T<tkK=[MJrA>.3Str%>Hk"8m>OVZHGNIQ4"fG0,J@
+  B7nHFO5%";507EI-/7Wu2U:u3SK"kk50J,[4^73q(0P6j*SDRiCp,'&A=Mt/
+  A:n^)]oHojD78&Y%C47P3jM&[fj70,a>Vf=a9L=0HQCc^gMF&<)e>KK2R>Qt
+  fjHVjA"=&eZTZmm?o-PISIIK`4kA:o1YZE1%5tOUf%FFegLHc`2R>QtfjHVj
+  A"=&eZTZmm?o-PIT.Mt,3VM-8,F`28/N0mpp=Wn"Rq&'B2R5@:fjZ1qA"P>2
+  Z8qX3@O%@PT.Mt,3VM-8,F`28/bXCs`]`!eIq2L5Q`YGQL:B1sm3>g9ACLM&
+  2F,r?5Fg%)[-u&S#E'*.+"TTXI'EBZn\OdK`<V;3(*>(l=F@@J@.D)(K>g@(
+  %i-6<5$39<pgEp6ie-=tM[u*q/3d<cYl%o!_=E6?#E'+Y+"TWYI'ENVq8)Ws
+  `<XQsQ6.YB=FRLL@/7Y0KB3?]&!e:h5$39<r*]?:nq6$/b7Bm\/3d6cYl%o)
+  dIMqO#KmXD+"TWYI^&`Xq8)WSjTitiQ6.YB=FRLP@/7Y0K*;P(&!e:g5?NBA
+  r*]?:!efY?b7Bm\/3d6cYQ/,-_&gL4rcN#002R;2kP
+endstream
+endobj
+
+18 0 obj
+  737
+endobj
+
+% Color picture (300068)
+19 0 obj
+<<
+  /Type /XObject
+  /Subtype /Image
+  /Name /Im3
+  /Length 20 0 R
+  /Width 321
+  /Height 153
+  /ColorSpace /DeviceRGB
+  /BitsPerComponent 8
+  /Filter [/ASCII85Decode /FlateDecode]
+  /SMask 21 0 R
+>>
+stream
+  Gb"0M$Z=ui$q.qeISZ:lAUshIOH3n@dPNta66AJ>n@cI7zz!!)BGoj@P'J-$%p
+  BG-'I,RgG>(e4CpY_lklpOlNT6V/+aqaai.0[]':<=Io88Q`qcbP-Zi%"nJF
+  Y_lkHh\&sEN,U"M'gmJ['36hEpLh>mL<f3Y=N/XQKOM5L'36j[FFV.WL5$aA
+  =N/Y3UC!t<>'V<#'gj(h-*1Qhiou+r$lr:[<\_N-'36hueItt<"<EZ0MBV)[
+  KN/Em#:?N]=RXmq<=Fd+T!4;bV3;Nm0s#A$_CC9D:/+j0E43(d<\^+Z6,G++
+  o;kMc`GguO$*+ogYVKW1_r9/oXC=.c,[hG*;,R_$(_.-O=N++'9j#A2'MhiP
+  :_Aai`D@."=2duJcW8"]&T:^k:_Bm2`D@.B<Q.cHmo78&&W]o4:_D#P`D@.b
+  ;oMQF%o^PG&Pl<D:_E.naA<I%;8l?DcVVSW&T:Le:_Bm,`D@.B:WQ?EO&!Yj
+  &MHo#:_@V?`D@-W9up-C:JA`(&arB6:_>?R`D@/m9#sg@%nao>&Pl!;:_E.E
+  4r>kX:m8^lnTOa;-AmT-D(nUFR@]$[ij#j2N"@Y=q4P9C,9mD0`Tn?tBIM`V
+  \3VY8,)-SrLpo'a&/VNXK0`?3rjNb5`%QVH_.)r(hf>qpr7X(N/.fSfm0BPH
+  ?hd%o-]-aSeHX'OTCauG7u8>ZPm;I%1U^@:;\6]Mq\VF=I^f#^n<!Fag2DUj
+  `"1Dt*8D+?:V1];U\JESUP$nP#AMKnhSi:<MW<^U(MH<uCPj4**Bl)%IW'Dd
+  \:XLDfn-K6piY94Z(Leg=_)=nIS1FuUW)]BqM^9jB4DCk+Rs6Pk+fK^L"N'G
+  ;#DeZiohV9$oWNE`=Kb-)XG?ah0'fS`#m\c1/8I3=hETO;#E3<ihIq$JnCXq
+  UZ,']G%:G!r^LMoO72(h@TFB:-SRW$(DQo4AuBNnnNUiuGajQi:U:P#/,nkY
+  H>\W8O"qZ]L>r6OCkG=3Cs,E&CtD82CtD82CuYOXGlsVt*tJ
+endstream
+endobj
+
+20 0 obj
+  1060
+endobj
+
+21 0 obj
+<<
+  /Type /XObject
+  /Subtype /Image
+  /Name /Sm3
+  /Length 22 0 R
+  /Width 321
+  /Height 153
+  /ColorSpace /DeviceGray
+  /BitsPerComponent 8
+  /Filter [/ASCII85Decode /FlateDecode]
+>>
+stream
+  Gb"0Nfl7*K$j9Gh`;F[tWI2fk*ZtLOP_nf6VV]?U*^iCa6psF2\LQkFs#g@Q
+  !U'qWB)jtC#l6"Vq?##H6-r\!crWN[=$b276-r\!crWN[=$b276-r\!ckh5X
+  $A,u!K"_SD^>8l&SEp<5i*9>K"K/7"+uiL1&Aa4'J-al0"!VE]!JmDV(*J4K
+  RXb[tC',YnWWNO#V(NmBj8+93%N>Bl3,/SPi1M59K)N]>#^/!(,1t'?#[o)"
+  +G.jsJ-`Th![?:<%#A:S4!9.*-3,3j2$Jfo[5gJT022KlptdPEKQ#*;,5A&>
+  5QkFu!CZFR,sV`c>6I@`]2_*!^KLhpn1t:lK$QQ0&3daW#^QL`oE(m;oE-EV
+  $inLG(]p(-0Es3c@2**Q_(`[+KRnY6"X=%H'#ju"'FY2i7i2`'NGnu-0#8QY
+  W<i4u-6h4KQpu$6?l$V=J2mnE!bN#!$^cH`2rO4ZqZ.3T]E@Y:_Ku7n-G0`U
+  =Mjq8%jek%n4:EC!=pHg)t5i(qZ.3P;udt.Vu]#::^)*&Tb-]%67Lh!KOVas
+  DlDfFVD`Ci`qrH3i(-T:P8[mf[G,J3Ml"p:IoC,6UaE^L#+83Q<Con?QWgG]
+  >%Jm8<AQLk276@9[>cUmdNCEn347*m[Ep$RO!uqa0=?cs[8Sk=bY2cPC20!T
+  e6LVT,4heQhGSErV,hq79sL9nmOL/I.lH0>[=LC>!s1/!!$_P!+92KF0HpKA
+  !\beu6NSqc!(-fA,QM<U0I-X.!\c#&K*!_V!2BTL/FuY8V[lR0KVA
+endstream
+endobj
+
+22 0 obj
+  811
+endobj
+
+% Color picture (300068)
+23 0 obj
+<<
+  /Type /XObject
+  /Subtype /Image
+  /Name /Im4
+  /Length 24 0 R
+  /Width 321
+  /Height 153
+  /ColorSpace /DeviceRGB
+  /BitsPerComponent 8
+  /Filter [/ASCII85Decode /FlateDecode]
+  /SMask 25 0 R
+>>
+stream
+  Gb"0Md;@r0$q*DET:9l4Nrom3fj=,"V.jsLKapApn9oZazz!!$ir8:LV9+^l3^
+  _D%F3@5J;.BSVIRZ9uSbR=o"U6cCb4TjjDU:bbZ;2.76;+Q"NI@[Q/QKN/F*
+  4@iSnd,3l:<=I.NR]q[CZY'nO0si68)"#Fu<=D#RT<O3HTpHBm0m*#%_CC:@
+  hFLbfd)UJ>Wu.:M4(/jk#F0sB$us7><=E%'KN/FHV^/?Q83&2/'goor$*+oo
+  4#^R__d]Mk/7_lIU4cMTCL!41MID'/'36hmmHT@)%$t.ZY_qC#CD'Z&>\%!S
+  .Y]IT9N]AT](HB1(etc:=N,6F<5L,>;Zmb71"9bJ<\Y<-',E?&`8aiP<5cs[
+  0iZ)t<A@IkRh[\X`+r@-<5_^80iZ(Q<A@Ik,8Dt5`:Hq_<5dNj0iZ*/'J`Y+
+  P>j89`-W1R<5_F/0iZ(I<&%@j)\b&,`9U>V<5d6!1/u2e;__7iM\@jF`*6.p
+  <5_-;1/u1*;__7iq[tY``62%5<5c*U1/u2E&i*G);c5>L`&ihe7Z/)4A2$uq
+  SN_[_io+tubS!^Kk?s0l/8YV:`(Of.BJ//_Ld>883X-$3MK^dmcq:s,Tn=]O
+  /W:ah`@KSK&/;nZD$CUBbMR-?=T%<j*%Vc<p5K:b`:&*N_56--IZqT:ijX?F
+  _7APQIF#`4il?H06!aDIm7?+7UW'FgrXI]q^K^SRn<3Rcg/!?6`"1CI*BXnJ
+  :O@-OXnZJ]X+SaX#ANW9red>B(!"S<0@7u_pCohS4+5mVr8-eOE<l"iZNXiK
+  na!KG@mBLYZH1Zfr0Alt7Z6/bobeF^cc-l`6/pL*bsujF$aE!mU%hX?`6h*Q
+  (i9&iMB@B91tIRL]'VQ0Ld/9&A6^DZZ?F-*UA/NXbstY/"jK5l=2gfUm(rHs
+  r/Jpl+()u/`N1iS:LJA*DCGM1bq@iGid]TsnMV'\T4T*%=8^[<p"U8O+([?D
+  %E8@(f`mYEfp7i+frgOCfrgOCfu=+Pnct\,7r/
+endstream
+endobj
+
+24 0 obj
+  1050
+endobj
+
+25 0 obj
+<<
+  /Type /XObject
+  /Subtype /Image
+  /Name /Sm4
+  /Length 26 0 R
+  /Width 321
+  /Height 153
+  /ColorSpace /DeviceGray
+  /BitsPerComponent 8
+  /Filter [/ASCII85Decode /FlateDecode]
+>>
+stream
+  Gb"0Nfl7*K$j9Gh`;F[tWI2fk*ZtLOP_nf6VV]?U*^iCa6psF2\LQkFs#g@Q
+  !U'qWB)jtC#l6"Vq?##H6-r\!crWN[=$b276-r\!crWN[=$b276-r\!ckh5X
+  $A,u!K"_SD^>8l&SEp<5i*9>K"K/7"+uiL1&Aa4'J-al0"!VE]!JmDV(*J4K
+  RXb[tC',YnWWNO#V(NmBj8+93%N>Bl3,/SPi1M59K)N]>#^/!(,1t'?#[o)"
+  +G.jsJ-`Th![?:<%#A:S4!9.*-3,3j2$Jfo[5gJT022KlptdPEKQ#*;,5A&>
+  5QkFu!CZFR,sV`c>6I@`]2_*!^KLhpn1t:lK$QQ0&3daW#^QL`oE(m;oE-EV
+  $inLG(]p(-0Es3c@2**Q_(`[+KRnY6"X=%H'#ju"'FY2i7i2`'NGnu-0#8QY
+  W<i4u-6h4KQpu$6?l$V=J2mnE!bN#!$^cH`2rO4ZqZ.3T]E@Y:_Ku7n-G0`U
+  =Mjq8%jek%n4:EC!=pHg)t5i(qZ.3P;udt.Vu]#::^)*&Tb-]%67Lh!KOVas
+  DlDfFVD`Ci`qrH3i(-T:P8[mf[G,J3Ml"p:IoC,6UaE^L#+83Q<Con?QWgG]
+  >%Jm8<AQLk276@9[>cUmdNCEn347*m[Ep$RO!uqa0=?cs[8Sk=bY2cPC20!T
+  e6LVT,4heQhGSErV,hq79sL9nmOL/I.lH0>[=LC>!s1/!!$_P!+92KF0HpKA
+  !\beu6NSqc!(-fA,QM<U0I-X.!\c#&K*!_V!2BTL/FuY8V[lR0KVA
+endstream
+endobj
+
+26 0 obj
+  811
+endobj
+
+% Color picture (300068)
+27 0 obj
+<<
+  /Type /XObject
+  /Subtype /Image
+  /Name /Im5
+  /Length 28 0 R
+  /Width 321
+  /Height 153
+  /ColorSpace /DeviceRGB
+  /BitsPerComponent 8
+  /Filter [/ASCII85Decode /FlateDecode]
+  /SMask 29 0 R
+>>
+stream
+  Gb"0M;/Y/C&4F@is),PL4q&9"*&"\2P'WRuLH<85rTffGY!2h3Bj)V)O;-rY
+  SXQbsl)^GEY]OS<9\"fmpBsaHKVbT(DpsB9j2I?u_U?9[UGH?CGk$WYY]RPQ
+  TM/I6Wq_2*UnZjq)+^3$Hm&#PUP^_!Ng)+ZJTfK?`P;@DUjIuKoi4R"('!$X
+  OA7A+T/S%/=o8eK:3rW/^ZCAq]_H^446^bT0?ReQpYt(nj.rm<^QB='nP@4f
+  ZtJoia'#cLnc-VnZpXA%`c\Y-n__:pZsN8u`LXA0n\7JFg5CG(Z;b$*k:hSS
+  MZ4P`;+pG__G$D*r0&h&`YSRn<7&#3?\0o!;uAGu8/$l1"*uCur:O3C,/rH1
+  Aa&:90@"$K:[s3P<P#d:'=0T&=8['kJZ^F#XR&=;(4T/(UU,hB-%");`?155
+  l(-h[#C<NI_nd]`>PuV$:HDh[Z/@\a.K3$1'0RuI5k(.i.fM8DK`53R?/Qk(
+  ;uB)B.JbOn(@VBR(4QU7NT*_6n(>2Gn_noN(;Du%@`.1aLD+N)r7Z,$I>XX8
+  Y-::`,K"Yi07I?>eAB1C$TD1qpgN,&lP2W5ghF%QpOo"f;uDdiYt"7>6:uUp
+  "%$%2n`rJGDt2;m"HCB]#'89/^DMo-<;]cN:eU=G_+YT_Y68>E07Fu[DK>:-
+  ^jKXM?Nr"(/:J@J0s14:TZa:nf75o'MOsqg%4Q`2-l"Ca!N9VF:sFH_Rf,Q1
+  qh8eY$e:1PWnB%)ZX9YC^JN1(TpkpH2>`)Bp']E0(TQ.A<3or1B"q0eI\E5/
+  68eXoCA&%clkc\T03#8bW+Ne@c$l@TrB`C=Kk_qCea+*Pfe6=2?`7SO:sFH_
+  Rf,Q1qh8eY$e=S[WnB%)1L[4o^JN1(Tpc9T2%t^Z-4JEu(]XO9zz(d_,?^B$^_
+@5\
+endstream
+endobj
+
+28 0 obj
+  950
+endobj
+
+29 0 obj
+<<
+  /Type /XObject
+  /Subtype /Image
+  /Name /Sm5
+  /Length 30 0 R
+  /Width 321
+  /Height 153
+  /ColorSpace /DeviceGray
+  /BitsPerComponent 8
+  /Filter [/ASCII85Decode /FlateDecode]
+>>
+stream
+  Gb"0Tfo^nP&-Pl+K`Ac'&:9(`5]\2IbE-F(p&"0t_g7g7dNbpHoNHRdAXYML
+  n+uKi\HuB:#UePVeSkRBC6fP&[pD)rRG=nFGG2Vri/Vog"5M`#5(L]#h#m.;
+  ]?pWi[i61R*4nK;:W+1_n792*!!@E)!2f7?!)2BX*\`R4QT"%\/b`24Ts(iW
+  ;e_-_dUJ-_*0$f*hFid6PdXaINDa!7BsTWi<GA7)V/=AOKaOZ%$Di$jV1h*u
+  [](a9Zrn<E[^=M0BpFG$<%Fe:g.H.oPm1qSmIaXdUSB[!F(pQ8dV+-,+aQen
+  I@!t7V<R-j#,jB8`VJMDl192k_;p6J#EoZF+&"kcHnbA(o"jC>aTn"?-6GoF
+  R!^U`@/@_#K?4AI%jiAl5+$dQq-`d0oRk6jdgmcI9L"nl0`>DM_=WB%#La3\
+  +&"kcIPCS*qSDfVaTp9*VB8JrR!^Ud@/@_3K?4AI&#LFB5F?mRrF#34oRlB5
+  dgr;t9L"nn0`>DM_=WBE#La3\+&"ndIPC_.qSDfVkm,ZJVB8JrR!p^i@J[h4
+  KBWWi&#LFB5F?mRrF#K<oRdGUdgr;t9L+tq0EGS`R[KS3R@0IG;p,\OC[;F,
+3H`d
+endstream
+endobj
+
+30 0 obj
+  634
+endobj
+
+% Color picture (300068)
+31 0 obj
+<<
+  /Type /XObject
+  /Subtype /Image
+  /Name /Im6
+  /Length 32 0 R
+  /Width 321
+  /Height 153
+  /ColorSpace /DeviceRGB
+  /BitsPerComponent 8
+  /Filter [/ASCII85Decode /FlateDecode]
+  /SMask 33 0 R
+>>
+stream
+  Gb"/b$#V"J%)h`::X9*K5S3"D,i,n3<fu;B/6[@F\Xl$8'p4FLo9gecbbo+>
+  $&cammEKso,&-uKCcu3h"J3//:KRa.ak;!W+t$NB[[s_E!Oc=;-S2QU1M?"[
+  Mlc%<ja+cf:BI,i-S4gBps"-(ZB)gpL#8jW/Gg9s<;:`b_Qo6=98-`L-S5-3
+  ]N"Y\HGZtK_+TL>TI29p)8&rDom+E[O4d0[hjl,GRqPnRr9-7O=\dLFiC?sL
+  >BWrT<;=j@eWrod0,8qXD8Bd8/erhT<OHBQ0%DKI`DtHSkAdKXJR;Y^D0Ztb
+  l7;@^X/[`^J8\E^;W2VqC<NfrGNk!]_W+VGQ61]sd7$]^a/Q'jhh(=CF\@G/
+  WN%OWJZm>3981EcW\#=/(ZtFf_W+VGQFGeQ11RNW10(aDJ+*o8ZrD:<WnN'n
+  `k8.bb>d#0#2b<;98/_3Wnduq&$qT002kl_%=Ag-Q3o9D<P&K`#C;[C02kl_
+  !W;]HQ3o9D<I6k'f,$%S?Daar@.6sq>q3K\<UGq,hd*rqGaYSc_n\Lj]m?BA
+  [+-3"rkC)9.sRA[g,$N/f;3d$Su&I\mGQme;LJ\o;H<U#n./5I'0Jofm7Y9F
+  1W2uV/60*]"96Ci1VpCse\2=e#6W3RcVdd?(@^e91_VuE<UG2'O%VAE4A/]A
+  E:@5X2\<Vn:[2K[s1607n0V/C1VnS++p5ZN<7O_Gs.elg"E.1<3stn<DDVp;
+  8QG-hn?9CS5k$+#[1g@Uj_=n6RoIpM_1-!GJ`'8&C4kI%0uH9G-<7Gcn;irI
+  +F'*Mg?6;%@@2W(9r_qM#60:;VL]!:8UV46ra=3jK2gAb".jqLC#D:WC**Fo
+  52J-c+B>gnK*Q<K%6R0]m=!olHV=MP;H8&WGipR*^k5V:h>n\.br"o4<OLG1
+  kNt)84@iK>L#?f`9`ko(<I5I*fQ*b&C\4E/"^Y3(^hZp"INH/"rh4Po*I*RD
+  g<Y;9e5rE\CK/i5(d+S-2%$uc<UIiB)sTM[^hZp"IK2L'IP_DE7TJj5K%JII
+  N<6:\<Vtt;h=MdYJ_-j#rBp'fqJW.ECK/j`$$\3'egU#+<OKRFc_Wi_#<YFN
+  l>OLCl-ITT:Jk-h+5iFV=6>%2W2fe2GU!*g3T)?dC4?TI7isDi4@N9;O5P$M
+  0lt-/<7QF&?:H"p#<YFTmC2"VoGM_c;cM:r"`L,2RKK.UWqHgk6<BQWT#03-
+  W?L1?9WaX"!oBUr2',&M)ZnliTf,*KmP"dV_t_s\m(1:Mn.)d?j+HY]6bke-
+  Y)Nspq[<Mo0Xs#)[;Ii)]Yi7QprL&$"Rl[qCZG$O!HIT1;etF2l5<aonYasX
+  -e4DYi.Fg"NK:&o7DPgmRMqeqc[-^\jJfQWknNYApq0O@j.e'b8ap/.%BIZ8
+  #!QaQL=PCW!?X*c_s29gJ<(SB<HYhW^h:m=Ye&WGhucG_=P_q"nBoZ@XR:$@
+  pfr@g<d2%UI&K^JX#jPr5#JV?e`Eq;+"(=2l>kL.Nt\[)Fh%mrB?Ac0\m4\_
+  ]Jfb$%G1JOY)PYJoC[QBCZDVK/+eKNCZA4@MtDH#;r^[(MtDJI;WI5q]C^QI
+  ;WEhflh#XIC?*Xh)teYIC?'6]9D*s*C?'6]9D*`IC?#iRHhDjXgA%`@C;!u_
+  2Z=u8>u-iiNB]u>kl"DYnb;5U]jE$BrYQZNpNo(]rXtct-[[m2rX9gEpNsD.
+  rWXC?pT&VJhQQ4pHGZ[`li!hiXnSlB[GJ+Pm<ZXL=6ogbl2upbebfXqP"#<
+endstream
+endobj
+
+32 0 obj
+  1825
+endobj
+
+33 0 obj
+<<
+  /Type /XObject
+  /Subtype /Image
+  /Name /Sm6
+  /Length 34 0 R
+  /Width 321
+  /Height 153
+  /ColorSpace /DeviceGray
+  /BitsPerComponent 8
+  /Filter [/ASCII85Decode /FlateDecode]
+>>
+stream
+  Gb"/e_3*bC%)b%Oje(9jp2O)=foh,(p5gI"&D/Bok3",5EC@S2@#eULB@Q#;
+  O8G/^*&"hj.E-)8$2=sBod8TkhSbn6GPD_f!a]nEDZYCI3o1!ecb4W<n<D\t
+  -K#2;ea$*ES+1X7%KWgP/+q$i`+CROWuVb@Z!OVQ5\rog?J0k]N+fqg!P'*<
+  I.[Q(1PgLf!l?ab((d,.W.9aC8AH,I2)Cg::c@>O!JN<N&5YH`I6dIajoP-2
+  =pN9=d5YOZN3331B(QM!32:!!e/_5uSI-^ikS>k##1ILWJ;+q0]eqU,AO]q9
+  C8N`1+LGor(>B6elja<'G\fWY`)?b)',G6UbRi-OjV^6<!d&m!LX-Ao*?U^.
+  1WQ2,&'aU3UJR9^BDB\*W4Tr'I-)!ig$oqDErbK=@YW4A%!=<]_e3;0\epmp
+  1Ts+#Mp:aZQ_;XcG1a_`:re_\I-0n6DC&rjbdL0t)*YCm:j@`@lo>`OiA4]@
+  jCe83L)Uj`I-1>?,r9r2liT[4I-0Me<&8pah",&<CuRVL)$:3QEjl?fprn*Y
+  CD;lB9KL((hD/H-JD=;m)*[Y`rE9?bDG$;T1[j##5sXk4PT;[PY5N_KR=a?[
+  3AZ'F4nI26#Tg<IiIKi<!U9jl:Phn++F$J6U&i(lK%(27Se7f05k'Xb'a'%X
+  !7VA^hE^!\^.5qY!Qb]\M?P79@&Og%oL"iM8EqWR"XNIPK`[EXN\UW,2+a'`
+  Um\&K5Z/"h+s?-Hnbi_VqGdfW>&j6HLe;q>@$'aXU.ta$#=OgaD#Ndi=eu1(
+  ^KY;PWPI*RNgWp?E:pgd`g%0ArN=,P;M(t,V-0Kk@-`#FQ7*L#qL(8;PR;7*
+  5+4o4"h&lPbUTH@*<W=#&o@N<'$t%;.4)M#]bLp?&mYClM3U[>Y't<-;PaLt
+  ^N6_`WPI*RbcFhpR".J=rD(RWV#jl9^Lk/WJZ[fOF+R;@Xl$0>6`FI[J/Lfc
+  Y'uoD)T4X.$*J_IPCCO'7#uf:f0k[K'/5<GhpJ3knMS^hTCFedUYc1_j6ChF
+  l0!DR2<j:N9f2+t%%(n]i-ULW$Ks[K0%2Jp":R'aJkWp%dkAiH$o7dEp_dQ=
+  "%HqW_#
+endstream
+endobj
+
+34 0 obj
+  1143
+endobj
+
+35 0 obj
+<<
+  /Creator (?)
+  /Producer (BLT 3.99 ???)
+  /CreationDate (D:20230206235927Z)
+>>
+endobj
+
+xref
+0 36
+0000000000 65535 f 
+0000000020 00000 n 
+0000000093 00000 n 
+0000000144 00000 n 
+0000000210 00000 n 
+0000000358 00000 n 
+0000024459 00000 n 
+0000024483 00000 n 
+0000024577 00000 n 
+0000024612 00000 n 
+0000024802 00000 n 
+0000024946 00000 n 
+0000026692 00000 n 
+0000026716 00000 n 
+0000027875 00000 n 
+0000027923 00000 n 
+0000029202 00000 n 
+0000029226 00000 n 
+0000030184 00000 n 
+0000030232 00000 n 
+0000031528 00000 n 
+0000031552 00000 n 
+0000032584 00000 n 
+0000032632 00000 n 
+0000033918 00000 n 
+0000033942 00000 n 
+0000034974 00000 n 
+0000035022 00000 n 
+0000036208 00000 n 
+0000036231 00000 n 
+0000037086 00000 n 
+0000037134 00000 n 
+0000039195 00000 n 
+0000039219 00000 n 
+0000040583 00000 n 
+0000040607 00000 n 
+
+trailer
+<<
+  /Size 36
+  /Root 1 0 R
+  /Info 35 0 R
+>>
+
+startxref
+40708
+%%EOF

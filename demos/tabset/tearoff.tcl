@@ -1,0 +1,102 @@
+#!../src/bltwish
+
+package require Tk
+package require BLT
+
+proc GetPaths {} {
+    global _app
+
+    set file [file normalize [info script]]
+    set _app(program) [info nameofexecutable]
+    set dir [file dirname $file]
+    set _app(home) $dir
+    set _app(root) [file dirname $dir]
+    foreach name { images scripts data bitmaps } {
+        set _app($name) [file join $_app(root) $name]
+    }
+}
+GetPaths
+
+image create picture label2 -data {
+    AAEBAABZACAAAAAAFgAWAAgIAAAAAACPrf8Aj5j/AOn+/wDC//8AJy3kADpE+gAo
+    LOMA5///AN7//wAFCLEANkT6AMD8/wDj//8AAAAKAJCt/wDa//8AkJj/ACgt5AAS
+    FN4AHynzAAAAEQAAAFYAyOz/AJWt/wDO+P8AAAAGAISP/wAAAF0AN0T6ANb//wA7
+    QfgAJC3kAAAAUgDa+f8AAABvAMz3/wAAAGQAka3/AOv+/wDD9/8AKDb6ACUx7wA8
+    RPoAKS3kAAAAWQDS//8Awfj/AMj3/wA6Q/oAm6//AML+/wCNmP8AJS3kADhE+gAY
+    H9sAzff/AM7//wBha/8Akq3/AJKY/wDz//8APUT6AAAADAB7mP8AKi3kANf7/wAa
+    I+4ANET6AJet/wDK//8ANEL6AC1B+gDv//8Ajpj/ACYt5AA5RPoABwm5AAAAfADO
+    9/8Ak63/AMH9/wA+RPoAKy3kAOv//wB9i/8AAABQACIt5ADK9/8AAAAAAAAAAAAA
+    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjFCkpKSkpKSkpKSkp
+    KSkpKSkpQxwAKjMEBAQEBAQEBAQEBAQEBAQEBAw3AERRUVFRUVFRUVFRUVFRUVFR
+    UVFRVwALRkZGRkZGRkZGRkZGRkZGRkZGRiAAHTk5OTk5OTk5OTk5OTk5OTk5OTk1
+    ADYuLi4uLi4uLi4uLi4uLi4uLi4uNQBMHh4eHh4eHh4eHh4eHh4eHh4eHksABhAQ
+    EBAQEBAQEBAQEBAQEBAQEBAFACsJCQkJCQkJCQkJCQkJCQkJCQkJEgA+DQ0NDQ0N
+    DQ0NDQ0NDQ0NDQ0NDRIAUggICAgICAgICAgICAgICAgICAgsAFJUVFRUVFRUVFRU
+    VFRUVFRUVFRUQQBIKDBYJE9POCQZJ0lJSUlJSUlJSVMARy8vLy8vLy8vLyI9PT09
+    PT09PT0HADFCQkJCQkJCQkIXMkUYUDsmDwFACgAfAwMDAwMDAwMDOk4lJSUlJSUl
+    LQ4ATVU0ETw8EQJKGxMaAAAAAAAAAAAAAD9WFhYWFhYWFiEVAAAAAAAAAAAAAAAA
+    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA7wEAAAAA
+    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUAHgDbBwsACgAvAAAAAAAAAAAAAAAA
+    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAA
+    AAAAAAAAAAAAWgMAAAAAAABUUlVFVklTSU9OLVhGSUxFLgA=
+}
+
+image create picture bgTile -file $_app(images)/smblue_rock.gif
+image create picture label1 -file $_app(images)/mini-book1.gif
+image create picture testImage -file $_app(images)/txtrflag.gif
+
+blt::tk::scrollbar .s -command { .t view } -orient horizontal
+
+blt::tabset .t \
+    -scrolltabs yes \
+    -slide yes \
+    -outerrelief flat \
+    -font "Arial 8" \
+    -outerborderwidth 2 \
+    -tearoff yes \
+    -tabwidth same \
+    -slant none \
+    -tiers 1 \
+    -scrollcommand { .s set } \
+    -scrollincrement 1 
+
+blt::tk::label .t.l -image testImage
+
+set attributes {
+    graph1 "Graph \#1" red	.t.graph1  
+    graph2 "Graph \#2" green	.t.graph2  
+    graph3 "Graph \#3" cyan	.t.graph3  
+    graph5 "Graph \#5" yellow	.t.graph5  
+}
+
+set icon [image create picture -file $blt_library/icons/32x32/filter.tga]
+
+foreach { entry label color window } $attributes {
+    .t insert end $entry -text $label -fill both -ipady 4 \
+    	-padx 1 -pady 0 -ipadx 0 -ipady 0 \
+	-icon $icon
+}
+
+blt::table . \
+    .t 0,0 -fill both \
+    .s 1,0 -fill x 
+
+blt::table configure . r1 -resize none
+
+foreach file { graph1 graph2 graph3 graph5 } {
+    namespace eval $file {
+	set graph [blt::graph .t.$file]
+	source $_app(scripts)/$file.tcl
+	.t tab configure $file -window $graph 
+    }
+}
+
+bind .t <Enter> { focus .t }

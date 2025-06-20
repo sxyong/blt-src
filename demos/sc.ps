@@ -1,0 +1,3410 @@
+%!PS-Adobe-3.0 EPSF-3.0
+%%BoundingBox: 125 251 486 540
+%%Pages: 1
+%%Creator: (BLT 3.99 ???)
+%%CreationDate: (Mon Feb  6 17:58:39 2023)
+%%Title: (sc.ps)
+%%DocumentData: Clean7Bit
+%%DocumentNeededResources: font Helvetica Courier
+%%PageOrientation: Portrait
+%%EndComments
+
+
+% including file "../library/bltGraph.pro"
+
+% -*- mode: tcl; indent-tabs-mode: nil -*- 
+%
+% bltGraph.proc
+%
+% PostScript prolog file of the BLT graph widget.
+%
+% Copyright 1989-1992 Regents of the University of California.
+%
+%   Permission to use, copy, modify, and distribute this
+%   software and its documentation for any purpose and without
+%   fee is hereby granted, provided that the above copyright
+%   notice appear in all copies.  The University of California
+%   makes no representations about the suitability of this
+%   software for any purpose.  It is provided "as is" without
+%   express or implied warranty.
+%
+% Copyright 2015 George A. Howlett. All rights reserved.  
+%
+%   Redistribution and use in source and binary forms, with or without
+%   modification, are permitted provided that the following conditions are
+%   met:
+%
+%   1) Redistributions of source code must retain the above copyright
+%      notice, this list of conditions and the following disclaimer.
+%   2) Redistributions in binary form must reproduce the above copyright
+%      notice, this list of conditions and the following disclaimer in the
+%      documentation and/or other materials provided with the
+%      distribution.
+%   3) Neither the name of the authors nor the names of its contributors
+%      may be used to endorse or promote products derived from this
+%      software without specific prior written permission.
+%   4) Products derived from this software may not be called "BLT" nor may
+%      "BLT" appear in their names without specific prior written
+%      permission from the author.
+%
+%   THIS SOFTWARE IS PROVIDED ''AS IS'' AND ANY EXPRESS OR IMPLIED
+%   WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+%   MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+%   DISCLAIMED. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+%   LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+%   CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+%   SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR
+%   BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+%   WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+%   OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+%   IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+%
+%%BeginProlog
+
+200 dict begin
+
+/BaseRatio 1.3467736870885982 def	% Ratio triangle base / symbol size
+/BgColorProc 0 def			% Background color routine (symbols)
+/DrawSymbolProc 0 def			% Routine to draw symbol outline/fill
+/StippleProc 0 def			% Stipple routine (bar segments)
+/DashesProc 0 def			% Dashes routine (line segments)
+  
+% Candidate for removal
+/Stroke {
+  gsave
+    stroke
+  grestore
+} def
+
+% Candidate for removal
+/Fill {
+  gsave
+    fill
+  grestore
+} def
+
+% Candidate for removal
+/SetFont { 	
+  % Stack: pointSize fontName
+  findfont exch scalefont setfont
+} def
+
+% Candidate for removal
+/Box {
+  % Stack: x y width height
+  newpath
+    exch 4 2 roll moveto
+    dup 0 rlineto
+    exch 0 exch rlineto
+    neg 0 rlineto
+  closepath
+} def
+
+% The next two definitions are taken from "$tk_library/prolog.ps"
+
+% desiredSize EvenPixels closestSize
+%
+% The procedure below is used for stippling.  Given the optimal size
+% of a dot in a stipple pattern in the current user coordinate system,
+% compute the closest size that is an exact multiple of the device's
+% pixel size.  This allows stipple patterns to be displayed without
+% aliasing effects.
+
+/EvenPixels {
+  % Compute exact number of device pixels per stipple dot.
+  dup 0 matrix currentmatrix dtransform
+  dup mul exch dup mul add sqrt
+
+  % Round to an integer, make sure the number is at least 1, and compute
+  % user coord distance corresponding to this.
+  dup round dup 1 lt {pop 1} if
+  exch div mul
+} bind def
+
+% width height string filled StippleFill --
+%
+% Given a path and other graphics information already set up, this
+% procedure will fill the current path in a stippled fashion.  "String"
+% contains a proper image description of the stipple pattern and
+% "width" and "height" give its dimensions.  If "filled" is true then
+% it means that the area to be stippled is gotten by filling the
+% current path (e.g. the interior of a polygon); if it's false, the
+% area is gotten by stroking the current path (e.g. a wide line).
+% Each stipple dot is assumed to be about one unit across in the
+% current user coordinate system.
+
+% width height string StippleFill --
+%
+% Given a path already set up and a clipping region generated from
+% it, this procedure will fill the clipping region with a stipple
+% pattern.  "String" contains a proper image description of the
+% stipple pattern and "width" and "height" give its dimensions.  Each
+% stipple dot is assumed to be about one unit across in the current
+% user coordinate system.  This procedure trashes the graphics state.
+
+/StippleFill {
+    % The following code is needed to work around a NeWSprint bug.
+
+    /tmpstip 1 index def
+
+    % Change the scaling so that one user unit in user coordinates
+    % corresponds to the size of one stipple dot.
+    1 EvenPixels dup scale
+
+    % Compute the bounding box occupied by the path (which is now
+    % the clipping region), and round the lower coordinates down
+    % to the nearest starting point for the stipple pattern.  Be
+    % careful about negative numbers, since the rounding works
+    % differently on them.
+
+    pathbbox
+    4 2 roll
+    5 index div dup 0 lt {1 sub} if cvi 5 index mul 4 1 roll
+    6 index div dup 0 lt {1 sub} if cvi 6 index mul 3 2 roll
+
+    % Stack now: width height string y1 y2 x1 x2
+    % Below is a doubly-nested for loop to iterate across this area
+    % in units of the stipple pattern size, going up columns then
+    % across rows, blasting out a stipple-pattern-sized rectangle at
+    % each position
+
+    6 index exch {
+	2 index 5 index 3 index {
+	    % Stack now: width height string y1 y2 x y
+
+	    gsave
+	    1 index exch translate
+	    5 index 5 index true matrix tmpstip imagemask
+	    grestore
+	} for
+	pop
+    } for
+    pop pop pop pop pop
+} bind def
+
+% Candidate for removal
+/LS {	% Stack: x1 y1 x2 y2
+  newpath 
+    4 2 roll moveto 
+    lineto 
+  closepath
+  stroke
+} def
+
+% Candidate for removal
+/DrawBitmap {
+  % Stack: ?bgColorProc? boolean centerX centerY width height theta imageStr
+  gsave
+    6 -2 roll translate			% Translate to center of bounding box
+    4 1 roll neg rotate			% Rotate by theta
+    
+    % Find upperleft corner of bounding box
+    
+    2 copy -.5 mul exch -.5 mul exch translate
+    2 copy scale			% Make pixel unit scale
+    newpath
+      0 0 moveto 
+      0 1 lineto 
+      1 1 lineto 
+      1 0 lineto
+    closepath
+    
+    % Fill rectangle with background color
+    
+    4 -1 roll { 
+      gsave 
+	4 -1 roll exec fill 
+      grestore 
+    } if
+    
+    % Paint the image string into the unit rectangle
+    
+    2 copy true 3 -1 roll 0 0 5 -1 roll 0 0 6 array astore 5 -1 roll
+    imagemask
+  grestore
+} def
+
+%%EndProlog
+
+%%BeginSetup
+gsave					% Save the graphics state
+
+% Default line/text style parameters
+
+1 setlinewidth				% width
+1 setlinejoin				% join
+0 setlinecap				% cap
+[] 0 setdash				% dashes
+
+0 0 0 setrgbcolor			% color
+
+% Transform coordinate system to use X11 coordinates
+
+% 1. Flip y-axis over by reversing the scale,
+% 2. Translate the origin to the other side of the page,
+%    making the origin the upper left corner
+% 124 250 363 291 Box fill
+% h 441
+0 792 translate
+% Set origin
+125 -251 translate
+
+0.24 -0.24 scale
+% User defined page layout
+
+
+%%EndSetup
+
+%%Page: 1 1
+
+11.7818 /Helvetica SetFont
+0.996078 0.996078 0.996078 setrgbcolor
+newpath
+  147 69 moveto
+  1138 0 rlineto
+  0 1040 rlineto
+  -1138 0 rlineto
+closepath
+fill
+newpath
+  147 69 moveto
+  1138 0 rlineto
+  0 1040 rlineto
+  -1138 0 rlineto
+closepath
+gsave clip
+
+% Axis temp: grid line attributes
+0 setlinejoin
+0 setlinecap
+0.4 0.4 0.4 setrgbcolor
+1 setlinewidth
+[  1] 0 setdash
+/DashesProc {} def
+% Axis temp: major grid line segments
+newpath
+DashesProc
+  149 399 moveto 1282 399 lineto
+stroke
+  149 375.333 moveto 1282 375.333 lineto
+stroke
+  149 351.667 moveto 1282 351.667 lineto
+stroke
+  149 328 moveto 1282 328 lineto
+stroke
+  149 304.333 moveto 1282 304.333 lineto
+stroke
+  149 280.667 moveto 1282 280.667 lineto
+stroke
+  149 257 moveto 1282 257 lineto
+stroke
+0 setlinejoin
+0 setlinecap
+0.760784 0.760784 0.760784 setrgbcolor
+1 setlinewidth
+[  1] 0 setdash
+/DashesProc {} def
+% Axis temp: minor grid line segments
+newpath
+DashesProc
+  149 387.167 moveto 1282 387.167 lineto
+stroke
+  149 363.5 moveto 1282 363.5 lineto
+stroke
+  149 339.833 moveto 1282 339.833 lineto
+stroke
+  149 316.167 moveto 1282 316.167 lineto
+stroke
+  149 292.5 moveto 1282 292.5 lineto
+stroke
+  149 268.833 moveto 1282 268.833 lineto
+stroke
+% Axis pressure: grid line attributes
+0 setlinejoin
+0 setlinecap
+0.4 0.4 0.4 setrgbcolor
+1 setlinewidth
+[  1] 0 setdash
+/DashesProc {} def
+% Axis pressure: major grid line segments
+newpath
+DashesProc
+  149 571 moveto 1282 571 lineto
+stroke
+  149 547.333 moveto 1282 547.333 lineto
+stroke
+  149 523.667 moveto 1282 523.667 lineto
+stroke
+  149 500 moveto 1282 500 lineto
+stroke
+  149 476.333 moveto 1282 476.333 lineto
+stroke
+  149 452.667 moveto 1282 452.667 lineto
+stroke
+  149 429 moveto 1282 429 lineto
+stroke
+0 setlinejoin
+0 setlinecap
+0.760784 0.760784 0.760784 setrgbcolor
+1 setlinewidth
+[  1] 0 setdash
+/DashesProc {} def
+% Axis pressure: minor grid line segments
+newpath
+DashesProc
+  149 559.167 moveto 1282 559.167 lineto
+stroke
+  149 535.5 moveto 1282 535.5 lineto
+stroke
+  149 511.833 moveto 1282 511.833 lineto
+stroke
+  149 488.167 moveto 1282 488.167 lineto
+stroke
+  149 464.5 moveto 1282 464.5 lineto
+stroke
+  149 440.833 moveto 1282 440.833 lineto
+stroke
+% Axis volume: grid line attributes
+0 setlinejoin
+0 setlinecap
+0.4 0.4 0.4 setrgbcolor
+1 setlinewidth
+[  1] 0 setdash
+/DashesProc {} def
+% Axis volume: major grid line segments
+newpath
+DashesProc
+  149 743 moveto 1282 743 lineto
+stroke
+  149 728.8 moveto 1282 728.8 lineto
+stroke
+  149 714.6 moveto 1282 714.6 lineto
+stroke
+  149 700.4 moveto 1282 700.4 lineto
+stroke
+  149 686.2 moveto 1282 686.2 lineto
+stroke
+  149 672 moveto 1282 672 lineto
+stroke
+  149 657.8 moveto 1282 657.8 lineto
+stroke
+  149 643.6 moveto 1282 643.6 lineto
+stroke
+  149 629.4 moveto 1282 629.4 lineto
+stroke
+  149 615.2 moveto 1282 615.2 lineto
+stroke
+  149 601 moveto 1282 601 lineto
+stroke
+0 setlinejoin
+0 setlinecap
+0.760784 0.760784 0.760784 setrgbcolor
+1 setlinewidth
+[  1] 0 setdash
+/DashesProc {} def
+% Axis volume: minor grid line segments
+newpath
+DashesProc
+  149 735.9 moveto 1282 735.9 lineto
+stroke
+  149 721.7 moveto 1282 721.7 lineto
+stroke
+  149 707.5 moveto 1282 707.5 lineto
+stroke
+  149 693.3 moveto 1282 693.3 lineto
+stroke
+  149 679.1 moveto 1282 679.1 lineto
+stroke
+  149 664.9 moveto 1282 664.9 lineto
+stroke
+  149 650.7 moveto 1282 650.7 lineto
+stroke
+  149 636.5 moveto 1282 636.5 lineto
+stroke
+  149 622.3 moveto 1282 622.3 lineto
+stroke
+  149 608.1 moveto 1282 608.1 lineto
+stroke
+% Axis power: grid line attributes
+0 setlinejoin
+0 setlinecap
+0.4 0.4 0.4 setrgbcolor
+1 setlinewidth
+[  1] 0 setdash
+/DashesProc {} def
+% Axis power: major grid line segments
+newpath
+DashesProc
+  149 915 moveto 1282 915 lineto
+stroke
+  149 897.25 moveto 1282 897.25 lineto
+stroke
+  149 879.5 moveto 1282 879.5 lineto
+stroke
+  149 861.75 moveto 1282 861.75 lineto
+stroke
+  149 844 moveto 1282 844 lineto
+stroke
+  149 826.25 moveto 1282 826.25 lineto
+stroke
+  149 808.5 moveto 1282 808.5 lineto
+stroke
+  149 790.75 moveto 1282 790.75 lineto
+stroke
+  149 773 moveto 1282 773 lineto
+stroke
+0 setlinejoin
+0 setlinecap
+0.760784 0.760784 0.760784 setrgbcolor
+1 setlinewidth
+[  1] 0 setdash
+/DashesProc {} def
+% Axis power: minor grid line segments
+newpath
+DashesProc
+  149 906.125 moveto 1282 906.125 lineto
+stroke
+  149 888.375 moveto 1282 888.375 lineto
+stroke
+  149 870.625 moveto 1282 870.625 lineto
+stroke
+  149 852.875 moveto 1282 852.875 lineto
+stroke
+  149 835.125 moveto 1282 835.125 lineto
+stroke
+  149 817.375 moveto 1282 817.375 lineto
+stroke
+  149 799.625 moveto 1282 799.625 lineto
+stroke
+  149 781.875 moveto 1282 781.875 lineto
+stroke
+% Axis work: grid line attributes
+0 setlinejoin
+0 setlinecap
+0.4 0.4 0.4 setrgbcolor
+1 setlinewidth
+[  1] 0 setdash
+/DashesProc {} def
+% Axis work: major grid line segments
+newpath
+DashesProc
+  149 1087 moveto 1282 1087 lineto
+stroke
+  149 1071.22 moveto 1282 1071.22 lineto
+stroke
+  149 1055.44 moveto 1282 1055.44 lineto
+stroke
+  149 1039.67 moveto 1282 1039.67 lineto
+stroke
+  149 1023.89 moveto 1282 1023.89 lineto
+stroke
+  149 1008.11 moveto 1282 1008.11 lineto
+stroke
+  149 992.333 moveto 1282 992.333 lineto
+stroke
+  149 976.556 moveto 1282 976.556 lineto
+stroke
+  149 960.778 moveto 1282 960.778 lineto
+stroke
+  149 945 moveto 1282 945 lineto
+stroke
+0 setlinejoin
+0 setlinecap
+0.760784 0.760784 0.760784 setrgbcolor
+1 setlinewidth
+[  1] 0 setdash
+/DashesProc {} def
+% Axis work: minor grid line segments
+newpath
+DashesProc
+  149 1079.11 moveto 1282 1079.11 lineto
+stroke
+  149 1063.33 moveto 1282 1063.33 lineto
+stroke
+  149 1047.56 moveto 1282 1047.56 lineto
+stroke
+  149 1031.78 moveto 1282 1031.78 lineto
+stroke
+  149 1016 moveto 1282 1016 lineto
+stroke
+  149 1000.22 moveto 1282 1000.22 lineto
+stroke
+  149 984.444 moveto 1282 984.444 lineto
+stroke
+  149 968.667 moveto 1282 968.667 lineto
+stroke
+  149 952.889 moveto 1282 952.889 lineto
+stroke
+7.85455 /Helvetica SetFont
+0.803922 0.521569 0 setrgbcolor
+gsave
+  150 70 translate
+  (1000)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0.803922 0.521569 0 setrgbcolor
+gsave
+  150 1077 translate
+  (   0)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0.627451 0.12549 0.941176 setrgbcolor
+gsave
+  231 70 translate
+  (0.016)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0.627451 0.12549 0.941176 setrgbcolor
+gsave
+  203 1077 translate
+  (   0)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0.803922 0 setrgbcolor
+gsave
+  321 70 translate
+  (  60)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0.803922 0 setrgbcolor
+gsave
+  256 1077 translate
+  (   0)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0.803922 setrgbcolor
+gsave
+  384 70 translate
+  (   3)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0.803922 setrgbcolor
+gsave
+  309 1077 translate
+  (   0)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0.803922 0 0.803922 setrgbcolor
+gsave
+  437 70 translate
+  (   9)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0.803922 0 0.803922 setrgbcolor
+gsave
+  362 1077 translate
+  (   0)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+
+% Element "work"
+
+newpath
+  148 993 moveto
+  52 0 rlineto
+  0 94 rlineto
+  -52 0 rlineto
+closepath
+0.803922 0 0.803922 setrgbcolor
+gsave fill grestore
+0.482353 0 0.482353 setrgbcolor
+newpath
+  148 1086 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  199 993 moveto
+  2 0 rlineto
+  0 95 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=148 y=993 bw=2 w=1819044198 h=-1553168120
+1 0.498039 1 setrgbcolor
+newpath
+  148 1088 moveto
+  148 993 lineto
+  201 993 lineto
+  199 995 lineto
+  150 995 lineto
+  150 1086 lineto
+  148 1088 lineto
+  148 1088 lineto
+closepath
+fill
+newpath
+  204 964 moveto
+  52 0 rlineto
+  0 123 rlineto
+  -52 0 rlineto
+closepath
+0.803922 0 0.803922 setrgbcolor
+gsave fill grestore
+0.482353 0 0.482353 setrgbcolor
+newpath
+  204 1086 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  255 964 moveto
+  2 0 rlineto
+  0 124 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=204 y=964 bw=2 w=1819044198 h=1144122464
+1 0.498039 1 setrgbcolor
+newpath
+  204 1088 moveto
+  204 964 lineto
+  257 964 lineto
+  255 966 lineto
+  206 966 lineto
+  206 1086 lineto
+  204 1088 lineto
+  204 1088 lineto
+closepath
+fill
+newpath
+  261 972 moveto
+  52 0 rlineto
+  0 115 rlineto
+  -52 0 rlineto
+closepath
+0.803922 0 0.803922 setrgbcolor
+gsave fill grestore
+0.482353 0 0.482353 setrgbcolor
+newpath
+  261 1086 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  312 972 moveto
+  2 0 rlineto
+  0 116 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=261 y=972 bw=2 w=1819044198 h=-1553168120
+1 0.498039 1 setrgbcolor
+newpath
+  261 1088 moveto
+  261 972 lineto
+  314 972 lineto
+  312 974 lineto
+  263 974 lineto
+  263 1086 lineto
+  261 1088 lineto
+  261 1088 lineto
+closepath
+fill
+newpath
+  318 979 moveto
+  52 0 rlineto
+  0 108 rlineto
+  -52 0 rlineto
+closepath
+0.803922 0 0.803922 setrgbcolor
+gsave fill grestore
+0.482353 0 0.482353 setrgbcolor
+newpath
+  318 1086 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  369 979 moveto
+  2 0 rlineto
+  0 109 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=318 y=979 bw=2 w=1819044198 h=-1553168120
+1 0.498039 1 setrgbcolor
+newpath
+  318 1088 moveto
+  318 979 lineto
+  371 979 lineto
+  369 981 lineto
+  320 981 lineto
+  320 1086 lineto
+  318 1088 lineto
+  318 1088 lineto
+closepath
+fill
+newpath
+  374 955 moveto
+  52 0 rlineto
+  0 132 rlineto
+  -52 0 rlineto
+closepath
+0.803922 0 0.803922 setrgbcolor
+gsave fill grestore
+0.482353 0 0.482353 setrgbcolor
+newpath
+  374 1086 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  425 955 moveto
+  2 0 rlineto
+  0 133 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=374 y=955 bw=2 w=1819044198 h=-1553168120
+1 0.498039 1 setrgbcolor
+newpath
+  374 1088 moveto
+  374 955 lineto
+  427 955 lineto
+  425 957 lineto
+  376 957 lineto
+  376 1086 lineto
+  374 1088 lineto
+  374 1088 lineto
+closepath
+fill
+newpath
+  431 964 moveto
+  52 0 rlineto
+  0 123 rlineto
+  -52 0 rlineto
+closepath
+0.803922 0 0.803922 setrgbcolor
+gsave fill grestore
+0.482353 0 0.482353 setrgbcolor
+newpath
+  431 1086 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  482 964 moveto
+  2 0 rlineto
+  0 124 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=431 y=964 bw=2 w=1819044198 h=-1553168120
+1 0.498039 1 setrgbcolor
+newpath
+  431 1088 moveto
+  431 964 lineto
+  484 964 lineto
+  482 966 lineto
+  433 966 lineto
+  433 1086 lineto
+  431 1088 lineto
+  431 1088 lineto
+closepath
+fill
+
+% Element "power"
+
+newpath
+  148 788 moveto
+  52 0 rlineto
+  0 127 rlineto
+  -52 0 rlineto
+closepath
+0.627451 0.12549 0.941176 setrgbcolor
+gsave fill grestore
+0.376471 0.0745098 0.564706 setrgbcolor
+newpath
+  148 914 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  199 788 moveto
+  2 0 rlineto
+  0 128 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=148 y=788 bw=2 w=1819044198 h=-1553168120
+0.878431 0.560784 1 setrgbcolor
+newpath
+  148 916 moveto
+  148 788 lineto
+  201 788 lineto
+  199 790 lineto
+  150 790 lineto
+  150 914 lineto
+  148 916 lineto
+  148 916 lineto
+closepath
+fill
+newpath
+  204 787 moveto
+  52 0 rlineto
+  0 128 rlineto
+  -52 0 rlineto
+closepath
+0.627451 0.12549 0.941176 setrgbcolor
+gsave fill grestore
+0.376471 0.0745098 0.564706 setrgbcolor
+newpath
+  204 914 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  255 787 moveto
+  2 0 rlineto
+  0 129 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=204 y=787 bw=2 w=1819044198 h=-1553168120
+0.878431 0.560784 1 setrgbcolor
+newpath
+  204 916 moveto
+  204 787 lineto
+  257 787 lineto
+  255 789 lineto
+  206 789 lineto
+  206 914 lineto
+  204 916 lineto
+  204 916 lineto
+closepath
+fill
+newpath
+  261 786 moveto
+  52 0 rlineto
+  0 129 rlineto
+  -52 0 rlineto
+closepath
+0.627451 0.12549 0.941176 setrgbcolor
+gsave fill grestore
+0.376471 0.0745098 0.564706 setrgbcolor
+newpath
+  261 914 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  312 786 moveto
+  2 0 rlineto
+  0 130 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=261 y=786 bw=2 w=1819044198 h=-1553168120
+0.878431 0.560784 1 setrgbcolor
+newpath
+  261 916 moveto
+  261 786 lineto
+  314 786 lineto
+  312 788 lineto
+  263 788 lineto
+  263 914 lineto
+  261 916 lineto
+  261 916 lineto
+closepath
+fill
+newpath
+  318 786 moveto
+  52 0 rlineto
+  0 129 rlineto
+  -52 0 rlineto
+closepath
+0.627451 0.12549 0.941176 setrgbcolor
+gsave fill grestore
+0.376471 0.0745098 0.564706 setrgbcolor
+newpath
+  318 914 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  369 786 moveto
+  2 0 rlineto
+  0 130 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=318 y=786 bw=2 w=1819044198 h=-1553168120
+0.878431 0.560784 1 setrgbcolor
+newpath
+  318 916 moveto
+  318 786 lineto
+  371 786 lineto
+  369 788 lineto
+  320 788 lineto
+  320 914 lineto
+  318 916 lineto
+  318 916 lineto
+closepath
+fill
+newpath
+  374 785 moveto
+  52 0 rlineto
+  0 130 rlineto
+  -52 0 rlineto
+closepath
+0.627451 0.12549 0.941176 setrgbcolor
+gsave fill grestore
+0.376471 0.0745098 0.564706 setrgbcolor
+newpath
+  374 914 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  425 785 moveto
+  2 0 rlineto
+  0 131 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=374 y=785 bw=2 w=1819044198 h=-1553168120
+0.878431 0.560784 1 setrgbcolor
+newpath
+  374 916 moveto
+  374 785 lineto
+  427 785 lineto
+  425 787 lineto
+  376 787 lineto
+  376 914 lineto
+  374 916 lineto
+  374 916 lineto
+closepath
+fill
+newpath
+  431 785 moveto
+  52 0 rlineto
+  0 130 rlineto
+  -52 0 rlineto
+closepath
+0.627451 0.12549 0.941176 setrgbcolor
+gsave fill grestore
+0.376471 0.0745098 0.564706 setrgbcolor
+newpath
+  431 914 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  482 785 moveto
+  2 0 rlineto
+  0 131 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=431 y=785 bw=2 w=1819044198 h=-1553168120
+0.878431 0.560784 1 setrgbcolor
+newpath
+  431 916 moveto
+  431 785 lineto
+  484 785 lineto
+  482 787 lineto
+  433 787 lineto
+  433 914 lineto
+  431 916 lineto
+  431 916 lineto
+closepath
+fill
+
+% Element "volume"
+
+newpath
+  148 613 moveto
+  52 0 rlineto
+  0 130 rlineto
+  -52 0 rlineto
+closepath
+0.803922 0.521569 0 setrgbcolor
+gsave fill grestore
+0.482353 0.313725 0 setrgbcolor
+newpath
+  148 742 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  199 613 moveto
+  2 0 rlineto
+  0 131 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=148 y=613 bw=2 w=1819044198 h=-1553168120
+1 0.760784 0.498039 setrgbcolor
+newpath
+  148 744 moveto
+  148 613 lineto
+  201 613 lineto
+  199 615 lineto
+  150 615 lineto
+  150 742 lineto
+  148 744 lineto
+  148 744 lineto
+closepath
+fill
+newpath
+  204 623 moveto
+  52 0 rlineto
+  0 120 rlineto
+  -52 0 rlineto
+closepath
+0.803922 0.521569 0 setrgbcolor
+gsave fill grestore
+0.482353 0.313725 0 setrgbcolor
+newpath
+  204 742 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  255 623 moveto
+  2 0 rlineto
+  0 121 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=204 y=623 bw=2 w=1819044198 h=-1553168120
+1 0.760784 0.498039 setrgbcolor
+newpath
+  204 744 moveto
+  204 623 lineto
+  257 623 lineto
+  255 625 lineto
+  206 625 lineto
+  206 742 lineto
+  204 744 lineto
+  204 744 lineto
+closepath
+fill
+newpath
+  261 632 moveto
+  52 0 rlineto
+  0 111 rlineto
+  -52 0 rlineto
+closepath
+0.803922 0.521569 0 setrgbcolor
+gsave fill grestore
+0.482353 0.313725 0 setrgbcolor
+newpath
+  261 742 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  312 632 moveto
+  2 0 rlineto
+  0 112 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=261 y=632 bw=2 w=1819044198 h=-1553168120
+1 0.760784 0.498039 setrgbcolor
+newpath
+  261 744 moveto
+  261 632 lineto
+  314 632 lineto
+  312 634 lineto
+  263 634 lineto
+  263 742 lineto
+  261 744 lineto
+  261 744 lineto
+closepath
+fill
+newpath
+  318 639 moveto
+  52 0 rlineto
+  0 104 rlineto
+  -52 0 rlineto
+closepath
+0.803922 0.521569 0 setrgbcolor
+gsave fill grestore
+0.482353 0.313725 0 setrgbcolor
+newpath
+  318 742 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  369 639 moveto
+  2 0 rlineto
+  0 105 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=318 y=639 bw=2 w=1819044198 h=-1553168120
+1 0.760784 0.498039 setrgbcolor
+newpath
+  318 744 moveto
+  318 639 lineto
+  371 639 lineto
+  369 641 lineto
+  320 641 lineto
+  320 742 lineto
+  318 744 lineto
+  318 744 lineto
+closepath
+fill
+newpath
+  374 647 moveto
+  52 0 rlineto
+  0 96 rlineto
+  -52 0 rlineto
+closepath
+0.803922 0.521569 0 setrgbcolor
+gsave fill grestore
+0.482353 0.313725 0 setrgbcolor
+newpath
+  374 742 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  425 647 moveto
+  2 0 rlineto
+  0 97 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=374 y=647 bw=2 w=1819044198 h=-1553168120
+1 0.760784 0.498039 setrgbcolor
+newpath
+  374 744 moveto
+  374 647 lineto
+  427 647 lineto
+  425 649 lineto
+  376 649 lineto
+  376 742 lineto
+  374 744 lineto
+  374 744 lineto
+closepath
+fill
+newpath
+  431 653 moveto
+  52 0 rlineto
+  0 90 rlineto
+  -52 0 rlineto
+closepath
+0.803922 0.521569 0 setrgbcolor
+gsave fill grestore
+0.482353 0.313725 0 setrgbcolor
+newpath
+  431 742 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  482 653 moveto
+  2 0 rlineto
+  0 91 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=431 y=653 bw=2 w=1819044198 h=-1553168120
+1 0.760784 0.498039 setrgbcolor
+newpath
+  431 744 moveto
+  431 653 lineto
+  484 653 lineto
+  482 655 lineto
+  433 655 lineto
+  433 742 lineto
+  431 744 lineto
+  431 744 lineto
+closepath
+fill
+
+% Element "pressure"
+
+newpath
+  148 452 moveto
+  52 0 rlineto
+  0 119 rlineto
+  -52 0 rlineto
+closepath
+0 0.803922 0 setrgbcolor
+gsave fill grestore
+0 0.482353 0 setrgbcolor
+newpath
+  148 570 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  199 452 moveto
+  2 0 rlineto
+  0 120 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=148 y=452 bw=2 w=1819044198 h=-1553168120
+0.498039 1 0.498039 setrgbcolor
+newpath
+  148 572 moveto
+  148 452 lineto
+  201 452 lineto
+  199 454 lineto
+  150 454 lineto
+  150 570 lineto
+  148 572 lineto
+  148 572 lineto
+closepath
+fill
+newpath
+  204 457 moveto
+  52 0 rlineto
+  0 114 rlineto
+  -52 0 rlineto
+closepath
+0 0.803922 0 setrgbcolor
+gsave fill grestore
+0 0.482353 0 setrgbcolor
+newpath
+  204 570 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  255 457 moveto
+  2 0 rlineto
+  0 115 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=204 y=457 bw=2 w=1819044198 h=-1553168120
+0.498039 1 0.498039 setrgbcolor
+newpath
+  204 572 moveto
+  204 457 lineto
+  257 457 lineto
+  255 459 lineto
+  206 459 lineto
+  206 570 lineto
+  204 572 lineto
+  204 572 lineto
+closepath
+fill
+newpath
+  261 462 moveto
+  52 0 rlineto
+  0 109 rlineto
+  -52 0 rlineto
+closepath
+0 0.803922 0 setrgbcolor
+gsave fill grestore
+0 0.482353 0 setrgbcolor
+newpath
+  261 570 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  312 462 moveto
+  2 0 rlineto
+  0 110 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=261 y=462 bw=2 w=1819044198 h=-1553168120
+0.498039 1 0.498039 setrgbcolor
+newpath
+  261 572 moveto
+  261 462 lineto
+  314 462 lineto
+  312 464 lineto
+  263 464 lineto
+  263 570 lineto
+  261 572 lineto
+  261 572 lineto
+closepath
+fill
+newpath
+  318 465 moveto
+  52 0 rlineto
+  0 106 rlineto
+  -52 0 rlineto
+closepath
+0 0.803922 0 setrgbcolor
+gsave fill grestore
+0 0.482353 0 setrgbcolor
+newpath
+  318 570 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  369 465 moveto
+  2 0 rlineto
+  0 107 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=318 y=465 bw=2 w=1819044198 h=-1553168120
+0.498039 1 0.498039 setrgbcolor
+newpath
+  318 572 moveto
+  318 465 lineto
+  371 465 lineto
+  369 467 lineto
+  320 467 lineto
+  320 570 lineto
+  318 572 lineto
+  318 572 lineto
+closepath
+fill
+newpath
+  374 469 moveto
+  52 0 rlineto
+  0 102 rlineto
+  -52 0 rlineto
+closepath
+0 0.803922 0 setrgbcolor
+gsave fill grestore
+0 0.482353 0 setrgbcolor
+newpath
+  374 570 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  425 469 moveto
+  2 0 rlineto
+  0 103 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=374 y=469 bw=2 w=1819044198 h=-1553168120
+0.498039 1 0.498039 setrgbcolor
+newpath
+  374 572 moveto
+  374 469 lineto
+  427 469 lineto
+  425 471 lineto
+  376 471 lineto
+  376 570 lineto
+  374 572 lineto
+  374 572 lineto
+closepath
+fill
+newpath
+  431 472 moveto
+  52 0 rlineto
+  0 99 rlineto
+  -52 0 rlineto
+closepath
+0 0.803922 0 setrgbcolor
+gsave fill grestore
+0 0.482353 0 setrgbcolor
+newpath
+  431 570 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  482 472 moveto
+  2 0 rlineto
+  0 100 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=431 y=472 bw=2 w=1819044198 h=-1553168120
+0.498039 1 0.498039 setrgbcolor
+newpath
+  431 572 moveto
+  431 472 lineto
+  484 472 lineto
+  482 474 lineto
+  433 474 lineto
+  433 570 lineto
+  431 572 lineto
+  431 572 lineto
+closepath
+fill
+
+% Element "temp"
+
+newpath
+  148 295 moveto
+  52 0 rlineto
+  0 104 rlineto
+  -52 0 rlineto
+closepath
+0 0 0.803922 setrgbcolor
+gsave fill grestore
+0 0 0.482353 setrgbcolor
+newpath
+  148 398 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  199 295 moveto
+  2 0 rlineto
+  0 105 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=148 y=295 bw=2 w=1819044198 h=-1553168120
+0.498039 0.498039 1 setrgbcolor
+newpath
+  148 400 moveto
+  148 295 lineto
+  201 295 lineto
+  199 297 lineto
+  150 297 lineto
+  150 398 lineto
+  148 400 lineto
+  148 400 lineto
+closepath
+fill
+newpath
+  204 291 moveto
+  52 0 rlineto
+  0 108 rlineto
+  -52 0 rlineto
+closepath
+0 0 0.803922 setrgbcolor
+gsave fill grestore
+0 0 0.482353 setrgbcolor
+newpath
+  204 398 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  255 291 moveto
+  2 0 rlineto
+  0 109 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=204 y=291 bw=2 w=1819044198 h=-1553168120
+0.498039 0.498039 1 setrgbcolor
+newpath
+  204 400 moveto
+  204 291 lineto
+  257 291 lineto
+  255 293 lineto
+  206 293 lineto
+  206 398 lineto
+  204 400 lineto
+  204 400 lineto
+closepath
+fill
+newpath
+  261 288 moveto
+  52 0 rlineto
+  0 111 rlineto
+  -52 0 rlineto
+closepath
+0 0 0.803922 setrgbcolor
+gsave fill grestore
+0 0 0.482353 setrgbcolor
+newpath
+  261 398 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  312 288 moveto
+  2 0 rlineto
+  0 112 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=261 y=288 bw=2 w=1819044198 h=-1553168120
+0.498039 0.498039 1 setrgbcolor
+newpath
+  261 400 moveto
+  261 288 lineto
+  314 288 lineto
+  312 290 lineto
+  263 290 lineto
+  263 398 lineto
+  261 400 lineto
+  261 400 lineto
+closepath
+fill
+newpath
+  318 285 moveto
+  52 0 rlineto
+  0 114 rlineto
+  -52 0 rlineto
+closepath
+0 0 0.803922 setrgbcolor
+gsave fill grestore
+0 0 0.482353 setrgbcolor
+newpath
+  318 398 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  369 285 moveto
+  2 0 rlineto
+  0 115 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=318 y=285 bw=2 w=1819044198 h=-1553168120
+0.498039 0.498039 1 setrgbcolor
+newpath
+  318 400 moveto
+  318 285 lineto
+  371 285 lineto
+  369 287 lineto
+  320 287 lineto
+  320 398 lineto
+  318 400 lineto
+  318 400 lineto
+closepath
+fill
+newpath
+  374 282 moveto
+  52 0 rlineto
+  0 117 rlineto
+  -52 0 rlineto
+closepath
+0 0 0.803922 setrgbcolor
+gsave fill grestore
+0 0 0.482353 setrgbcolor
+newpath
+  374 398 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  425 282 moveto
+  2 0 rlineto
+  0 118 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=374 y=282 bw=2 w=1819044198 h=-1553168120
+0.498039 0.498039 1 setrgbcolor
+newpath
+  374 400 moveto
+  374 282 lineto
+  427 282 lineto
+  425 284 lineto
+  376 284 lineto
+  376 398 lineto
+  374 400 lineto
+  374 400 lineto
+closepath
+fill
+newpath
+  431 280 moveto
+  52 0 rlineto
+  0 119 rlineto
+  -52 0 rlineto
+closepath
+0 0 0.803922 setrgbcolor
+gsave fill grestore
+0 0 0.482353 setrgbcolor
+newpath
+  431 398 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  482 280 moveto
+  2 0 rlineto
+  0 120 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=431 y=280 bw=2 w=1819044198 h=-1553168120
+0.498039 0.498039 1 setrgbcolor
+newpath
+  431 400 moveto
+  431 280 lineto
+  484 280 lineto
+  482 282 lineto
+  433 282 lineto
+  433 398 lineto
+  431 400 lineto
+  431 400 lineto
+closepath
+fill
+
+% Element "default"
+
+newpath
+  148 103 moveto
+  52 0 rlineto
+  0 124 rlineto
+  -52 0 rlineto
+closepath
+1 0 0 setrgbcolor
+gsave fill grestore
+0.6 0 0 setrgbcolor
+newpath
+  148 226 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  199 103 moveto
+  2 0 rlineto
+  0 125 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=148 y=103 bw=2 w=1819044198 h=-1553168120
+1 0.498039 0.498039 setrgbcolor
+newpath
+  148 228 moveto
+  148 103 lineto
+  201 103 lineto
+  199 105 lineto
+  150 105 lineto
+  150 226 lineto
+  148 228 lineto
+  148 228 lineto
+closepath
+fill
+newpath
+  204 99 moveto
+  52 0 rlineto
+  0 128 rlineto
+  -52 0 rlineto
+closepath
+1 0 0 setrgbcolor
+gsave fill grestore
+0.6 0 0 setrgbcolor
+newpath
+  204 226 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  255 99 moveto
+  2 0 rlineto
+  0 129 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=204 y=99 bw=2 w=1819044198 h=-1553168120
+1 0.498039 0.498039 setrgbcolor
+newpath
+  204 228 moveto
+  204 99 lineto
+  257 99 lineto
+  255 101 lineto
+  206 101 lineto
+  206 226 lineto
+  204 228 lineto
+  204 228 lineto
+closepath
+fill
+newpath
+  261 95 moveto
+  52 0 rlineto
+  0 132 rlineto
+  -52 0 rlineto
+closepath
+1 0 0 setrgbcolor
+gsave fill grestore
+0.6 0 0 setrgbcolor
+newpath
+  261 226 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  312 95 moveto
+  2 0 rlineto
+  0 133 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=261 y=95 bw=2 w=1819044198 h=-1553168120
+1 0.498039 0.498039 setrgbcolor
+newpath
+  261 228 moveto
+  261 95 lineto
+  314 95 lineto
+  312 97 lineto
+  263 97 lineto
+  263 226 lineto
+  261 228 lineto
+  261 228 lineto
+closepath
+fill
+newpath
+  318 91 moveto
+  52 0 rlineto
+  0 136 rlineto
+  -52 0 rlineto
+closepath
+1 0 0 setrgbcolor
+gsave fill grestore
+0.6 0 0 setrgbcolor
+newpath
+  318 226 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  369 91 moveto
+  2 0 rlineto
+  0 137 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=318 y=91 bw=2 w=1819044198 h=-1553168120
+1 0.498039 0.498039 setrgbcolor
+newpath
+  318 228 moveto
+  318 91 lineto
+  371 91 lineto
+  369 93 lineto
+  320 93 lineto
+  320 226 lineto
+  318 228 lineto
+  318 228 lineto
+closepath
+fill
+newpath
+  374 88 moveto
+  52 0 rlineto
+  0 139 rlineto
+  -52 0 rlineto
+closepath
+1 0 0 setrgbcolor
+gsave fill grestore
+0.6 0 0 setrgbcolor
+newpath
+  374 226 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  425 88 moveto
+  2 0 rlineto
+  0 140 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=374 y=88 bw=2 w=1819044198 h=-1553168120
+1 0.498039 0.498039 setrgbcolor
+newpath
+  374 228 moveto
+  374 88 lineto
+  427 88 lineto
+  425 90 lineto
+  376 90 lineto
+  376 226 lineto
+  374 228 lineto
+  374 228 lineto
+closepath
+fill
+newpath
+  431 85 moveto
+  52 0 rlineto
+  0 142 rlineto
+  -52 0 rlineto
+closepath
+1 0 0 setrgbcolor
+gsave fill grestore
+0.6 0 0 setrgbcolor
+newpath
+  431 226 moveto
+  53 0 rlineto
+  0 2 rlineto
+  -53 0 rlineto
+closepath
+fill
+newpath
+  482 85 moveto
+  2 0 rlineto
+  0 143 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=431 y=85 bw=2 w=1819044198 h=-1553168120
+1 0.498039 0.498039 setrgbcolor
+newpath
+  431 228 moveto
+  431 85 lineto
+  484 85 lineto
+  482 87 lineto
+  433 87 lineto
+  433 226 lineto
+  431 228 lineto
+  431 228 lineto
+closepath
+fill
+
+% Unset clipping
+grestore
+
+% Margins
+1 1 1 setrgbcolor
+newpath
+  0 0 moveto
+  1504 0 rlineto
+  0 70 rlineto
+  -1504 0 rlineto
+closepath
+fill
+newpath
+  0 70 moveto
+  148 0 rlineto
+  0 1037 rlineto
+  -148 0 rlineto
+closepath
+fill
+newpath
+  1283 70 moveto
+  221 0 rlineto
+  0 1037 rlineto
+  -221 0 rlineto
+closepath
+fill
+newpath
+  0 1107 moveto
+  1504 0 rlineto
+  0 97 rlineto
+  -1504 0 rlineto
+closepath
+fill
+% Interior 3D border
+0 0 0 setrgbcolor
+newpath
+  147 1107 moveto
+  1137 0 rlineto
+  0 1 rlineto
+  -1137 0 rlineto
+closepath
+fill
+newpath
+  1283 69 moveto
+  1 0 rlineto
+  0 1039 rlineto
+  -1 0 rlineto
+closepath
+fill
+% x=147 y=69 bw=1 w=1819044198 h=-1553167864
+0 0 0 setrgbcolor
+newpath
+  147 1108 moveto
+  147 69 lineto
+  1284 69 lineto
+  1283 70 lineto
+  148 70 lineto
+  148 1107 lineto
+  147 1108 lineto
+  147 1108 lineto
+closepath
+fill
+% Legend
+1 1 1 setrgbcolor
+newpath
+  1299 71 moveto
+  191 0 rlineto
+  0 202 rlineto
+  -191 0 rlineto
+closepath
+fill
+1 0 0 setrgbcolor
+newpath
+  1306.82 66.8226 moveto
+  44.3549 0 rlineto
+  0 44.3549 rlineto
+  -44.3549 0 rlineto
+closepath
+gsave fill grestore
+% x=1329 y=89 size=44.3549, bw=2
+0.6 0 0 setrgbcolor
+newpath
+  1306.82 109.177 moveto
+  44.3549 0 rlineto
+  0 2 rlineto
+  -44.3549 0 rlineto
+closepath
+fill
+newpath
+  1349.18 66.8226 moveto
+  2 0 rlineto
+  0 44.3549 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=1306.82 y=66.8226 bw=2 w=1819044198 h=-1553168120
+1 0.498039 0.498039 setrgbcolor
+newpath
+  1306.82 111.177 moveto
+  1306.82 66.8226 lineto
+  1351.18 66.8226 lineto
+  1349.18 68.8226 lineto
+  1308.82 68.8226 lineto
+  1308.82 109.177 lineto
+  1306.82 111.177 lineto
+  1306.82 111.177 lineto
+closepath
+fill
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  1356 74 translate
+  (default)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+0 0 0.803922 setrgbcolor
+newpath
+  1306.82 99.8226 moveto
+  44.3549 0 rlineto
+  0 44.3549 rlineto
+  -44.3549 0 rlineto
+closepath
+gsave fill grestore
+% x=1329 y=122 size=44.3549, bw=2
+0 0 0.482353 setrgbcolor
+newpath
+  1306.82 142.177 moveto
+  44.3549 0 rlineto
+  0 2 rlineto
+  -44.3549 0 rlineto
+closepath
+fill
+newpath
+  1349.18 99.8226 moveto
+  2 0 rlineto
+  0 44.3549 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=1306.82 y=99.8226 bw=2 w=1819044198 h=-1553168120
+0.498039 0.498039 1 setrgbcolor
+newpath
+  1306.82 144.177 moveto
+  1306.82 99.8226 lineto
+  1351.18 99.8226 lineto
+  1349.18 101.823 lineto
+  1308.82 101.823 lineto
+  1308.82 142.177 lineto
+  1306.82 144.177 lineto
+  1306.82 144.177 lineto
+closepath
+fill
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  1356 107 translate
+  (temp)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+0 0.803922 0 setrgbcolor
+newpath
+  1306.82 132.823 moveto
+  44.3549 0 rlineto
+  0 44.3549 rlineto
+  -44.3549 0 rlineto
+closepath
+gsave fill grestore
+% x=1329 y=155 size=44.3549, bw=2
+0 0.482353 0 setrgbcolor
+newpath
+  1306.82 175.177 moveto
+  44.3549 0 rlineto
+  0 2 rlineto
+  -44.3549 0 rlineto
+closepath
+fill
+newpath
+  1349.18 132.823 moveto
+  2 0 rlineto
+  0 44.3549 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=1306.82 y=132.823 bw=2 w=1819044198 h=-1553168120
+0.498039 1 0.498039 setrgbcolor
+newpath
+  1306.82 177.177 moveto
+  1306.82 132.823 lineto
+  1351.18 132.823 lineto
+  1349.18 134.823 lineto
+  1308.82 134.823 lineto
+  1308.82 175.177 lineto
+  1306.82 177.177 lineto
+  1306.82 177.177 lineto
+closepath
+fill
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  1356 140 translate
+  (pressure)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+0.803922 0.521569 0 setrgbcolor
+newpath
+  1306.82 165.823 moveto
+  44.3549 0 rlineto
+  0 44.3549 rlineto
+  -44.3549 0 rlineto
+closepath
+gsave fill grestore
+% x=1329 y=188 size=44.3549, bw=2
+0.482353 0.313725 0 setrgbcolor
+newpath
+  1306.82 208.177 moveto
+  44.3549 0 rlineto
+  0 2 rlineto
+  -44.3549 0 rlineto
+closepath
+fill
+newpath
+  1349.18 165.823 moveto
+  2 0 rlineto
+  0 44.3549 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=1306.82 y=165.823 bw=2 w=1819044198 h=-1553168120
+1 0.760784 0.498039 setrgbcolor
+newpath
+  1306.82 210.177 moveto
+  1306.82 165.823 lineto
+  1351.18 165.823 lineto
+  1349.18 167.823 lineto
+  1308.82 167.823 lineto
+  1308.82 208.177 lineto
+  1306.82 210.177 lineto
+  1306.82 210.177 lineto
+closepath
+fill
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  1356 173 translate
+  (volume)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+0.627451 0.12549 0.941176 setrgbcolor
+newpath
+  1306.82 198.823 moveto
+  44.3549 0 rlineto
+  0 44.3549 rlineto
+  -44.3549 0 rlineto
+closepath
+gsave fill grestore
+% x=1329 y=221 size=44.3549, bw=2
+0.376471 0.0745098 0.564706 setrgbcolor
+newpath
+  1306.82 241.177 moveto
+  44.3549 0 rlineto
+  0 2 rlineto
+  -44.3549 0 rlineto
+closepath
+fill
+newpath
+  1349.18 198.823 moveto
+  2 0 rlineto
+  0 44.3549 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=1306.82 y=198.823 bw=2 w=1819044198 h=-1553168120
+0.878431 0.560784 1 setrgbcolor
+newpath
+  1306.82 243.177 moveto
+  1306.82 198.823 lineto
+  1351.18 198.823 lineto
+  1349.18 200.823 lineto
+  1308.82 200.823 lineto
+  1308.82 241.177 lineto
+  1306.82 243.177 lineto
+  1306.82 243.177 lineto
+closepath
+fill
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  1356 206 translate
+  (power)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+0.803922 0 0.803922 setrgbcolor
+newpath
+  1306.82 231.823 moveto
+  44.3549 0 rlineto
+  0 44.3549 rlineto
+  -44.3549 0 rlineto
+closepath
+gsave fill grestore
+% x=1329 y=254 size=44.3549, bw=2
+0.482353 0 0.482353 setrgbcolor
+newpath
+  1306.82 274.177 moveto
+  44.3549 0 rlineto
+  0 2 rlineto
+  -44.3549 0 rlineto
+closepath
+fill
+newpath
+  1349.18 231.823 moveto
+  2 0 rlineto
+  0 44.3549 rlineto
+  -2 0 rlineto
+closepath
+fill
+% x=1306.82 y=231.823 bw=2 w=1819044198 h=-1553168120
+1 0.498039 1 setrgbcolor
+newpath
+  1306.82 276.177 moveto
+  1306.82 231.823 lineto
+  1351.18 231.823 lineto
+  1349.18 233.823 lineto
+  1308.82 233.823 lineto
+  1308.82 274.177 lineto
+  1306.82 276.177 lineto
+  1306.82 276.177 lineto
+closepath
+fill
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  1356 239 translate
+  (work)
+  0 23.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+% Graph title
+11.7818 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  610 8 translate
+  (Stripchart)
+  0 35.2473 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+% Axis "x"
+9.81818 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  639 1159 translate
+  (Time \(s\))
+  0 29.3727 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  164.515 1117 translate
+  (0)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  277.915 1117 translate
+  (2)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  391.315 1117 translate
+  (4)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  504.715 1117 translate
+  (6)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  618.115 1117 translate
+  (8)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  722.515 1117 translate
+  (10)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  835.915 1117 translate
+  (12)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  949.315 1117 translate
+  (14)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  1062.71 1117 translate
+  (16)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  1176.11 1117 translate
+  (18)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+0 setlinejoin
+0 setlinecap
+0 0 0 setrgbcolor
+1 setlinewidth
+[ ] 0 setdash
+/DashesProc {} def
+newpath
+DashesProc
+  148 1107 moveto 1282 1107 lineto
+stroke
+  230.215 1107 moveto 230.215 1112 lineto
+stroke
+  173.515 1107 moveto 173.515 1115 lineto
+stroke
+  343.615 1107 moveto 343.615 1112 lineto
+stroke
+  286.915 1107 moveto 286.915 1115 lineto
+stroke
+  457.015 1107 moveto 457.015 1112 lineto
+stroke
+  400.315 1107 moveto 400.315 1115 lineto
+stroke
+  570.415 1107 moveto 570.415 1112 lineto
+stroke
+  513.715 1107 moveto 513.715 1115 lineto
+stroke
+  683.815 1107 moveto 683.815 1112 lineto
+stroke
+  627.115 1107 moveto 627.115 1115 lineto
+stroke
+  797.215 1107 moveto 797.215 1112 lineto
+stroke
+  740.515 1107 moveto 740.515 1115 lineto
+stroke
+  910.615 1107 moveto 910.615 1112 lineto
+stroke
+  853.915 1107 moveto 853.915 1115 lineto
+stroke
+  1024.01 1107 moveto 1024.01 1112 lineto
+stroke
+  967.315 1107 moveto 967.315 1115 lineto
+stroke
+  1137.41 1107 moveto 1137.41 1112 lineto
+stroke
+  1080.71 1107 moveto 1080.71 1115 lineto
+stroke
+  1250.81 1107 moveto 1250.81 1112 lineto
+stroke
+  1194.11 1107 moveto 1194.11 1115 lineto
+stroke
+% Axis "y"
+9.81818 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  21.5 154 translate
+  -90 rotate
+  -79.5 -18.5 translate
+  (Samples)
+  0 29.3727 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 210 translate
+  (0)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 188.758 translate
+  (1)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 167.516 translate
+  (2)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 146.273 translate
+  (3)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 125.031 translate
+  (4)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 103.789 translate
+  (5)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 82.5468 translate
+  (6)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+0 setlinejoin
+0 setlinecap
+0 0 0 setrgbcolor
+1 setlinewidth
+[ ] 0 setdash
+/DashesProc {} def
+newpath
+DashesProc
+  147 227 moveto 147 85 lineto
+stroke
+  147 216.379 moveto 142 216.379 lineto
+stroke
+  147 227 moveto 139 227 lineto
+stroke
+  147 195.137 moveto 142 195.137 lineto
+stroke
+  147 205.758 moveto 139 205.758 lineto
+stroke
+  147 173.894 moveto 142 173.894 lineto
+stroke
+  147 184.516 moveto 139 184.516 lineto
+stroke
+  147 152.652 moveto 142 152.652 lineto
+stroke
+  147 163.273 moveto 139 163.273 lineto
+stroke
+  147 131.41 moveto 142 131.41 lineto
+stroke
+  147 142.031 moveto 139 142.031 lineto
+stroke
+  147 110.168 moveto 142 110.168 lineto
+stroke
+  147 120.789 moveto 139 120.789 lineto
+stroke
+  147 88.9257 moveto 142 88.9257 lineto
+stroke
+  147 99.5468 moveto 139 99.5468 lineto
+stroke
+% Axis "temp"
+9.81818 /Helvetica SetFont
+0 0 0.803922 setrgbcolor
+gsave
+  21.5 326 translate
+  -90 rotate
+  -45.5 -18.5 translate
+  (temp)
+  0 29.3727 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 382 translate
+  (0)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  92 358.333 translate
+  (0.5)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 334.667 translate
+  (1)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  92 311 translate
+  (1.5)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 287.333 translate
+  (2)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  92 263.667 translate
+  (2.5)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 240 translate
+  (3)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+0 setlinejoin
+0 setlinecap
+0 0 0 setrgbcolor
+1 setlinewidth
+[ ] 0 setdash
+/DashesProc {} def
+newpath
+DashesProc
+  147 399 moveto 147 257 lineto
+stroke
+  147 387.167 moveto 142 387.167 lineto
+stroke
+  147 399 moveto 139 399 lineto
+stroke
+  147 363.5 moveto 142 363.5 lineto
+stroke
+  147 375.333 moveto 139 375.333 lineto
+stroke
+  147 339.833 moveto 142 339.833 lineto
+stroke
+  147 351.667 moveto 139 351.667 lineto
+stroke
+  147 316.167 moveto 142 316.167 lineto
+stroke
+  147 328 moveto 139 328 lineto
+stroke
+  147 292.5 moveto 142 292.5 lineto
+stroke
+  147 304.333 moveto 139 304.333 lineto
+stroke
+  147 268.833 moveto 142 268.833 lineto
+stroke
+  147 280.667 moveto 139 280.667 lineto
+stroke
+  147 257 moveto 139 257 lineto
+stroke
+% Axis "pressure"
+9.81818 /Helvetica SetFont
+0 0.803922 0 setrgbcolor
+gsave
+  21.5 498 translate
+  -90 rotate
+  -79.5 -18.5 translate
+  (pressure)
+  0 29.3727 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 554 translate
+  (0)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  101 530.333 translate
+  (10)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  101 506.667 translate
+  (20)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  101 483 translate
+  (30)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  101 459.333 translate
+  (40)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  101 435.667 translate
+  (50)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  101 412 translate
+  (60)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+0 setlinejoin
+0 setlinecap
+0 0 0 setrgbcolor
+1 setlinewidth
+[ ] 0 setdash
+/DashesProc {} def
+newpath
+DashesProc
+  147 571 moveto 147 429 lineto
+stroke
+  147 559.167 moveto 142 559.167 lineto
+stroke
+  147 571 moveto 139 571 lineto
+stroke
+  147 535.5 moveto 142 535.5 lineto
+stroke
+  147 547.333 moveto 139 547.333 lineto
+stroke
+  147 511.833 moveto 142 511.833 lineto
+stroke
+  147 523.667 moveto 139 523.667 lineto
+stroke
+  147 488.167 moveto 142 488.167 lineto
+stroke
+  147 500 moveto 139 500 lineto
+stroke
+  147 464.5 moveto 142 464.5 lineto
+stroke
+  147 476.333 moveto 139 476.333 lineto
+stroke
+  147 440.833 moveto 142 440.833 lineto
+stroke
+  147 452.667 moveto 139 452.667 lineto
+stroke
+  147 429 moveto 139 429 lineto
+stroke
+% Axis "volume"
+9.81818 /Helvetica SetFont
+0.803922 0.521569 0 setrgbcolor
+gsave
+  21.5 670 translate
+  -90 rotate
+  -66 -18.5 translate
+  (volume)
+  0 29.3727 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 726 translate
+  (0)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  82 711.8 translate
+  (100)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  82 697.6 translate
+  (200)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  82 683.4 translate
+  (300)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  82 669.2 translate
+  (400)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  82 655 translate
+  (500)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  82 640.8 translate
+  (600)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  82 626.6 translate
+  (700)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  82 612.4 translate
+  (800)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  82 598.2 translate
+  (900)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  64 584 translate
+  (1000)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+0 setlinejoin
+0 setlinecap
+0 0 0 setrgbcolor
+1 setlinewidth
+[ ] 0 setdash
+/DashesProc {} def
+newpath
+DashesProc
+  147 743 moveto 147 601 lineto
+stroke
+  147 735.9 moveto 142 735.9 lineto
+stroke
+  147 743 moveto 139 743 lineto
+stroke
+  147 721.7 moveto 142 721.7 lineto
+stroke
+  147 728.8 moveto 139 728.8 lineto
+stroke
+  147 707.5 moveto 142 707.5 lineto
+stroke
+  147 714.6 moveto 139 714.6 lineto
+stroke
+  147 693.3 moveto 142 693.3 lineto
+stroke
+  147 700.4 moveto 139 700.4 lineto
+stroke
+  147 679.1 moveto 142 679.1 lineto
+stroke
+  147 686.2 moveto 139 686.2 lineto
+stroke
+  147 664.9 moveto 142 664.9 lineto
+stroke
+  147 672 moveto 139 672 lineto
+stroke
+  147 650.7 moveto 142 650.7 lineto
+stroke
+  147 657.8 moveto 139 657.8 lineto
+stroke
+  147 636.5 moveto 142 636.5 lineto
+stroke
+  147 643.6 moveto 139 643.6 lineto
+stroke
+  147 622.3 moveto 142 622.3 lineto
+stroke
+  147 629.4 moveto 139 629.4 lineto
+stroke
+  147 608.1 moveto 142 608.1 lineto
+stroke
+  147 615.2 moveto 139 615.2 lineto
+stroke
+  147 601 moveto 139 601 lineto
+stroke
+% Axis "power"
+9.81818 /Helvetica SetFont
+0.627451 0.12549 0.941176 setrgbcolor
+gsave
+  21.5 842 translate
+  -90 rotate
+  -55.5 -18.5 translate
+  (power)
+  0 29.3727 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 898 translate
+  (0)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  55 880.25 translate
+  (0.002)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  55 862.5 translate
+  (0.004)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  55 844.75 translate
+  (0.006)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  55 827 translate
+  (0.008)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  73 809.25 translate
+  (0.01)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  55 791.5 translate
+  (0.012)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  55 773.75 translate
+  (0.014)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  55 756 translate
+  (0.016)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+0 setlinejoin
+0 setlinecap
+0 0 0 setrgbcolor
+1 setlinewidth
+[ ] 0 setdash
+/DashesProc {} def
+newpath
+DashesProc
+  147 915 moveto 147 773 lineto
+stroke
+  147 906.125 moveto 142 906.125 lineto
+stroke
+  147 915 moveto 139 915 lineto
+stroke
+  147 888.375 moveto 142 888.375 lineto
+stroke
+  147 897.25 moveto 139 897.25 lineto
+stroke
+  147 870.625 moveto 142 870.625 lineto
+stroke
+  147 879.5 moveto 139 879.5 lineto
+stroke
+  147 852.875 moveto 142 852.875 lineto
+stroke
+  147 861.75 moveto 139 861.75 lineto
+stroke
+  147 835.125 moveto 142 835.125 lineto
+stroke
+  147 844 moveto 139 844 lineto
+stroke
+  147 817.375 moveto 142 817.375 lineto
+stroke
+  147 826.25 moveto 139 826.25 lineto
+stroke
+  147 799.625 moveto 142 799.625 lineto
+stroke
+  147 808.5 moveto 139 808.5 lineto
+stroke
+  147 781.875 moveto 142 781.875 lineto
+stroke
+  147 790.75 moveto 139 790.75 lineto
+stroke
+  147 773 moveto 139 773 lineto
+stroke
+% Axis "work"
+9.81818 /Helvetica SetFont
+0.803922 0 0.803922 setrgbcolor
+gsave
+  21.5 1014 translate
+  -90 rotate
+  -43 -18.5 translate
+  (work)
+  0 29.3727 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 1070 translate
+  (0)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 1054.22 translate
+  (1)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 1038.44 translate
+  (2)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 1022.67 translate
+  (3)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 1006.89 translate
+  (4)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 991.111 translate
+  (5)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 975.333 translate
+  (6)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 959.556 translate
+  (7)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 943.778 translate
+  (8)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+7.85455 /Helvetica SetFont
+0 0 0 setrgbcolor
+gsave
+  119 928 translate
+  (9)
+  0 27.4982 moveto
+  gsave
+    4.16667 -4.16667 scale
+    show
+  grestore
+grestore
+0 setlinejoin
+0 setlinecap
+0 0 0 setrgbcolor
+1 setlinewidth
+[ ] 0 setdash
+/DashesProc {} def
+newpath
+DashesProc
+  147 1087 moveto 147 945 lineto
+stroke
+  147 1079.11 moveto 142 1079.11 lineto
+stroke
+  147 1087 moveto 139 1087 lineto
+stroke
+  147 1063.33 moveto 142 1063.33 lineto
+stroke
+  147 1071.22 moveto 139 1071.22 lineto
+stroke
+  147 1047.56 moveto 142 1047.56 lineto
+stroke
+  147 1055.44 moveto 139 1055.44 lineto
+stroke
+  147 1031.78 moveto 142 1031.78 lineto
+stroke
+  147 1039.67 moveto 139 1039.67 lineto
+stroke
+  147 1016 moveto 142 1016 lineto
+stroke
+  147 1023.89 moveto 139 1023.89 lineto
+stroke
+  147 1000.22 moveto 142 1000.22 lineto
+stroke
+  147 1008.11 moveto 139 1008.11 lineto
+stroke
+  147 984.444 moveto 142 984.444 lineto
+stroke
+  147 992.333 moveto 139 992.333 lineto
+stroke
+  147 968.667 moveto 142 968.667 lineto
+stroke
+  147 976.556 moveto 139 976.556 lineto
+stroke
+  147 952.889 moveto 142 952.889 lineto
+stroke
+  147 960.778 moveto 139 960.778 lineto
+stroke
+  147 945 moveto 139 945 lineto
+stroke
+showpage
+%Trailer
+grestore
+end
+%%Trailer
+%%EOF
