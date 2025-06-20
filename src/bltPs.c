@@ -1,4 +1,4 @@
-/* -*- mode: c; c-basic-offset: 4; indent-tabs-mode: nil -*- */
+
 /*
  * bltPs.c --
  *
@@ -69,108 +69,11 @@
 #include "tkIntBorder.h"
 #include "tkDisplay.h"
 #include "tkFont.h"
+
 #define PS_MAXPATH      1500            /* Maximum number of components in
                                          * a PostScript (level 1) path. */
 
-#define PICA_MM         2.83464566929
-#define PICA_INCH       72.0
-#define PICA_CM         28.3464566929
-
-/*
- *---------------------------------------------------------------------------
- *
- * Blt_Ps_GetPica --
- *
- *      Given a string, returns the number of pica corresponding to that
- *      string.
- *
- * Results:
- *      The return value is a standard TCL return result.  If TCL_OK is
- *      returned, then everything went well and the pixel distance is
- *      stored at *doublePtr; otherwise TCL_ERROR is returned and an error
- *      message is left in interp->result.
- *
- * Side effects:
- *      None.
- *
- *---------------------------------------------------------------------------
- */
-int
-Blt_Ps_GetPicaFromObj(
-    Tcl_Interp *interp,                 /* Use this for error reporting. */
-    Tcl_Obj *objPtr,                    /* String describing a number of
-                                         * pixels. */
-    int *picaPtr)                       /* Place to store converted
-                                         * result. */
-{
-    char *p;
-    double pica;
-    const char *string;
-    
-    string = Tcl_GetString(objPtr);
-    pica = strtod((char *)string, &p);
-    if (p == string) {
-        goto error;
-    }
-    if (pica < 0.0) {
-        goto error;
-    }
-    while ((*p != '\0') && isspace(UCHAR(*p))) {
-        p++;
-    }
-    switch (*p) {
-        case '\0':                           break;
-        case 'c': pica *= PICA_CM;   p++;    break;
-        case 'i': pica *= PICA_INCH; p++;    break;
-        case 'm': pica *= PICA_MM;   p++;    break;
-        case 'p': p++;                       break;
-        default:  goto error;
-    }
-    while ((*p != '\0') && isspace(UCHAR(*p))) {
-        p++;
-    }
-    if (*p == '\0') {
-        *picaPtr = ROUND(pica);
-        return TCL_OK;
-    }
- error:
-    Tcl_AppendResult(interp, "bad screen distance \"", string, "\"", 
-        (char *) NULL);
-    return TCL_ERROR;
-}
-
-int
-Blt_Ps_GetPadFromObj(
-    Tcl_Interp *interp,                 /* Interpreter to send results back
-                                         * to */
-    Tcl_Obj *objPtr,                    /* Pixel value string */
-    Blt_Pad *padPtr)
-{
-    int side1, side2;
-    int objc;
-    Tcl_Obj **objv;
-
-    if (Tcl_ListObjGetElements(interp, objPtr, &objc, &objv) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    if ((objc < 1) || (objc > 2)) {
-        Tcl_AppendResult(interp, "wrong # elements in padding list",
-            (char *)NULL);
-        return TCL_ERROR;
-    }
-    if (Blt_Ps_GetPicaFromObj(interp, objv[0], &side1) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    side2 = side1;
-    if ((objc > 1) && 
-        (Blt_Ps_GetPicaFromObj(interp, objv[1], &side2) != TCL_OK)) {
-        return TCL_ERROR;
-    }
-    /* Don't update the pad structure until we know both values are okay. */
-    padPtr->side1 = side1;
-    padPtr->side2 = side2;
-    return TCL_OK;
-}
+typedef struct _Blt_Picture Pict;
 
 /*
  *---------------------------------------------------------------------------
@@ -198,91 +101,114 @@ Blt_Ps_GetPadFromObj(
  *---------------------------------------------------------------------------
  */
 int
-Blt_Ps_ComputeBoundingBox(PageSetup *setupPtr, int width, int height)
+Blt_Ps_ComputeBoundingBox(Page *pagePtr, Tk_Window tkwin, int sw, int sh)
 {
-    int paperWidth, paperHeight;
-    int x, y, hSize, vSize, hBorder, vBorder;
-    float hScale, vScale, scale;
+    int psPaperWidth, psPaperHeight, psWidth, psHeight, psPadX, psPadY;
+    int x, y, w, h;
+    float scale;
+    int xdpi, ydpi;
 
-    x = setupPtr->padLeft;
-    y = setupPtr->padTop;
+    x = pagePtr->padLeft;
+    y = pagePtr->padTop;
 
-    hBorder = PADDING(setupPtr->padX);
-    vBorder = PADDING(setupPtr->padY);
+    psPadX = PADDING(pagePtr->padX);
+    psPadY = PADDING(pagePtr->padY);
 
-    if (setupPtr->flags & PS_LANDSCAPE) {
-        hSize = height;
-        vSize = width;
+    Blt_ScreenDPI(tkwin, &xdpi, &ydpi);
+
+    if (pagePtr->reqPsWidth > 0) {
+        w = pagePtr->reqPsWidth;
     } else {
-        hSize = width;
-        vSize = height;
+        w = ROUND(sw * (PICA_INCH / (double)xdpi));
     }
+    if (pagePtr->reqPsHeight > 0) {
+        h = pagePtr->reqPsHeight;
+    } else {
+        h = ROUND(sh * (PICA_INCH / (double)ydpi));
+    }
+    if (pagePtr->flags & PS_MAXPECT) {
+	float s;
+        if ((pagePtr->reqPsWidth > 0) && (pagePtr->reqPsHeight > 0)) {
+
+            /* Use the scale of the bigger dimension. */
+            if (pagePtr->reqPsWidth > pagePtr->reqPsHeight) {
+                s = (float)pagePtr->reqPsWidth / (float)sw;
+                h = ROUND(sh * s);
+            } else {
+                s = (float)pagePtr->reqPsHeight / (float)sh;
+                w = ROUND(sw * s);
+            }
+        } else if (pagePtr->reqPsWidth > 0) {
+	    s = (float)pagePtr->reqPsWidth / (float)sw;
+            h = ROUND(sh * s);
+        }  else if (pagePtr->reqPsHeight > 0) {
+	    s = (float)pagePtr->reqPsHeight / (float)sh;
+	    w = ROUND(sw * s);
+        }
+    }
+    if (pagePtr->flags & PS_LANDSCAPE) {
+        psWidth = h;
+        psHeight = w;
+    } else {
+        psWidth = w;
+        psHeight = h;
+    }
+
     /*
-     * If the paper size wasn't specified, set it to the graph size plus
+     * If the paper size wasn't specified, set it to the drawing size plus
      * the paper border.
      */
-    paperWidth = (setupPtr->reqPaperWidth > 0) ? setupPtr->reqPaperWidth :
-        hSize + hBorder;
-    paperHeight = (setupPtr->reqPaperHeight > 0) ? setupPtr->reqPaperHeight :
-        vSize + vBorder;
+    psPaperWidth = (pagePtr->reqPsPaperWidth > 0) ? pagePtr->reqPsPaperWidth :
+        psWidth + psPadX;
+    psPaperHeight =
+        (pagePtr->reqPsPaperHeight > 0) ? pagePtr->reqPsPaperHeight :
+        psHeight + psPadY;
 
-    /*
-     * Scale the plot size (the graph itself doesn't change size) if it's
-     * bigger than the paper or if -maxpect was set.
-     */
-    hScale = vScale = 1.0f;
-    if ((setupPtr->flags & PS_MAXPECT) || ((hSize + hBorder) > paperWidth)) {
-        hScale = (float)(paperWidth - hBorder) / (float)hSize;
+    scale = 1.0f;
+    if ((pagePtr->flags & PS_MAXPECT) &&
+        (pagePtr->reqPsWidth == 0) && (pagePtr->reqPsHeight == 0)) {
+	float xScale, yScale;
+
+        xScale = yScale = 1.0f;
+        /*
+         * Set -maxpect with no requested drawing size: Scale the drawing
+         * area to the available space on the page.
+         */
+        if ((psWidth + psPadX) < psPaperWidth) {
+            xScale = (float)(psPaperWidth - psPadX) / (float)psWidth;
+        }
+        if ((psHeight + psPadY) < psPaperHeight) {
+            yScale = (float)(psPaperHeight - psPadY) / (float)psHeight;
+        }
+        scale = MIN(xScale, yScale);
     }
-    if ((setupPtr->flags & PS_MAXPECT) || ((vSize + vBorder) > paperHeight)) {
-        vScale = (float)(paperHeight - vBorder) / (float)vSize;
-    }
-    scale = MIN(hScale, vScale);
     if (scale != 1.0f) {
-        hSize = (int)((hSize * scale) + 0.5f);
-        vSize = (int)((vSize * scale) + 0.5f);
-    }
-    setupPtr->scale = scale;
-    if (setupPtr->flags & PS_CENTER) {
-        if (paperWidth > hSize) {
-            x = (paperWidth - hSize) / 2;
-        }
-        if (paperHeight > vSize) {
-            y = (paperHeight - vSize) / 2;
-        }
-    }
-    setupPtr->left = x;
-    setupPtr->bottom = y;
-    setupPtr->right = x + hSize - 1;
-    setupPtr->top = y + vSize - 1;
-    setupPtr->paperHeight = paperHeight;
-    setupPtr->paperWidth = paperWidth;
-    return paperHeight;
-}
+        psWidth = (int)((psWidth * scale) + 0.5f);
+        psHeight = (int)((psHeight * scale) + 0.5f);
 
-PostScript *
-Blt_Ps_Create(Tcl_Interp *interp, PageSetup *setupPtr)
-{
-    PostScript *psPtr;
-
-    psPtr = Blt_AssertMalloc(sizeof(PostScript));
-    psPtr->setupPtr = setupPtr;
-    psPtr->interp = interp;
-    psPtr->dbuffer = Blt_DBuffer_Create();
-    return psPtr;
+    }
+    pagePtr->scale = scale;
+    if (pagePtr->flags & PS_CENTER) {
+        if (psPaperWidth > psWidth) {
+            x = (psPaperWidth - psWidth) / 2;
+        }
+        if (psPaperHeight > psHeight) {
+            y = (psPaperHeight - psHeight) / 2;
+        }
+    }
+    pagePtr->psLeft   = x;
+    pagePtr->psBottom = y;
+    pagePtr->psRight  = x + psWidth;
+    pagePtr->psTop    = y + psHeight;
+    pagePtr->psPaperHeight = psPaperHeight;
+    pagePtr->psPaperWidth  = psPaperWidth;
+    return psPaperHeight;
 }
 
 void 
 Blt_Ps_SetPrinting(PostScript *psPtr, int state)
 {
     Blt_Afm_SetPrinting(psPtr->interp, state);
-}
-
-void
-Blt_Ps_Free(PostScript *psPtr)
-{
-    Blt_DBuffer_Destroy(psPtr->dbuffer);
-    Blt_Free(psPtr);
 }
 
 const char *
@@ -304,16 +230,22 @@ Blt_Ps_SetInterp(PostScript *psPtr, Tcl_Interp *interp)
     Tcl_SetObjResult(interp, Blt_DBuffer_StringObj(psPtr->dbuffer));
 }
 
+ClientData
+Blt_Ps_GetClientData(PostScript *psPtr)
+{
+    return psPtr->clientData;
+}
+
+void
+Blt_Ps_SetClientData(PostScript *psPtr, ClientData clientData)
+{
+    psPtr->clientData = clientData;
+}
+
 char *
 Blt_Ps_GetScratchBuffer(PostScript *psPtr)
 {
     return psPtr->scratchArr;
-}
-
-Tcl_Interp *
-Blt_Ps_GetInterp(PostScript *psPtr)
-{
-    return psPtr->interp;
 }
 
 Blt_DBuffer
@@ -325,7 +257,7 @@ Blt_Ps_GetDBuffer(PostScript *psPtr)
 int 
 Blt_Ps_SaveFile(Tcl_Interp *interp, PostScript *psPtr, const char *fileName)
 {
-    return Blt_DBuffer_SaveFile(interp, fileName, psPtr->dbuffer);
+    return Blt_DBuffer_WriteFile(interp, psPtr->dbuffer, fileName);
 }
 
 void
@@ -444,6 +376,34 @@ Blt_Ps_IncludeFile(Tcl_Interp *interp, Blt_Ps ps, const char *fileName)
  *
  *---------------------------------------------------------------------------
  */
+void
+Blt_Ps_PixelToPostScript(Blt_Ps ps, unsigned int pixel)
+{
+    Blt_Pixel sp;
+    
+    sp.u32 = pixel;
+    Blt_Ps_Format(ps, "%d %d %d setrgbcolor", sp.Red, sp.Green, sp.Blue);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * XColorToPostScript --
+ *
+ *      Convert the a XColor (from its RGB values) to a PostScript command.
+ *      If a Tk color map variable exists, it will be consulted for a
+ *      PostScript translation based upon the color name.
+ *
+ *      Maps an X color intensity (0 to 2^16-1) to a floating point value
+ *      [0..1].  Many versions of Tk don't properly handle the the lower 8
+ *      bits of the color intensity, so we can only consider the upper 8
+ *      bits.
+ *
+ * Results:
+ *      The string representing the color mode is returned.
+ *
+ *---------------------------------------------------------------------------
+ */
 static void
 XColorToPostScript(Blt_Ps ps, XColor *colorPtr)
 {
@@ -462,10 +422,10 @@ Blt_Ps_XSetBackground(PostScript *psPtr, XColor *colorPtr)
 {
     /* If the color name exists in TCL array variable, use that
      * translation */
-    if ((psPtr->setupPtr != NULL) && (psPtr->setupPtr->colorVarName != NULL)) {
+    if ((psPtr->pagePtr != NULL) && (psPtr->pagePtr->colorVarName != NULL)) {
         const char *psColor;
 
-        psColor = Tcl_GetVar2(psPtr->interp, psPtr->setupPtr->colorVarName,
+        psColor = Tcl_GetVar2(psPtr->interp, psPtr->pagePtr->colorVarName,
             Tk_NameOfColor(colorPtr), 0);
         if (psColor != NULL) {
             Blt_Ps_VarAppend(psPtr, " ", psColor, "\n", (char *)NULL);
@@ -474,7 +434,7 @@ Blt_Ps_XSetBackground(PostScript *psPtr, XColor *colorPtr)
     }
     XColorToPostScript(psPtr, colorPtr);
     Blt_Ps_Append(psPtr, " setrgbcolor\n");
-    if (psPtr->setupPtr->flags & PS_GREYSCALE) {
+    if (psPtr->pagePtr->flags & PS_GREYSCALE) {
         Blt_Ps_Append(psPtr, " currentgray setgray\n");
     }
 }
@@ -484,10 +444,10 @@ Blt_Ps_XSetForeground(PostScript *psPtr, XColor *colorPtr)
 {
     /* If the color name exists in TCL array variable, use that
      * translation */
-    if ((psPtr->setupPtr != NULL) && (psPtr->setupPtr->colorVarName != NULL)) {
+    if ((psPtr->pagePtr != NULL) && (psPtr->pagePtr->colorVarName != NULL)) {
         const char *psColor;
 
-        psColor = Tcl_GetVar2(psPtr->interp, psPtr->setupPtr->colorVarName,
+        psColor = Tcl_GetVar2(psPtr->interp, psPtr->pagePtr->colorVarName,
             Tk_NameOfColor(colorPtr), 0);
         if (psColor != NULL) {
             Blt_Ps_VarAppend(psPtr, " ", psColor, "\n", (char *)NULL);
@@ -496,10 +456,24 @@ Blt_Ps_XSetForeground(PostScript *psPtr, XColor *colorPtr)
     }
     XColorToPostScript(psPtr, colorPtr);
     Blt_Ps_Append(psPtr, " setrgbcolor\n");
-    if (psPtr->setupPtr->flags & PS_GREYSCALE) {
+    if (psPtr->pagePtr->flags & PS_GREYSCALE) {
         Blt_Ps_Append(psPtr, " currentgray setgray\n");
     }
 }
+
+void
+Blt_Ps_SetStrokeColor(Blt_Ps ps, XColor *colorPtr)
+{
+    Blt_Ps_XSetForeground(ps, colorPtr);
+}
+    
+void
+Blt_Ps_SetFillColor(Blt_Ps ps, XColor *colorPtr)
+{
+    Blt_Ps_XSetBackground(ps, colorPtr);
+}
+    
+
 
 /*
  *---------------------------------------------------------------------------
@@ -784,14 +758,16 @@ Blt_Ps_XSetLineAttributes(
 }
 
 void
-Blt_Ps_Rectangle(Blt_Ps ps, int x, int y, int width, int height)
+Blt_Ps_Rectangle(Blt_Ps ps, double x, double y, double w, double h)
 {
-    Blt_Ps_Append(ps, "newpath\n");
-    Blt_Ps_Format(ps, "  %d %d moveto\n", x, y);
-    Blt_Ps_Format(ps, "  %d %d rlineto\n", width, 0);
-    Blt_Ps_Format(ps, "  %d %d rlineto\n", 0, height);
-    Blt_Ps_Format(ps, "  %d %d rlineto\n", -width, 0);
-    Blt_Ps_Append(ps, "closepath\n");
+    Blt_Ps_Format(ps,
+                  "newpath\n"
+                  "  %g %g moveto\n"
+                  "  %g 0 rlineto\n"
+                  "  0 %g rlineto\n" 
+                  "  %g 0 rlineto\n"
+                  "closepath\n",
+                  x, y, w, h, -w);
 }
 
 void
@@ -806,9 +782,9 @@ Blt_Ps_Rectangle2(Blt_Ps ps, double x1, double y1, double x2, double y2)
 }
 
 void
-Blt_Ps_XFillRectangle(Blt_Ps ps, double x, double y, int width, int height)
+Blt_Ps_FillRectangle(Blt_Ps ps, double x, double y, double w, double h)
 {
-    Blt_Ps_Rectangle(ps, (int)x, (int)y, width, height);
+    Blt_Ps_Rectangle(ps, x, y, w, h);
     Blt_Ps_Append(ps, "fill\n");
 }
 
@@ -825,14 +801,14 @@ Blt_Ps_PolylineFromXPoints(Blt_Ps ps, int n, XPoint *points)
 }
 
 void
-Blt_Ps_Polyline(Blt_Ps ps, int numScreenPts, Point2d *screenPts)
+Blt_Ps_Polyline(Blt_Ps ps, int numScreenPts, Point2d *points)
 {
     int i;
 
     Blt_Ps_Append(ps, "newpath\n");
-    Blt_Ps_Format(ps, "  %g %g moveto\n", screenPts[0].x, screenPts[0].y);
+    Blt_Ps_Format(ps, "  %g %g moveto\n", points[0].x, points[0].y);
     for (i = 1; i < numScreenPts; i++) {
-        Blt_Ps_Format(ps, "  %g %g lineto\n", screenPts[i].x, screenPts[i].y);
+        Blt_Ps_Format(ps, "  %g %g lineto\n", points[i].x, points[i].y);
     }
 }
 
@@ -851,9 +827,29 @@ Blt_Ps_Polygon(Blt_Ps ps, Point2d *screenPts, int numScreenPts)
     Blt_Ps_Append(ps, "closepath\n");
 }
 
+
+void
+Blt_Ps_DrawCircle(Blt_Ps ps, double x, double y, double r)
+{
+    Blt_Ps_Format(ps,
+		  "%g %g %g 0 360 arc closepath\n",
+		  x, y, r);
+}
+
+void
+Blt_Ps_DrawOval(Blt_Ps ps, double x, double y, double w, double h)
+{
+    Blt_Ps_Format(ps,
+		  "  %g %g translate\n"
+		  "  %g %g scale\n"
+		  "  0 0 1 0 360 arc closepath\n"
+		  "  %g %g scale\n",
+		  x, y, w * 0.5, h * 0.5, 1.0 / w, 1.0 / h);
+}
+
 /* Used by marker */
 void
-Blt_Ps_XFillPolygon(Blt_Ps ps, int numScreenPts, Point2d *screenPts)
+Blt_Ps_FillPolygon(Blt_Ps ps, int numScreenPts, Point2d *screenPts)
 {
     Blt_Ps_Polygon(ps, screenPts, numScreenPts);
     Blt_Ps_Append(ps, "fill\n");
@@ -864,10 +860,11 @@ Blt_Ps_XDrawSegments(Blt_Ps ps, int numSegments, XSegment *segments)
 {
     XSegment *sp, *send;
 
+    Blt_Ps_Append(ps, "DashesProc\n");
     for (sp = segments, send = sp + numSegments; sp < send; sp++) {
         Blt_Ps_Format(ps, "%d %d moveto %d %d lineto\n", sp->x1, sp->y1, 
                       sp->x2, sp->y2);
-        Blt_Ps_Append(ps, "DashesProc stroke\n");
+        Blt_Ps_Append(ps, "stroke\n");
     }
 }
 
@@ -879,8 +876,8 @@ Blt_Ps_XFillRectangles(Blt_Ps ps, int numRectangles, XRectangle *rectangles)
     XRectangle *rp, *rend;
 
     for (rp = rectangles, rend = rp + numRectangles; rp < rend; rp++) {
-        Blt_Ps_XFillRectangle(ps, (double)rp->x, (double)rp->y, 
-                (int)rp->width, (int)rp->height);
+        Blt_Ps_FillRectangle(ps, (double)rp->x, (double)rp->y, 
+                (double)rp->width, (double)rp->height);
     }
 }
 
@@ -894,8 +891,8 @@ Blt_Ps_Draw3DRectangle(
     Blt_Ps ps,
     Tk_3DBorder border,         /* Token for border to draw. */
     double x, double y,         /* Coordinates of rectangle */
-    int width, int height,      /* Region to be drawn. */
-    int borderWidth,            /* Desired width for border, in pixels. */
+    double w, double h,         /* Region to be drawn. */
+    int bw,                     /* Desired width for border, in pixels. */
     int relief)                 /* Should be either TK_RELIEF_RAISED or
                                  * TK_RELIEF_SUNKEN; indicates position of
                                  * interior of window relative to
@@ -906,9 +903,9 @@ Blt_Ps_Draw3DRectangle(
     XColor *lightPtr, *darkPtr;
     XColor *topPtr, *bottomPtr;
     XColor light, dark;
-    int twiceWidth = (borderWidth * 2);
+    double twiceWidth = (bw * 2);
 
-    if ((width < twiceWidth) || (height < twiceWidth)) {
+    if ((w < twiceWidth) || (h < twiceWidth)) {
         return;
     }
     if ((relief == TK_RELIEF_SOLID) ||
@@ -931,16 +928,14 @@ Blt_Ps_Draw3DRectangle(
     /* Handle grooves and ridges with recursive calls. */
 
     if ((relief == TK_RELIEF_GROOVE) || (relief == TK_RELIEF_RIDGE)) {
-        int halfWidth, insideOffset;
+        double halfWidth, insideOffset;
 
-        halfWidth = borderWidth / 2;
-        insideOffset = borderWidth - halfWidth;
-        Blt_Ps_Draw3DRectangle(ps, border, (double)x, (double)y,
-            width, height, halfWidth, 
+        halfWidth = bw * 0.5;
+        insideOffset = bw - halfWidth;
+        Blt_Ps_Draw3DRectangle(ps, border, x, y, w, h, halfWidth, 
             (relief == TK_RELIEF_GROOVE) ? TK_RELIEF_SUNKEN : TK_RELIEF_RAISED);
-        Blt_Ps_Draw3DRectangle(ps, border, 
-            (double)(x + insideOffset), (double)(y + insideOffset), 
-            width - insideOffset * 2, height - insideOffset * 2, halfWidth,
+        Blt_Ps_Draw3DRectangle(ps, border, x + insideOffset, y + insideOffset, 
+            w - insideOffset * 2, h - insideOffset * 2, halfWidth,
             (relief == TK_RELIEF_GROOVE) ? TK_RELIEF_RAISED : TK_RELIEF_SUNKEN);
         return;
     }
@@ -954,30 +949,32 @@ Blt_Ps_Draw3DRectangle(
         topPtr = bottomPtr = borderPtr->bgColor;
     }
     Blt_Ps_XSetBackground(ps, bottomPtr);
-    Blt_Ps_XFillRectangle(ps, x, y + height - borderWidth, width, borderWidth);
-    Blt_Ps_XFillRectangle(ps, x + width - borderWidth, y, borderWidth, height);
+    Blt_Ps_FillRectangle(ps, x, y + h - (double)bw, w, (double)bw);
+    Blt_Ps_FillRectangle(ps, x + w - bw, y, (double)bw, h);
+
+    Blt_Ps_Format(ps, "%% x=%g y=%g bw=%d w=%d h=%d\n", x, y, bw, w, h);
+
     points[0].x = points[1].x = points[6].x = x;
-    points[0].y = points[6].y = y + height;
+    points[0].y = points[6].y = y + h;
     points[1].y = points[2].y = y;
-    points[2].x = x + width;
-    points[3].x = x + width - borderWidth;
-    points[3].y = points[4].y = y + borderWidth;
-    points[4].x = points[5].x = x + borderWidth;
-    points[5].y = y + height - borderWidth;
+    points[2].x = x + w;
+    points[3].x = x + w - bw;
+    points[3].y = points[4].y = y + bw;
+    points[4].x = points[5].x = x + bw;
+    points[5].y = y + h - bw;
     if (relief != TK_RELIEF_FLAT) {
         Blt_Ps_XSetBackground(ps, topPtr);
     }
-    Blt_Ps_XFillPolygon(ps, 7, points);
+    Blt_Ps_FillPolygon(ps, 7, points);
 }
 
 /* Use in axis and legend. */
 void
-Blt_Ps_Fill3DRectangle(
-    Blt_Ps ps,
+Blt_Ps_Fill3DRectangle(Blt_Ps ps,
     Tk_3DBorder border,         /* Token for border to draw. */
     double x, double y,         /* Coordinates of top-left of border area */
-    int width, int height,      /* Dimension of border to be drawn. */
-    int borderWidth,            /* Desired width for border, in pixels. */
+    double w, double h,         /* Dimension of border to be drawn. */
+    int bw,                     /* Desired width for border, in pixels. */
     int relief)                 /* Should be either TK_RELIEF_RAISED or
                                  * TK_RELIEF_SUNKEN; indicates position of
                                  * interior of window relative to
@@ -986,28 +983,35 @@ Blt_Ps_Fill3DRectangle(
     TkBorder *borderPtr = (TkBorder *) border;
 
     Blt_Ps_XSetBackground(ps, borderPtr->bgColor);
-    Blt_Ps_XFillRectangle(ps, x, y, width, height);
-    Blt_Ps_Draw3DRectangle(ps, border, x, y, width, height, borderWidth,
-        relief);
+    Blt_Ps_FillRectangle(ps, x, y, w, h);
+    Blt_Ps_Draw3DRectangle(ps, border, x, y, w, h, bw, relief);
 }
 
 void
-Blt_Ps_XSetStipple(Blt_Ps ps, Display *display, Pixmap bitmap)
+Blt_Ps_StippleFill(PostScript *psPtr, Display *display, Pixmap bitmap)
 {
     int width, height;
+    int xdpi, ydpi;
+    double xs, ys;
 
     Tk_SizeOfBitmap(display, bitmap, &width, &height);
-    Blt_Ps_Format(ps, 
-        "gsave\n"
-        "  clip\n"
-        "  %d %d\n", 
-        width, height);
-    Blt_Ps_XSetBitmapData(ps, display, bitmap, width, height);
-    Blt_Ps_VarAppend(ps, 
-        "  StippleFill\n"
-        "grestore\n", (char *)NULL);
+    Blt_ScreenDPI(Tk_MainWindow(psPtr->interp), &xdpi, &ydpi);
+    xs = ((double)xdpi) / (double)PS_DPI;
+    ys = ((double)ydpi) / (double)PS_DPI;
+
+    Blt_Ps_Format(psPtr, 
+		  "  gsave\n"
+		  "    clip\n"
+		  "    %g %g scale\n"
+		  "    %d %d\n", 
+		  xs, ys, width, height);
+    Blt_Ps_XSetBitmapData(psPtr, display, bitmap, width, height);
+    Blt_Ps_VarAppend(psPtr, 
+        "    StippleFill\n"
+        "  grestore\n", (char *)NULL);
 }
 
+#ifdef notdef
 static void
 Base85Encode(PostScript *psPtr, Blt_DBuffer dBuffer)
 {
@@ -1122,6 +1126,7 @@ Base85Encode(PostScript *psPtr, Blt_DBuffer dBuffer)
         Blt_DBuffer_SetLength(psPtr->dbuffer, n);
     }
 }
+#endif
 
 static void
 AsciiHexEncode(PostScript *psPtr, Blt_DBuffer dBuffer)
@@ -1159,7 +1164,126 @@ AsciiHexEncode(PostScript *psPtr, Blt_DBuffer dBuffer)
                 n++;
             }
         }
+        Blt_DBuffer_SetLength(psPtr->dbuffer, oldLength + n);
     }
+}
+
+static void
+DrawBitmapMask(Blt_Ps ps, Blt_Picture picture)
+{
+    int byteCount;
+    int w, h, y, bitPos;
+    Blt_Pixel *srcRowPtr;
+
+    w = Blt_Picture_Width(picture);
+    h = Blt_Picture_Height(picture);
+
+    Blt_Ps_Append(ps, "       <");
+    srcRowPtr = Blt_Picture_Bits(picture);
+    byteCount = bitPos = 0;     /* Suppress compiler warning */
+    for (y = 0; y < h; y++) {
+        unsigned char byte;
+        char string[10];
+        int x;
+        Blt_Pixel *sp;
+
+        byte = 0;
+        for (x = 0, sp = srcRowPtr; x < w; sp++, x++) {
+            unsigned int bit;
+                
+            bit = (sp->Alpha == 0xFF);
+            bitPos = x % 8;
+            byte |= (unsigned char)(bit << bitPos);
+            if (bitPos == 7) {
+                byte = ReverseBits(byte);
+                ByteToHex(byte, string);
+                string[2] = '\0';
+                byteCount++;
+                byte = 0;
+                if (byteCount >= 30) {
+                    string[2] = '\n';
+                    string[3] = '\t';
+                    string[4] = '\0';
+                    byteCount = 0;
+                }
+                Blt_Ps_Append(ps, string);
+            }
+        }                       /* x */
+        if (bitPos != 7) {
+            byte = ReverseBits(byte);
+            ByteToHex(byte, string);
+            byteCount++;
+            string[2] = '\0';
+            if (byteCount >= 30) {
+                string[2] = '\n';
+                string[3] = '\t';
+                string[4] = '\0';
+                byteCount = 0;
+            }
+            Blt_Ps_Append(ps, string);
+        }                           /* y */
+        srcRowPtr += Blt_Picture_Stride(picture);
+    }
+    Blt_Ps_Append(ps, ">\n");
+}
+
+void
+Blt_Ps_DrawBitmap(Blt_Ps ps, Blt_Picture picture)
+{
+    int byteCount;
+    int w, h, y, bitPos;
+    Blt_Pixel *srcRowPtr;
+
+    w = Blt_Picture_Width(picture);
+    h = Blt_Picture_Height(picture);
+
+    Blt_Ps_Append(ps, "       <");
+    srcRowPtr = Blt_Picture_Bits(picture);
+    byteCount = bitPos = 0;     /* Suppress compiler warning */
+    for (y = 0; y < h; y++) {
+        unsigned char byte;
+        char string[10];
+        int x;
+        Blt_Pixel *sp;
+
+        byte = 0;
+        for (x = 0, sp = srcRowPtr; x < w; sp++, x++) {
+            unsigned int bit;
+                
+            bit = (sp->Red == 0x00) && (sp->Alpha == 0xFF);
+            bitPos = x % 8;
+            byte |= (unsigned char)(bit << bitPos);
+            if (bitPos == 7) {
+                byte = ReverseBits(byte);
+                ByteToHex(byte, string);
+                string[2] = '\0';
+                byteCount++;
+                byte = 0;
+                if (byteCount >= 30) {
+                    string[2] = '\n';
+                    string[3] = '\t';
+                    string[4] = '\0';
+                    byteCount = 0;
+                }
+                Blt_Ps_Append(ps, string);
+            }
+        }                       /* x */
+        if (bitPos != 7) {
+            byte = ReverseBits(byte);
+            ByteToHex(byte, string);
+            byteCount++;
+            string[2] = '\0';
+            if (byteCount >= 30) {
+                string[2] = '\n';
+                string[3] = '\t';
+                string[4] = '\0';
+                byteCount = 0;
+            }
+            Blt_Ps_Append(ps, string);
+        }                           /* y */
+        srcRowPtr += Blt_Picture_Stride(picture);
+    }
+    Blt_Ps_Append(ps, ">\n");
 }
 
 /*
@@ -1178,61 +1302,103 @@ AsciiHexEncode(PostScript *psPtr, Blt_DBuffer dBuffer)
  *---------------------------------------------------------------------------
  */
 void
-Blt_Ps_DrawPicture(PostScript *psPtr, Blt_Picture picture, double x, double y)
+Blt_Ps_DrawPicture(PostScript *psPtr, Pict *srcPtr)
 {
-    PageSetup *setupPtr = psPtr->setupPtr;
     int w, h;
-    Blt_DBuffer dBuffer;
 
-    w = Blt_Picture_Width(picture);
-    h = Blt_Picture_Height(picture);
+    w = srcPtr->width;
+    h = srcPtr->height;
     Blt_Ps_Format(psPtr, 
-        "gsave\n"
-        "/DeviceRGB setcolorspace\n"
-        "%g %g translate\n"
-        "%d %d scale\n", x, y, w, h);
-    if ((setupPtr->flags & PS_GREYSCALE) || (setupPtr->level == 1)) {
-        int strSize;
+                  "  /DeviceRGB setcolorspace\n");
+    if (srcPtr->flags & BLT_PIC_BITMASK) {
+	Blt_Ps_Append(psPtr, "%  Bitmap mask\n");
+        Blt_Ps_Format(psPtr,
+                      "  Bg\n"
+                      "  %d %d true [%d 0 0 %d 0 %d] {\n", 
+                      w, h, w, -h, h);
+        DrawBitmapMask(psPtr, srcPtr);
+        Blt_Ps_Append(psPtr,
+                      "  } imagemask\n");
+	Blt_Ps_Append(psPtr, "%  Bitmap foreground\n");
+        Blt_Ps_Format(psPtr,
+                      "  Fg\n"
+                      "  %d %d true [%d 0 0 %d 0 %d] {\n", 
+                      w, h, w, -h, h);
+        Blt_Ps_DrawBitmap(psPtr, srcPtr);
+        Blt_Ps_Append(psPtr,
+                      "  } imagemask\n");
+    } else if (srcPtr->flags & BLT_PIC_BITMAP) {
+	Blt_Ps_Append(psPtr, "%  Bitmap\n");
+        Blt_Ps_Format(psPtr,
+                      "  Fg\n"
+                      "  %d %d true [%d 0 0 %d 0 %d] {\n", 
+                      w, h, w, -h, h);
+        Blt_Ps_DrawBitmap(psPtr, srcPtr);
+        Blt_Ps_Append(psPtr,
+                      "  } imagemask\n");
+    } else if (srcPtr->flags & BLT_PIC_GREYSCALE) {
+	Blt_DBuffer dBuffer;
 
-        strSize = (setupPtr->flags & PS_GREYSCALE) ? w : w * 3;
-        Blt_Ps_Format(psPtr, 
-            "/picstr %d string def\n"
-            "%d %d 8\n" 
-            "[%d 0 0 %d 0 %d]\n"
-            "{\n"
-            "  currentfile picstr readhexstring pop\n"
-            "}\n", strSize, w, h, w, -h, h);
-        if (setupPtr->flags & PS_GREYSCALE) {
-            Blt_Picture greyscale;
-            
-            Blt_Ps_Append(psPtr, "image\n");
-            greyscale = Blt_GreyscalePicture(picture);
-            dBuffer = Blt_PictureToDBuffer(picture, 1);
-            Blt_FreePicture(greyscale);
-        } else {
-            Blt_Ps_Append(psPtr, "false 3 colorimage\n");
-            dBuffer = Blt_PictureToDBuffer(picture, 3);
-        }
-        AsciiHexEncode(psPtr, dBuffer);
-        Blt_DBuffer_Free(dBuffer);
+	dBuffer = Blt_PictureToDBuffer(srcPtr, 1);
+	if ((w * h) >= USHRT_MAX) {
+	    Blt_Ps_Append(psPtr, "%  Greyscale big\n");
+	    Blt_Ps_Format(psPtr,
+			  "/picstr %d string def\n"
+			  "%d %d 8\n"
+			  "[%d 0 0 %d 0 0]\n"
+			  "{\n"
+			  "  currentfile picstr readhexstring pop\n"
+			  "}\n",
+			  w, w, h, w, h);
+	    Blt_Ps_Append(psPtr, "image\n");
+	    AsciiHexEncode(psPtr, dBuffer);
+	} else {
+	    Blt_Ps_Append(psPtr, "%  Greyscale small\n");
+	    Blt_Ps_Format(psPtr,
+			  "%%%d %d scale\n"
+			  "%d %d 1 [%d 0 0 %d 0 0]\n"
+			  "{<\n",
+			  w, h, w, h, w, h);
+	    AsciiHexEncode(psPtr, dBuffer);
+	    Blt_Ps_Append(psPtr,
+			  ">}\n"
+			  "false 3 colorimage\n");
+	    Blt_Ps_Format(psPtr, "\n");
+	}
+	Blt_DBuffer_Destroy(dBuffer);
     } else {
-        Blt_Ps_Format(psPtr, 
-            "<<\n"
-            "/ImageType 1\n"
-            "/Width %d\n"
-            "/Height %d\n"
-            "/BitsPerComponent 8\n"
-            "/Decode [0 1 0 1 0 1]\n"
-            "/ImageMatrix [%d 0 0 %d 0 %d]\n"
-            "/Interpolate true\n"
-            "/DataSource  currentfile /ASCII85Decode filter\n"
-            ">>\n"
-            "image\n", w, h, w, -h, h);
-        dBuffer = Blt_PictureToDBuffer(picture, 3);
-        Base85Encode(psPtr, dBuffer);
-        Blt_DBuffer_Free(dBuffer);
-    } 
-    Blt_Ps_Append(psPtr, "\ngrestore\n\n");
+	Blt_DBuffer dBuffer;
+
+	Blt_UnmultiplyColors(srcPtr);
+	dBuffer = Blt_PictureToDBuffer(srcPtr, 3);
+	if ((w * h * 3) >= USHRT_MAX) {
+	    Blt_Ps_Append(psPtr, "%  Color big\n");
+	    Blt_Ps_Format(psPtr,
+			  "/picstr %d string def\n"
+			  "%d %d 8\n"
+			  "[%d 0 0 %d 0 0]\n"
+			  "{\n"
+			  "  currentfile picstr readhexstring pop\n"
+			  "}\n",
+			  w, w, h, w, h);
+	    Blt_Ps_Append(psPtr, "false 3 colorimage\n");
+	    AsciiHexEncode(psPtr, dBuffer);
+	    Blt_Ps_Format(psPtr, "\n");
+	} else {
+	    Blt_Ps_Append(psPtr, "%  Color small\n");
+	    Blt_Ps_Format(psPtr,
+			  "%%%d %d scale\n"
+			  "%d %d 8 [%d 0 0 %d 0 0]\n"
+			  "{<\n",
+			  w, h, w, h, w, h);
+	    AsciiHexEncode(psPtr, dBuffer);
+	    Blt_Ps_Append(psPtr,
+			  ">}\n"
+			  "false 3 colorimage\n");
+	    Blt_Ps_Format(psPtr, "\n");
+	}
+	Blt_DBuffer_Destroy(dBuffer);
+    }
 }
 
 /*
@@ -1259,13 +1425,19 @@ Blt_Ps_XDrawWindow(Blt_Ps ps, Tk_Window tkwin, double x, double y)
         Tk_Width(tkwin), Tk_Height(tkwin), GAMMA);
     if (picture == NULL) {
         /* Can't grab window image so paint the window area grey */
-        Blt_Ps_VarAppend(ps, "% Can't grab window \"", Tk_PathName(tkwin),
-                "\"\n", (char *)NULL);
+        Blt_Ps_Format(ps, "% Can't grab window \"%s\"\n", Tk_PathName(tkwin));
         Blt_Ps_Append(ps, "0.5 0.5 0.5 setrgbcolor\n");
-        Blt_Ps_XFillRectangle(ps, x, y, Tk_Width(tkwin), Tk_Height(tkwin));
+        Blt_Ps_FillRectangle(ps, x, y, (double)Tk_Width(tkwin),
+                (double)Tk_Height(tkwin));
         return;
     }
-    Blt_Ps_DrawPicture(ps, picture, x, y);
+    Blt_Ps_Format(ps,
+                  "gsave\n"
+                  "  %g %g translate\n",
+                  x, y);
+    Blt_Ps_DrawPicture(ps, picture);
+    Blt_Ps_Format(ps,
+                  "grestore\n");
     Blt_FreePicture(picture);
 }
 
@@ -1294,7 +1466,13 @@ Blt_Ps_DrawPhoto(Blt_Ps ps, Tk_PhotoHandle photo, double x, double y)
     Blt_Picture picture;
 
     picture = Blt_PhotoToPicture(photo);
-    Blt_Ps_DrawPicture(ps, picture, x, y);
+    Blt_Ps_Format(ps,
+                  "gsave\n"
+                  "  %g %g translate\n",
+                  x, y);
+    Blt_Ps_DrawPicture(ps, picture);
+    Blt_Ps_Format(ps,
+                  "grestore\n");
     Blt_FreePicture(picture);
 }
 
@@ -1331,10 +1509,10 @@ Blt_Ps_XSetFont(PostScript *psPtr, Blt_Font font)
     const char *family;
 
     /* Use the font variable information if it exists. */
-    if ((psPtr->setupPtr != NULL) && (psPtr->setupPtr->fontVarName != NULL)) {
+    if ((psPtr->pagePtr != NULL) && (psPtr->pagePtr->fontVarName != NULL)) {
         Tcl_Obj *valueObjPtr;
 
-        valueObjPtr = Tcl_GetVar2Ex(interp, psPtr->setupPtr->fontVarName, 
+        valueObjPtr = Tcl_GetVar2Ex(interp, psPtr->pagePtr->fontVarName, 
                                     Blt_Font_Name(font), 0);
         if (valueObjPtr != NULL) {
             Tcl_Obj **objv = NULL;
@@ -1448,24 +1626,8 @@ Blt_Ps_TextString(Blt_Ps ps, const char *string, int numBytes)
     Blt_Ps_Append(ps, ")");
 }    
 
-void
-Blt_Ps_TextLayout(Blt_Ps ps, int x, int y, TextLayout *textPtr)
-{
-    TextFragment *fragPtr;
-    int i;
-
-    fragPtr = textPtr->fragments;
-    for (i = 0; i < textPtr->numFragments; i++, fragPtr++) {
-        if (fragPtr->numBytes > 0) {
-            Blt_Ps_TextString(ps, fragPtr->text, fragPtr->numBytes);
-            Blt_Ps_Format(ps, " %d %d %d DrawAdjText\n",
-                          fragPtr->w, x + fragPtr->x, y + fragPtr->y);
-        }
-    }
-}
-
 static void
-TextLayoutToPostScript(Blt_Ps ps, int x, int y, TextLayout *textPtr)
+TextLayoutToPostScript(Blt_Ps ps, double x, double y, TextLayout *textPtr)
 {
     char *bp, *dst;
     int count;                          /* Counts the # of bytes written to
@@ -1487,7 +1649,6 @@ TextLayoutToPostScript(Blt_Ps ps, int x, int y, TextLayout *textPtr)
         if (fragPtr->numBytes < 1) {
             continue;
         }
-        Blt_Ps_Append(ps, "(");
         count = 0;
         dst = Blt_Ps_GetScratchBuffer(ps);
         src = fragPtr->text;
@@ -1533,9 +1694,18 @@ TextLayoutToPostScript(Blt_Ps ps, int x, int y, TextLayout *textPtr)
         }
         bp = Blt_Ps_GetScratchBuffer(ps);
         bp[count] = '\0';
+
+        Blt_Ps_Append(ps, "  (");
         Blt_Ps_Append(ps, bp);
-        Blt_Ps_Format(ps, ") %d %d %d DrawAdjText\n",
-            fragPtr->w, x + fragPtr->x, y + fragPtr->y);
+        Blt_Ps_Append(ps, ")\n");
+        Blt_Ps_Format(ps,
+                      "  %g %g moveto\n"
+		      "  gsave\n"
+                      "    %g %g scale\n"
+                      "    show\n"
+		      "  grestore\n",
+                      x + fragPtr->x, y + fragPtr->y,
+                      PICA_TO_PS_DEVICE, -(PICA_TO_PS_DEVICE));
     }
 }
 
@@ -1569,36 +1739,62 @@ Blt_Ps_DrawText(
 {
     TextLayout *textPtr;
     Point2d t;
-
+    float angle;
+    double rw, rh;
+    Point2d points[5];
+        
     if ((string == NULL) || (*string == '\0')) { /* Empty string, do nothing */
         return;
     }
     textPtr = Blt_Ts_CreateLayout(string, -1, tsPtr);
+
+    angle = FMOD(tsPtr->angle, (double)360.0);
+    Blt_GetBoundingBox((double)textPtr->width, (double)textPtr->height, 
+                       angle, &rw, &rh, points);
+    t = Blt_AnchorPoint(x, y, rw, rh, tsPtr->anchor); 
+#ifdef notdef
     {
-        float angle;
-        double rw, rh;
-        
-        angle = FMOD(tsPtr->angle, (double)360.0);
-        Blt_GetBoundingBox((double)textPtr->width, (double)textPtr->height, 
-                angle, &rw, &rh, (Point2d *)NULL);
+        int i;
+
         /*
-         * Find the center of the bounding box
+         * Simulate the rotated background of the bitmap by filling a
+         * bounding polygon with the background color.
          */
-        t = Blt_AnchorPoint(x, y, rw, rh, tsPtr->anchor); 
-        t.x += rw * 0.5;
-        t.y += rh * 0.5;
+        for (i = 0; i < 4; i++) {
+            points[i].x += t.x + rw / 2;
+            points[i].y += t.y + rh / 2;
+        }
+        Blt_Ps_Append(ps, "1 1 1 setrgbcolor\n");
+        Blt_Ps_FillPolygon(ps, 4, points);
     }
-
-    /* Initialize text (sets translation and rotation) */
-    Blt_Ps_Format(ps, "%d %d %g %g %g BeginText\n", textPtr->width, 
-        textPtr->height, tsPtr->angle, t.x, t.y);
-
+#endif
+    /*
+     * Find the center of the bounding box
+     */
     Blt_Ps_XSetFont(ps, tsPtr->font);
-
     Blt_Ps_XSetForeground(ps, tsPtr->color);
+    if (angle != 0.0) {
+        double cx, cy;
+
+        cx = rw * 0.5;
+        cy = rh * 0.5;
+        /* Initialize text (sets translation and rotation) */
+        Blt_Ps_Format(ps,
+                      "gsave\n"
+                      "  %g %g translate\n"
+                      "  %g rotate\n"
+                      "  %g %g translate\n",
+                      t.x + cx, t.y + cy, -tsPtr->angle,
+                      -textPtr->width * 0.5, -textPtr->height * 0.5);
+    } else {
+        Blt_Ps_Format(ps,
+                      "gsave\n"
+                      "  %g %g translate\n",
+                      t.x, t.y);
+    }
     TextLayoutToPostScript(ps, 0, 0, textPtr);
+    Blt_Ps_Append(ps, "grestore\n");
     Blt_Free(textPtr);
-    Blt_Ps_Append(ps, "EndText\n");
 }
 
 void
@@ -1609,12 +1805,13 @@ Blt_Ps_XDrawLines(Blt_Ps ps, int n, XPoint *points)
     if (n <= 0) {
         return;
     }
+    Blt_Ps_Append(ps, "DashesProc\n");
     for (numLeft = n; numLeft > 0; numLeft -= PS_MAXPATH) {
         int length;
 
         length = MIN(PS_MAXPATH, numLeft);
         Blt_Ps_PolylineFromXPoints(ps, length, points);
-        Blt_Ps_Append(ps, "DashesProc stroke\n");
+        Blt_Ps_Append(ps, "stroke\n");
         points += length;
     }
 }
@@ -1627,16 +1824,18 @@ Blt_Ps_DrawPolyline(Blt_Ps ps, int numPoints, Point2d *points)
     if (numPoints <= 0) {
         return;
     }
+    Blt_Ps_Append(ps, "DashesProc\n");
     for (numLeft = numPoints; numLeft > 0; numLeft -= PS_MAXPATH) {
         int length;
 
         length = MIN(PS_MAXPATH, numLeft);
         Blt_Ps_Polyline(ps, length, points);
-        Blt_Ps_Append(ps, "DashesProc stroke\n");
+        Blt_Ps_Append(ps, "stroke\n");
         points += length;
     }
 }
 
+#ifdef notdef
 /* Not used */
 void
 Blt_Ps_DrawBitmap(
@@ -1659,6 +1858,7 @@ Blt_Ps_DrawBitmap(
     Blt_Ps_XSetBitmapData(ps, display, bitmap, width, height);
     Blt_Ps_Append(ps, "    } imagemask\n  grestore\n");
 }
+#endif
 
 void
 Blt_Ps_DrawSegments2d(Blt_Ps ps, int numSegments, Segment2d *segments)
@@ -1666,9 +1866,44 @@ Blt_Ps_DrawSegments2d(Blt_Ps ps, int numSegments, Segment2d *segments)
     Segment2d *sp, *send;
 
     Blt_Ps_Append(ps, "newpath\n");
+    Blt_Ps_Append(ps, "DashesProc\n");
     for (sp = segments, send = sp + numSegments; sp < send; sp++) {
         Blt_Ps_Format(ps, "  %g %g moveto %g %g lineto\n", 
                 sp->p.x, sp->p.y, sp->q.x, sp->q.y);
-        Blt_Ps_Append(ps, "DashesProc stroke\n");
+        Blt_Ps_Append(ps, "stroke\n");
     }
 }
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * CreatePage --
+ *
+ *      Creates a postscript structure.
+ *
+ * Results:
+ *      Always TCL_OK.
+ *
+ * Side effects:
+ *      A new PostScript structure is created.
+ *
+ *---------------------------------------------------------------------------
+ */
+Blt_Ps
+Blt_Ps_Create(Tcl_Interp *interp, Page *pagePtr, Blt_DBuffer dbuffer)
+{
+    PostScript *psPtr;
+    
+    psPtr = Blt_AssertCalloc(1, sizeof(PostScript));
+    psPtr->interp = interp;
+    psPtr->pagePtr = pagePtr;
+    psPtr->dbuffer = dbuffer;
+    return psPtr;
+}
+
+void
+Blt_Ps_Free(PostScript *psPtr)
+{
+    Blt_Free(psPtr);
+}
+

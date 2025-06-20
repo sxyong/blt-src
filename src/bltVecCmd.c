@@ -1525,7 +1525,7 @@ ValuesOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *      non-NULL.
  *
  * Results:
- *      A standard Tcl result.
+ *      A standard TCL result.
  *
  * Side effects:
  *      None.
@@ -1564,7 +1564,7 @@ FormatDouble(Tcl_Interp *interp, double d, FormatParser *parserPtr)
     Tcl_Obj *objPtr;
     char spec[2*TCL_INTEGER_SPACE + 9];
     char *p;
-    static const char *overflow = "max size for a Tcl value exceeded";
+    static const char *overflow = "max size for a TCL value exceeded";
     int length;
     char *bytes;
 
@@ -1628,7 +1628,7 @@ FormatLong(Tcl_Interp *interp, double d, FormatParser *parserPtr)
     char *p;
     int length;
     char *bytes;
-    static const char *overflow = "max size for a Tcl value exceeded";
+    static const char *overflow = "max size for a TCL value exceeded";
     length = MAX_FLOAT_SIZE;
     
     parserPtr->flags &= ~FMT_ISNEGATIVE;
@@ -1749,7 +1749,7 @@ AppendFormatToObj(Tcl_Interp *interp, Tcl_Obj *appendObjPtr, const char *format,
         "not enough arguments for all format specifiers",
         "\"%n$\" argument index out of range"
     };
-    static const char *overflow = "max size for a Tcl value exceeded";
+    static const char *overflow = "max size for a TCL value exceeded";
 
     msg = overflow;
     if (Tcl_IsShared(appendObjPtr)) {
@@ -1993,7 +1993,8 @@ AppendFormatToObj(Tcl_Interp *interp, Tcl_Obj *appendObjPtr, const char *format,
                     limit -= (parser.width - numChars);
                 }
                 while (numChars < parser.width) {
-                    Tcl_AppendToObj(appendObjPtr, (FMT_ZERO ? "0" : " "), 1);
+                    Tcl_AppendToObj(appendObjPtr,
+                                    ((parser.flags & FMT_ZERO) ? "0" : " "), 1);
                     numChars++;
                 }
             }
@@ -2017,7 +2018,8 @@ AppendFormatToObj(Tcl_Interp *interp, Tcl_Obj *appendObjPtr, const char *format,
                 limit -= (parser.width - numChars);
             }
             while (numChars < parser.width) {
-                Tcl_AppendToObj(appendObjPtr, (FMT_ZERO ? "0" : " "), 1);
+                Tcl_AppendToObj(appendObjPtr,
+                                ((parser.flags & FMT_ZERO) ? "0" : " "), 1);
                 numChars++;
             }
         }
@@ -2708,7 +2710,7 @@ ExportOp(ClientData clientData, Tcl_Interp *interp, int objc,
 
         /* Write the image into the designated file. */
         fileName = Tcl_GetString(switches.fileObjPtr);
-        result = Blt_DBuffer_SaveFile(interp, fileName, dbuffer);
+        result = Blt_DBuffer_WriteFile(interp, dbuffer, fileName);
     } else if (switches.dataObjPtr != NULL) {
         Tcl_Obj *objPtr;
 
@@ -2721,7 +2723,7 @@ ExportOp(ClientData clientData, Tcl_Interp *interp, int objc,
 
         /* Return the image as a base64 string in the interpreter result. */
         result = TCL_ERROR;
-        objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
+        objPtr = Blt_DBuffer_EncodeBase64ToObj(dbuffer);
         if (objPtr != NULL) {
             Tcl_SetObjResult(interp, objPtr);
             result = TCL_OK;
@@ -2742,6 +2744,8 @@ ExportOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  * Results:
  *      A standard TCL result.  
+ *
+ *      vecName count ?empty|nonempty|zero|nonzero|all?
  *
  *---------------------------------------------------------------------------
  */

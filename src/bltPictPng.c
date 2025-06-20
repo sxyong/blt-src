@@ -78,8 +78,9 @@ typedef struct _Blt_Picture Picture;
 typedef struct {
     Tcl_Obj *dataObjPtr;
     Tcl_Obj *fileObjPtr;
-    char **comments;            /* Comment pairs */
+    char **comments;                    /* Comment pairs */
     int index;
+    unsigned int flags;                 /* For future use. */
 } PngExportSwitches;
 
 typedef struct {
@@ -643,97 +644,90 @@ PictureToPng(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
      return PngToPicture(interp, fileName, dbuffer, &switches);
  }
 
- static Tcl_Obj *
- WritePng(Tcl_Interp *interp, Blt_Picture picture)
- {
-     Blt_DBuffer dbuffer;
-     PngExportSwitches switches;
-     Tcl_Obj *objPtr;
+static int
+WritePng(Tcl_Interp *interp, Blt_Picture picture, Blt_DBuffer dbuffer,
+         unsigned int flags)
+{
+    PngExportSwitches switches;
+    
+    /* Default export switch settings. */
+    memset(&switches, 0, sizeof(switches));
+    switches.flags = flags;
+    return PictureToPng(interp, picture, dbuffer, &switches);
+}
 
-     /* Default export switch settings. */
-     memset(&switches, 0, sizeof(switches));
-
-     objPtr = NULL;
-     dbuffer = Blt_DBuffer_Create();
-     if (PictureToPng(interp, picture, dbuffer, &switches) == TCL_OK) {
-         objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
-     }
-     Blt_DBuffer_Destroy(dbuffer);
-     return objPtr;
- }
-
- static Blt_Chain
- ImportPng(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv, 
-           const char **fileNamePtr)
- {
-     Blt_Chain chain;
-     Blt_DBuffer dbuffer;
-     PngImportSwitches switches;
-     const char *string;
-
-     memset(&switches, 0, sizeof(switches));
-     if (Blt_ParseSwitches(interp, importSwitches, objc - 3, objv + 3, 
-         &switches, BLT_SWITCH_DEFAULTS) < 0) {
-         Blt_FreeSwitches(importSwitches, (char *)&switches, 0);
-         return NULL;
-     }
-     if ((switches.dataObjPtr != NULL) && (switches.fileObjPtr != NULL)) {
-         Tcl_AppendResult(interp, "more than one import source: ",
-                 "use only one -file or -data flag", (char *)NULL);
-         Blt_FreeSwitches(importSwitches, (char *)&switches, 0);
-         return NULL;
-     }
-     dbuffer = Blt_DBuffer_Create();
-     chain = NULL;
-     if (switches.dataObjPtr != NULL) {
-         unsigned char *bytes;
-         int numBytes;
-
-         bytes = Tcl_GetByteArrayFromObj(switches.dataObjPtr, &numBytes);
-         string = (const char *)bytes;
-         if (Blt_IsBase64(string, numBytes)) {
-             if (Blt_DBuffer_Base64Decode(interp, string, numBytes, dbuffer) 
-                 != TCL_OK) {
-                 goto error;
-             }
-         } else {
-             Blt_DBuffer_AppendData(dbuffer, bytes, numBytes);
-         } 
-         string = "data buffer";
-         *fileNamePtr = NULL;
-     } else if (switches.fileObjPtr != NULL) {
-         string = Tcl_GetString(switches.fileObjPtr);
-         *fileNamePtr = string;
-         if (Blt_DBuffer_LoadFile(interp, string, dbuffer) != TCL_OK) {
-             goto error;
-         }
+static Blt_Chain
+ImportPng(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv, 
+          const char **fileNamePtr)
+{
+    Blt_Chain chain;
+    Blt_DBuffer dbuffer;
+    PngImportSwitches switches;
+    const char *string;
+    
+    memset(&switches, 0, sizeof(switches));
+    if (Blt_ParseSwitches(interp, importSwitches, objc - 3, objv + 3, 
+                          &switches, BLT_SWITCH_DEFAULTS) < 0) {
+        Blt_FreeSwitches(importSwitches, (char *)&switches, 0);
+        return NULL;
+    }
+    if ((switches.dataObjPtr != NULL) && (switches.fileObjPtr != NULL)) {
+        Tcl_AppendResult(interp, "more than one import source: ",
+                         "use only one -file or -data flag", (char *)NULL);
+        Blt_FreeSwitches(importSwitches, (char *)&switches, 0);
+        return NULL;
+    }
+    dbuffer = Blt_DBuffer_Create();
+    chain = NULL;
+    if (switches.dataObjPtr != NULL) {
+        unsigned char *bytes;
+        int numBytes;
+        
+        bytes = Tcl_GetByteArrayFromObj(switches.dataObjPtr, &numBytes);
+        string = (const char *)bytes;
+        if (Blt_IsBase64(string, numBytes)) {
+            if (Blt_DBuffer_DecodeBase64(interp, string, numBytes, dbuffer) 
+                != TCL_OK) {
+                goto error;
+            }
+        } else {
+            Blt_DBuffer_AppendData(dbuffer, bytes, numBytes);
+        } 
+        string = "data buffer";
+        *fileNamePtr = NULL;
+    } else if (switches.fileObjPtr != NULL) {
+        string = Tcl_GetString(switches.fileObjPtr);
+        *fileNamePtr = string;
+        if (Blt_DBuffer_ReadFile(interp, dbuffer, string) != TCL_OK) {
+            goto error;
+        }
     } else {
         Tcl_AppendResult(interp, "must specify either -file or -data switch",
-                (char *)NULL);
+                         (char *)NULL);
         goto error;
-     }
-     chain = PngToPicture(interp, string, dbuffer, &switches);
-  error:
-     Blt_FreeSwitches(importSwitches, (char *)&switches, 0);
-     Blt_DBuffer_Destroy(dbuffer);
-     return chain;
- }
+    }
+    chain = PngToPicture(interp, string, dbuffer, &switches);
+ error:
+    Blt_FreeSwitches(importSwitches, (char *)&switches, 0);
+    Blt_DBuffer_Destroy(dbuffer);
+    return chain;
+}
 
- static int
- ExportPng(Tcl_Interp *interp, int index, Blt_Chain chain, int objc, 
-           Tcl_Obj *const *objv)
- {
-     PngExportSwitches switches;
-     Blt_DBuffer dbuffer;
-     int result;
-     Blt_Picture picture;
-
-     /* Default export switch settings. */
-     memset(&switches, 0, sizeof(switches));
-     switches.index = index;
-     if (Blt_ParseSwitches(interp, exportSwitches, objc - 3, objv + 3, 
-         &switches, BLT_SWITCH_DEFAULTS) < 0) {
-         Blt_FreeSwitches(exportSwitches, (char *)&switches, 0);
+static int
+ExportPng(Tcl_Interp *interp, int index, Blt_Chain chain, int objc, 
+          Tcl_Obj *const *objv)
+{
+    PngExportSwitches switches;
+    Blt_DBuffer dbuffer;
+    int result;
+    Blt_Picture picture;
+    
+    /* Default export switch settings. */
+    memset(&switches, 0, sizeof(switches));
+    switches.index = index;
+    if (Blt_ParseSwitches(interp, exportSwitches, objc - 3, objv + 3, 
+                          &switches, BLT_SWITCH_DEFAULTS) < 0) {
+        Blt_FreeSwitches(exportSwitches, (char *)&switches, 0);
          return TCL_ERROR;
      }
      if ((switches.dataObjPtr != NULL) && (switches.fileObjPtr != NULL)) {
@@ -762,7 +756,7 @@ PictureToPng(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
          char *fileName;
 
          fileName = Tcl_GetString(switches.fileObjPtr);
-         result = Blt_DBuffer_SaveFile(interp, fileName, dbuffer);
+         result = Blt_DBuffer_WriteFile(interp, dbuffer, fileName);
      } else if (switches.dataObjPtr != NULL) {
          Tcl_Obj *objPtr;
 
@@ -773,7 +767,7 @@ PictureToPng(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
          Tcl_Obj *objPtr;
 
          result = TCL_ERROR;
-         objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
+         objPtr = Blt_DBuffer_EncodeBase64ToObj(dbuffer);
          if (objPtr != NULL) {
              Tcl_SetObjResult(interp, objPtr);
              result = TCL_OK;
@@ -783,35 +777,34 @@ PictureToPng(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
      Blt_FreeSwitches(exportSwitches, (char *)&switches, 0);
      Blt_DBuffer_Destroy(dbuffer);
      return result;
- }
+}
 
-
- int 
- Blt_PicturePngInit(Tcl_Interp *interp)
- {
- #ifdef USE_TCL_STUBS
-     if (Tcl_InitStubs(interp, TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
-         return TCL_ERROR;
-     };
+int 
+Blt_PicturePngInit(Tcl_Interp *interp)
+{
+#ifdef USE_TCL_STUBS
+    if (Tcl_InitStubs(interp, TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
+        return TCL_ERROR;
+    };
 #endif
 #ifdef USE_BLT_STUBS
-     if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
-         return TCL_ERROR;
-     };
-     if (Blt_InitTkStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
-         return TCL_ERROR;
-     };
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+        return TCL_ERROR;
+    };
+    if (Blt_InitTkPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+        return TCL_ERROR;
+    };
 #endif    
-     if (Tcl_PkgRequire(interp, "blt_tcl", BLT_VERSION, PKG_EXACT) == NULL) {
-         return TCL_ERROR;
-     }
-     if (Tcl_PkgRequire(interp, "blt_tk", BLT_VERSION, PKG_EXACT) == NULL) {
-         return TCL_ERROR;
-     }
-     if (Tcl_PkgProvide(interp, "blt_picture_png", BLT_VERSION) != TCL_OK) {
-         return TCL_ERROR;
-     }
-     return Blt_PictureRegisterFormat(interp,
+    if (Tcl_PkgRequire(interp, "blt_tcl", BLT_VERSION, PKG_EXACT) == NULL) {
+        return TCL_ERROR;
+    }
+    if (Tcl_PkgRequire(interp, "blt_tk", BLT_VERSION, PKG_EXACT) == NULL) {
+        return TCL_ERROR;
+    }
+    if (Tcl_PkgProvide(interp, "blt_picture_png", BLT_VERSION) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    return Blt_PictureRegisterFormat(interp,
         "png",                  /* Name of format. */
         IsPng,                  /* Format discovery procedure. */
         ReadPng,                /* Read format procedure. */

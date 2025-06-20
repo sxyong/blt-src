@@ -1403,3 +1403,4 @@ Blt_DdeCmdInitProc(interp)
 }
 
 #endif /* NO_DDE */
+

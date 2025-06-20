@@ -65,10 +65,12 @@ enum TagTypes { TAG_TYPE_NONE, TAG_TYPE_ALL, TAG_TYPE_TAG };
 
 typedef struct {
     const char *name;                   /* Name of format. */
-    int isLoaded;                       
+    unsigned int flags;                       
     Blt_TreeImportProc *importProc;
     Blt_TreeExportProc *exportProc;
 } DataFormat;
+
+#define FMT_STATIC      (1<<0)          /* Format is static. */
 
 typedef struct {
     Tcl_Interp *interp;
@@ -275,7 +277,7 @@ typedef struct {
     Blt_TreeNode before;
     long inode;
     Tcl_Obj *tagsObjPtr;
-    char **dataPairs;
+    Tcl_Obj *dataObjPtr;
     Blt_TreeNode parent;
     unsigned int flags;
 } InsertSwitches;
@@ -291,6 +293,7 @@ typedef struct {
     Tcl_Obj *patternsObjPtr;            /* If non-NULL, is a list of
                                          * patterns to match contents of
                                          * each directory.  */
+    const char *filePattern;
     unsigned int flags;
 } ReadDirectory;
 
@@ -326,6 +329,7 @@ typedef struct {
 #define READ_DIR_NOCASE              (1<<13)
 #define READ_DIR_IGNORE_HIDDEN_DIRS  (1<<14)
 #define READ_DIR_HIDDEN              (1<<15)
+#define READ_DIR_REGEXP              (1<<16)
 
 static Blt_SwitchParseProc FieldsSwitchProc;
 static Blt_SwitchCustom fieldsSwitch = {
@@ -363,6 +367,8 @@ static Blt_SwitchSpec dirSwitches[] =
         Blt_Offset(ReadDirectory, flags), 0, READ_DIR_RECURSE},
     {BLT_SWITCH_CUSTOM,  "-type",    "typeList", (char *)NULL,
         Blt_Offset(ReadDirectory, type),    0, 0, &typeSwitch},
+    {BLT_SWITCH_BITS_NOARG,  "-regexp",     "", (char *)NULL,
+        Blt_Offset(ReadDirectory, flags), 0, READ_DIR_REGEXP},
     {BLT_SWITCH_END}
 };
 
@@ -372,8 +378,8 @@ static Blt_SwitchSpec insertSwitches[] =
         Blt_Offset(InsertSwitches, before), 0, 0, &afterSwitch},
     {BLT_SWITCH_CUSTOM, "-before", "position", (char *)NULL,
         Blt_Offset(InsertSwitches, before), 0, 0, &beforeSwitch},
-    {BLT_SWITCH_LIST, "-data", "{name value ?name value ...?}", (char *)NULL,
-        Blt_Offset(InsertSwitches, dataPairs), 0},
+    {BLT_SWITCH_OBJ, "-data", "{name value ?name value ...?}", (char *)NULL,
+        Blt_Offset(InsertSwitches, dataObjPtr), 0},
     {BLT_SWITCH_STRING, "-label", "string", (char *)NULL,
         Blt_Offset(InsertSwitches, label), 0},
     {BLT_SWITCH_LONG_NNEG, "-node", "number", (char *)NULL,
@@ -3524,7 +3530,8 @@ MakeSubdirs(Tcl_Interp *interp, TreeCmd *cmdPtr, Tcl_Obj *objPtr,
         data.perm |= TCL_GLOB_PERM_HIDDEN;
     }
     result = READ_DIR_ERROR;
-    if (Tcl_FSMatchInDirectory(interp, filesObjPtr, objPtr, "*", &data)
+    if (Tcl_FSMatchInDirectory(interp, filesObjPtr, objPtr,
+                readPtr->filePattern, &data)
         != TCL_OK) {
         goto error;                     /* Can't match directory. */
     }
@@ -3623,11 +3630,12 @@ MatchEntries(Tcl_Interp *interp, TreeCmd *cmdPtr, Tcl_Obj *objPtr,
         data.perm |= TCL_GLOB_PERM_HIDDEN;
     }
     listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
-    if (Tcl_FSMatchInDirectory(interp, listObjPtr, objPtr, "*", &data)
+    if (Tcl_FSMatchInDirectory(interp, listObjPtr, objPtr,
+                               readPtr->filePattern, &data)
         != TCL_OK) {
         goto error;                     /* Can't find match in directory. */
     }
-     if (Tcl_ListObjGetElements(interp, listObjPtr, &objc, &objv) != TCL_OK) {
+    if (Tcl_ListObjGetElements(interp, listObjPtr, &objc, &objv) != TCL_OK) {
         goto error;                     /* Can't split entry list. */
     }
     numMatches = 0;                     /* Count # of matches. */
@@ -3676,8 +3684,12 @@ MatchEntries(Tcl_Interp *interp, TreeCmd *cmdPtr, Tcl_Obj *objPtr,
                 const char *pattern;
                 
                 pattern = Tcl_GetString(patterns[j]);
-                if (Tcl_StringCaseMatch(label, pattern, patternFlags)) {
-                    isMatch = TRUE;
+                if (readPtr->flags & READ_DIR_REGEXP) {
+                    isMatch = Tcl_RegExpMatch(NULL, label, pattern);
+                } else {
+                    isMatch = Tcl_StringCaseMatch(label, pattern, patternFlags);
+                }
+                if (isMatch) {
                     break;              /* Found a match. */
                 }
             }
@@ -3757,6 +3769,52 @@ ReadDirectoryIntoTree(Tcl_Interp *interp, TreeCmd *cmdPtr, Tcl_Obj *objPtr,
         numMatches++;
     }
     return (numMatches > 0) ? READ_DIR_MATCH : READ_DIR_NOMATCH;
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ReadFileIntoTree --
+ *
+ *      Loads contents of directory into the specified node, creating a new
+ *      node for each entry.
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+ReadFileIntoTree(Tcl_Interp *interp, TreeCmd *cmdPtr, Tcl_Obj *objPtr,
+                 Blt_TreeNode node, ReadDirectory *readPtr)
+{
+    int numParts;
+    int result;
+    Tcl_Obj *tailObjPtr, *dirObjPtr, *listObjPtr;
+    
+    /* Get the tail of the path. */
+    listObjPtr = Tcl_FSSplitPath(objPtr, &numParts);
+    if ((listObjPtr == NULL) || (numParts == 0)) {
+        return READ_DIR_NOMATCH;                 /* Can't split path. */
+    }
+    Tcl_IncrRefCount(listObjPtr);
+    Tcl_ListObjIndex(NULL, listObjPtr, numParts - 1, &tailObjPtr);
+    dirObjPtr = Tcl_FSJoinPath(listObjPtr, numParts - 1);
+    Tcl_IncrRefCount(dirObjPtr);
+
+    /* Pass 2:  Search directory for matching entries. */
+    readPtr->filePattern = Tcl_GetString(tailObjPtr);
+    result = MatchEntries(interp, cmdPtr, dirObjPtr, node, readPtr, FALSE);
+    if (readPtr->flags & READ_DIR_HIDDEN) {
+        result = MatchEntries(interp, cmdPtr, dirObjPtr, node, readPtr, TRUE);
+    }
+    Tcl_DecrRefCount(dirObjPtr);
+    Tcl_DecrRefCount(listObjPtr);
+    if (result == READ_DIR_ERROR) {
+        return READ_DIR_ERROR;
+    }
+    if (result == READ_DIR_MATCH) {
+        return READ_DIR_MATCH;
+    }
+    return READ_DIR_NOMATCH;
 }
 
 
@@ -5918,20 +5976,21 @@ ExistsOp(ClientData clientData, Tcl_Interp *interp, int objc,
     TreeCmd *cmdPtr = clientData;
     int bool;
     
-    bool = TRUE;
-    if (Blt_Tree_GetNodeFromObj(interp, cmdPtr->tree, objv[2], &node)
-        != TCL_OK) {
-        bool = FALSE;
-    } else if (objc == 4) { 
-        Tcl_Obj *valueObjPtr;
-        char *string;
-        
-        string = Tcl_GetString(objv[3]);
-        if (Blt_Tree_GetVariable((Tcl_Interp *)NULL, cmdPtr->tree, node, 
-                             string, &valueObjPtr) != TCL_OK) {
-            bool = FALSE;
+    bool = FALSE;
+    if (Blt_Tree_GetNodeFromObj(interp, cmdPtr->tree, objv[2], &node) ==
+        TCL_OK) {
+        bool = TRUE;
+        if (objc == 4) { 
+            Tcl_Obj *valueObjPtr;
+            char *string;
+            
+            string = Tcl_GetString(objv[3]);
+            if (Blt_Tree_GetVariable((Tcl_Interp *)NULL, cmdPtr->tree, node, 
+                                     string, &valueObjPtr) != TCL_OK) {
+                bool = FALSE;
+            }
         }
-    } 
+    }
     Tcl_SetBooleanObj(Tcl_GetObjResult(interp), bool);
     return TCL_OK;
 }
@@ -6197,7 +6256,7 @@ GetOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
  *
  * DirOp --
  *
- *      treeName dir pathName nodeName ?switches ...? 
+ *      treeName dir nodeName dirPath ?switches ...? 
  *
  *---------------------------------------------------------------------------
  */
@@ -6205,6 +6264,7 @@ GetOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 static int
 DirOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 {
+    Tcl_StatBuf stat;
     Blt_TreeNode parent;
     ReadDirectory reader;
     TreeCmd *cmdPtr = clientData;
@@ -6212,6 +6272,15 @@ DirOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
     
     if (Blt_Tree_GetNodeFromObj(interp, cmdPtr->tree, objv[2], &parent)
         != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (Tcl_FSConvertToPathType(interp, objv[2]) != TCL_OK) {
+        return TCL_ERROR;               /* Can't convert path. */
+    }
+    memset(&stat, 0, sizeof(Tcl_StatBuf));
+    if (Tcl_FSStat(objv[3], &stat) < 0) {
+        Tcl_AppendResult(interp, "Can't find path \"",
+                         Tcl_GetString(objv[3]), "\"", (char *)NULL);
         return TCL_ERROR;
     }
     memset(&reader, 0, sizeof(reader));
@@ -6223,7 +6292,13 @@ DirOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
     if (reader.mask == 0) {
         reader.mask = READ_DIR_DEFAULT;
     }
-    result = ReadDirectoryIntoTree(interp, cmdPtr, objv[3], parent, &reader); 
+    if (!S_ISDIR(stat.st_mode)) {
+        result = ReadFileIntoTree(interp, cmdPtr, objv[3], parent, &reader); 
+    } else {
+        reader.filePattern = "*";
+        result = ReadDirectoryIntoTree(interp, cmdPtr, objv[3], parent,
+                                       &reader); 
+    }
     Blt_FreeSwitches(dirSwitches, &reader, 0);
     return (result == READ_DIR_ERROR) ? TCL_ERROR: TCL_OK;
 }
@@ -6411,24 +6486,27 @@ InsertOp(ClientData clientData, Tcl_Interp *interp, int objc,
             }
         }
     }
-    if (switches.dataPairs != NULL) {
-        char **p;
+    if (switches.dataObjPtr != NULL) {
+        int i, numItems;
+        Tcl_Obj **items;
 
-        for (p = switches.dataPairs; *p != NULL; p++) {
-            Tcl_Obj *objPtr;
-            char *varName;
+        if (Tcl_ListObjGetElements(interp, switches.dataObjPtr, &numItems,
+                                   &items) != TCL_OK) {
+            goto error;
+        }
+        for (i = 0; i < numItems; i += 2) {
+            Tcl_Obj *valueObjPtr;
+            const char *varName;
 
-            varName = *p;
-            p++;
-            if (*p == NULL) {
+            varName = Tcl_GetString(items[i]);
+            if ((i+1) == numItems) {
                 Tcl_AppendResult(interp, "missing value for \"", varName, 
                         "\"", (char *)NULL);
                 goto error;
             }
-            objPtr = Tcl_NewStringObj(*p, -1);
+            valueObjPtr = items[i+1];
             if (Blt_Tree_SetVariable(interp, cmdPtr->tree, child, varName, 
-                objPtr) != TCL_OK) {
-                Tcl_DecrRefCount(objPtr);
+                valueObjPtr) != TCL_OK) {
                 goto error;
             }
         }
@@ -9600,8 +9678,8 @@ TreeLoadOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Tcl_UtfToTitle(fmt);
     Tcl_AppendToObj(libNameObjPtr, "Tree", 4);
     Tcl_AppendToObj(libNameObjPtr, fmt, -1);
-    Tcl_AppendToObj(libNameObjPtr, Blt_Itoa(BLT_MAJOR_VERSION), 1);
-    Tcl_AppendToObj(libNameObjPtr, Blt_Itoa(BLT_MINOR_VERSION), 1);
+    Tcl_AppendToObj(libNameObjPtr, Blt_Itoa(BLT_MAJOR_VERSION), -1);
+    Tcl_AppendToObj(libNameObjPtr, Blt_Itoa(BLT_MINOR_VERSION), -1);
     Tcl_AppendToObj(libNameObjPtr, BLT_LIB_SUFFIX, -1);
     Tcl_AppendToObj(libNameObjPtr, BLT_SO_EXT, -1);
 
@@ -9677,12 +9755,24 @@ static void
 TreeInterpDeleteProc(ClientData clientData, Tcl_Interp *interp)
 {
     TreeCmdInterpData *dataPtr = clientData;
+    Blt_HashEntry *hPtr;
+    Blt_HashSearch iter;
 
+    for (hPtr = Blt_FirstHashEntry(&dataPtr->fmtTable, &iter); hPtr != NULL;
+         hPtr = Blt_NextHashEntry(&iter)) {
+        DataFormat *fmtPtr;
+        
+        fmtPtr = Blt_GetHashValue(hPtr);
+        if ((fmtPtr->flags & FMT_STATIC) == 0) {
+            Blt_Free(fmtPtr);
+        }
+    }
     /* 
      * All tree instances should already have been destroyed when their
      * respective TCL commands were deleted.
      */
     Blt_DeleteHashTable(&dataPtr->treeTable);
+    Blt_DeleteHashTable(&dataPtr->fmtTable);
     Tcl_DeleteAssocData(interp, TREE_THREAD_KEY);
     Blt_Free(dataPtr);
 }
@@ -9728,13 +9818,12 @@ Blt_Tree_RegisterFormat(Tcl_Interp *interp, const char *fmt,
     dataPtr = GetTreeCmdInterpData(interp);
     hPtr = Blt_CreateHashEntry(&dataPtr->fmtTable, fmt, &isNew);
     if (isNew) {
-        fmtPtr = Blt_AssertMalloc(sizeof(DataFormat));
-        fmtPtr->name = Blt_AssertStrdup(fmt);
+        fmtPtr = Blt_AssertCalloc(1, sizeof(DataFormat));
+        fmtPtr->name = Blt_GetHashKey(&dataPtr->fmtTable, hPtr);
         Blt_SetHashValue(hPtr, fmtPtr);
     } else {
         fmtPtr = Blt_GetHashValue(hPtr);
     }
-    fmtPtr->isLoaded = TRUE;
     fmtPtr->importProc = importProc;
     fmtPtr->exportProc = exportProc;
     return TCL_OK;

@@ -59,7 +59,9 @@
 #include "bltBind.h"
 #include "bltBg.h"
 #include "bltOp.h"
+#include "bltPdf.h"
 #include "bltGraph.h"
+#include "bltGrAxis.h"
 #include "bltGrElem.h"
 #include "bltGrIsoline.h"
 
@@ -124,7 +126,7 @@ static Blt_CustomOption tagsOption = {
 
 BLT_EXTERN Blt_CustomOption bltContourElementOption;
 BLT_EXTERN Blt_CustomOption bltContourPenOption;
-BLT_EXTERN Blt_CustomOption bltLimitOption;
+BLT_EXTERN Blt_CustomOption bltAxisLimitOption;
 
 static Blt_ConfigSpec isolineSpecs[] =
 {
@@ -132,9 +134,6 @@ static Blt_ConfigSpec isolineSpecs[] =
          DEF_ACTIVE_PEN, Blt_Offset(Isoline, activePenPtr), 
          BLT_CONFIG_NULL_OK, &bltContourPenOption},
     {BLT_CONFIG_SYNONYM, "-bindtags", "tags"},
-    {BLT_CONFIG_CUSTOM, "-element", "element", "Element", DEF_ELEMENT, 
-         Blt_Offset(Isoline, elemPtr), BLT_CONFIG_NULL_OK,
-         &bltContourElementOption},
     {BLT_CONFIG_BITMASK, "-hide", "hide", "Hide", DEF_HIDE, 
          Blt_Offset(Isoline, flags), BLT_CONFIG_DONT_SET_DEFAULT,
         (Blt_CustomOption *)HIDDEN},
@@ -142,10 +141,10 @@ static Blt_ConfigSpec isolineSpecs[] =
         Blt_Offset(Isoline, label), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_CUSTOM, "-min", "min", "Min", DEF_MIN,
         Blt_Offset(Isoline, reqMin), BLT_CONFIG_DONT_SET_DEFAULT,
-        &bltLimitOption},
+        &bltAxisLimitOption},
     {BLT_CONFIG_CUSTOM, "-max", "max", "Max", DEF_MAX,
         Blt_Offset(Isoline, reqMax), BLT_CONFIG_DONT_SET_DEFAULT,
-        &bltLimitOption},
+        &bltAxisLimitOption},
     {BLT_CONFIG_CUSTOM, "-pen", "pen", "Pen", DEF_PEN, 
         Blt_Offset(Isoline, penPtr), BLT_CONFIG_NULL_OK, 
         &bltContourPenOption},
@@ -163,7 +162,7 @@ static Blt_ConfigSpec isolineSpecs[] =
 };
 
 ClientData
-Blt_MakeIsolineTag(Graph *graphPtr, const char *tagName)
+Blt_Graph_MakeIsolineTag(Graph *graphPtr, const char *tagName)
 {
     Blt_HashEntry *hPtr;
     int isNew;
@@ -455,11 +454,11 @@ GetIsolineIterator(Tcl_Interp *interp, Graph *graphPtr, Tcl_Obj *objPtr,
         iterPtr->type  = ITER_ALL;
         iterPtr->tablePtr = &graphPtr->isolines.nameTable;
     } else if ((c == 'c') && (strcmp(string, "current") == 0)) {
-        GraphObj *objPtr;
+        GraphObject *objPtr;
 
         objPtr = Blt_GetCurrentItem(graphPtr->bindTable);
         /* Report only on isolines. */
-        if ((objPtr != NULL) && (!objPtr->deleted) &&
+        if ((objPtr != NULL) && (!objPtr->isDeleted) &&
             (objPtr->classId == CID_ISOLINE)) {
             iterPtr->type = ITER_SINGLE;
             iterPtr->startPtr = iterPtr->endPtr = (Isoline *)objPtr;
@@ -489,7 +488,7 @@ GetIsolineIterator(Tcl_Interp *interp, Graph *graphPtr, Tcl_Obj *objPtr,
  * NewIsoline --
  *
  *      Creates a new isoline structure and inserts it into the element's
- *      isoline table.h
+ *      isoline table.
  *
  *---------------------------------------------------------------------------
  */
@@ -499,20 +498,13 @@ NewIsoline(Tcl_Interp *interp, Graph *graphPtr, const char *name)
     Isoline *isoPtr;
     Blt_HashEntry *hPtr;
     int isNew;
-    char string[200];
 
     isoPtr = Blt_AssertCalloc(1, sizeof(Isoline));
-    if (name == NULL) {
-        sprintf(string, "isoline%d", graphPtr->nextIsolineId);
-        graphPtr->nextIsolineId++;
-        name = string;
-    }
     hPtr = Blt_CreateHashEntry(&graphPtr->isolines.nameTable, name, &isNew);
     assert(isNew);
-    Blt_GraphSetObjectClass(&isoPtr->obj, CID_ISOLINE);
+    Blt_Graph_SetObjectClass(&isoPtr->obj, CID_ISOLINE);
     isoPtr->obj.graphPtr = graphPtr;
     isoPtr->obj.name = Blt_GetHashKey(&graphPtr->isolines.nameTable, hPtr);
-    isoPtr->relValue = Blt_NaN();
     isoPtr->reqMin = isoPtr->reqMax = Blt_NaN();
     Blt_SetHashValue(hPtr, isoPtr);
     isoPtr->hashPtr = hPtr;
@@ -535,6 +527,11 @@ DestroyIsoline(Isoline *isoPtr)
 {
     Graph *graphPtr;
 
+    isoPtr->refCount--;
+    if (isoPtr->refCount > 0) {
+        return;
+    }
+        
     graphPtr = isoPtr->obj.graphPtr;
     if (isoPtr->hashPtr != NULL) {
         Blt_DeleteHashEntry(&graphPtr->isolines.nameTable, isoPtr->hashPtr);
@@ -544,9 +541,6 @@ DestroyIsoline(Isoline *isoPtr)
     }
     if (graphPtr->bindTable != NULL) {
         Blt_DeleteBindings(graphPtr->bindTable, isoPtr);
-    }
-    if (isoPtr->elemPtr != NULL) {
-	Blt_RemoveIsoline(isoPtr->elemPtr, isoPtr);
     }
     Blt_Tags_ClearTagsFromItem(&graphPtr->isolines.tags, isoPtr);
     Blt_FreeOptions(isolineSpecs, (char *)isoPtr, graphPtr->display, 0);
@@ -558,158 +552,16 @@ ConfigureIsoline(Tcl_Interp *interp, Isoline *isoPtr, int objc,
                  Tcl_Obj *const *objv, int flags)
 {
     Graph *graphPtr;
-    Element *oldElemPtr;
     
     graphPtr = isoPtr->obj.graphPtr;
-    oldElemPtr = isoPtr->elemPtr;
     if (Blt_ConfigureComponentFromObj(interp, graphPtr->tkwin, isoPtr->obj.name,
         "Isoline", isolineSpecs, objc, objv, (char *)isoPtr, flags) != TCL_OK) {
         return TCL_ERROR;
-    }
-    if (oldElemPtr != isoPtr->elemPtr) {
-	if (oldElemPtr != NULL) {
-	    Blt_RemoveIsoline(oldElemPtr, isoPtr);
-	}
-	if (isoPtr->elemPtr != NULL) {
-	    Blt_AddIsoline(isoPtr->elemPtr, isoPtr);
-	}
     }
     return TCL_OK;
 }
 
 /* Nearest isoline procedures. */
-
-static double
-DistanceToLine(
-    int x, int y,                       /* Sample X-Y coordinate. */
-    Point2d *p, Point2d *q,             /* End points of the line segment. */
-    Point2d *t)                         /* (out) Point on line segment. */
-{
-    double right, left, top, bottom;
-
-    *t = Blt_GetProjection(x, y, p, q);
-    if (p->x > q->x) {
-        right = p->x, left = q->x;
-    } else {
-        left = p->x, right = q->x;
-    }
-    if (p->y > q->y) {
-        bottom = p->y, top = q->y;
-    } else {
-        top = p->y, bottom = q->y;
-    }
-    if (t->x > right) {
-        t->x = right;
-    } else if (t->x < left) {
-        t->x = left;
-    }
-    if (t->y > bottom) {
-        t->y = bottom;
-    } else if (t->y < top) {
-        t->y = top;
-    }
-    return hypot((t->x - x), (t->y - y));
-}
-
-static void
-NearestPoint(Graph *graphPtr, NearestElement *nearestPtr)
-{
-    Blt_ChainLink link;
-
-    for (link = Blt_Chain_FirstLink(graphPtr->isolines.displayList); 
-         link != NULL; link = Blt_Chain_NextLink(link)) {
-        Element *elemPtr;
-        Isoline *isoPtr;
-        IsolineSegment *s;
-        int i;
-        
-        isoPtr = Blt_Chain_GetValue(link);
-	if (isoPtr->flags & HIDDEN) {
-	    continue;
-	}
-	elemPtr = isoPtr->elemPtr;
-	if (elemPtr == NULL) {
-	    continue;
-	}
-	if ((nearestPtr->elemPtr != NULL) && (nearestPtr->elemPtr != elemPtr)) {
-	    continue;
-	}
-	if (elemPtr->flags & (HIDDEN|MAP_ITEM)) {
-	    continue;
-	}
-        for (i = 0, s = isoPtr->segments; s != NULL; s = s->next, i++) {
-            double d1, d2;
-            
-            d1 = hypot(s->x1 - nearestPtr->x, s->y1 - nearestPtr->y);
-            d2 = hypot(s->x2 - nearestPtr->x, s->y2 - nearestPtr->y);
-#ifdef notdef
-            fprintf(stderr, "segment %d: x=%d, y=%d d1=%g d2=%g x1=%g y1=%g x2=%g y2=%g\n",
-                    i, nearestPtr->x, nearestPtr->y, d1, d2,
-                    s->x1, s->y1, s->x2, s->y2);
-#endif
-            if ((d1 < d2) && (d1 < nearestPtr->distance)) {
-                nearestPtr->index = i;
-                nearestPtr->distance = d1;
-                nearestPtr->item = isoPtr;
-                nearestPtr->value = isoPtr->relValue;
-                nearestPtr->point = Blt_InvMap2D(graphPtr, s->x1, s->y1,
-                                                 &elemPtr->axes);
-            } else if (d2 < nearestPtr->distance) {
-                nearestPtr->index = i;
-                nearestPtr->distance = d2;
-                nearestPtr->item = isoPtr;
-                nearestPtr->value = isoPtr->relValue;
-                nearestPtr->point = Blt_InvMap2D(graphPtr, s->x2, s->y2,
-                                                 &elemPtr->axes);
-            }
-        }
-    }
-}
-
-static void
-NearestSegment(Graph *graphPtr, NearestElement *nearestPtr)
-{
-    Blt_ChainLink link;
-
-    for (link = Blt_Chain_FirstLink(graphPtr->isolines.displayList); 
-         link != NULL; link = Blt_Chain_NextLink(link)) {
-        Element *elemPtr;
-        Isoline *isoPtr;
-        IsolineSegment *s;
-        int i;
-
-        isoPtr = Blt_Chain_GetValue(link);
-	if (isoPtr->flags & HIDDEN) {
-	    continue;
-	}
-	elemPtr = isoPtr->elemPtr;
-	if (elemPtr == NULL) {
-	    continue;
-	}
-	if ((nearestPtr->elemPtr != NULL) && (nearestPtr->elemPtr != elemPtr)) {
-	    continue;
-	}
-	if (elemPtr->flags & (HIDDEN|MAP_ITEM)) {
-	    continue;
-	}
-        for (i = 0, s = isoPtr->segments; s != NULL; s = s->next, i++) {
-            Point2d p1, p2, b;
-            double d;
-            
-            p1.x = s->x1, p1.y = s->y1;
-            p2.x = s->x2, p2.y = s->y2;
-            d = DistanceToLine(nearestPtr->x, nearestPtr->y, &p1, &p2, &b);
-            if (d < nearestPtr->distance) {
-                nearestPtr->index = i;
-                nearestPtr->distance = d;
-                nearestPtr->item = isoPtr;
-                nearestPtr->value = isoPtr->relValue;
-                nearestPtr->point = Blt_InvMap2D(graphPtr, b.x, b.y,
-                        &elemPtr->axes);
-            }
-        }
-    }   
-}
 
 /* Isoline operations. */
 
@@ -740,11 +592,10 @@ ActivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
     }
     for (isoPtr = FirstTaggedIsoline(&iter); isoPtr != NULL; 
          isoPtr = NextTaggedIsoline(&iter)) {
-        isoPtr->elemPtr->flags |= ACTIVE;
         isoPtr->flags |= ACTIVE;
     }
-    graphPtr->flags |= (CACHE_DIRTY |  REDRAW_WORLD);
-    Blt_EventuallyRedrawGraph(graphPtr);
+    graphPtr->flags |= (ELEMENT_CACHE_DIRTY |  REDRAW_WORLD);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }    
 
@@ -782,7 +633,7 @@ BindOp(ClientData clientData, Tcl_Interp *interp, int objc,
         return TCL_OK;
     }
     return Blt_ConfigureBindingsFromObj(interp, graphPtr->bindTable,
-        Blt_MakeIsolineTag(graphPtr, Tcl_GetString(objv[3])),
+        Blt_Graph_MakeIsolineTag(graphPtr, Tcl_GetString(objv[3])),
         objc - 4, objv + 4);
 }
 
@@ -862,8 +713,8 @@ ConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
             return TCL_ERROR;
         }
     }
-    graphPtr->flags |= (CACHE_DIRTY | REDRAW_WORLD);
-    Blt_EventuallyRedrawGraph(graphPtr);
+    graphPtr->flags |= (ELEMENT_CACHE_DIRTY | REDRAW_WORLD);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
@@ -913,13 +764,13 @@ CreateOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if (isoPtr == NULL) {
         return TCL_ERROR;
     }
-
     if (ConfigureIsoline(interp, isoPtr, objc - 3, objv + 3, 0) != TCL_OK) {
         DestroyIsoline(isoPtr);
         return TCL_ERROR;
     }
+    isoPtr->refCount++;
     graphPtr->flags |= REDRAW_WORLD;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     Tcl_SetStringObj(Tcl_GetObjResult(interp), isoPtr->obj.name, -1);
     return TCL_OK;
 }    
@@ -952,10 +803,9 @@ DeactivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
     for (isoPtr = FirstTaggedIsoline(&iter); isoPtr != NULL; 
          isoPtr = NextTaggedIsoline(&iter)) {
         isoPtr->flags &= ~ACTIVE;
-        isoPtr->elemPtr->flags &= ~ACTIVE;
     }
-    graphPtr->flags |= (CACHE_DIRTY | REDRAW_WORLD);
-    Blt_EventuallyRedrawGraph(graphPtr);
+    graphPtr->flags |= (ELEMENT_CACHE_DIRTY | REDRAW_WORLD);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }    
 
@@ -1012,7 +862,7 @@ DeleteOp(ClientData clientData, Tcl_Interp *interp, int objc,
     }
     Blt_DeleteHashTable(&deleteTable);
     graphPtr->flags |= REDRAW_WORLD;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }    
 
@@ -1118,7 +968,7 @@ NamesOp(ClientData clientData, Tcl_Interp *interp, int objc,
  * Results:
  *      The return value is a standard TCL result. 
  *
- *      pathName isoline nearest x y ?option value ...?
+ *      pathName isoline nearest elemName x y ?option value ...?
  *
  *---------------------------------------------------------------------------
  */
@@ -1138,21 +988,30 @@ NearestOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Graph *graphPtr = clientData;
     NearestElement nearest;
     int x, y;
-
+    Element *elemPtr;
+    
     if (graphPtr->flags & RESET_AXES) {
-        Blt_ResetAxes(graphPtr);
+        Blt_Graph_ResetAxes(graphPtr);
     }
-    if (Tcl_GetIntFromObj(interp, objv[3], &x) != TCL_OK) {
+    if (Blt_Graph_GetElement(interp, graphPtr, objv[3], &elemPtr) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (elemPtr->obj.classId != CID_ELEM_CONTOUR) {
+        Tcl_AppendResult(interp, "element \"", Tcl_GetString(objv[3]),
+                "\" is not a contour element", (char *)NULL);
+        return TCL_ERROR;
+    }
+    if (Tcl_GetIntFromObj(interp, objv[4], &x) != TCL_OK) {
         Tcl_AppendResult(interp, ": bad window x-coordinate", (char *)NULL);
         return TCL_ERROR;
     }
-    if (Tcl_GetIntFromObj(interp, objv[4], &y) != TCL_OK) {
+    if (Tcl_GetIntFromObj(interp, objv[5], &y) != TCL_OK) {
         Tcl_AppendResult(interp, ": bad window y-coordinate", (char *)NULL);
         return TCL_ERROR;
     }
     memset(&nearest, 0, sizeof(NearestElement));
     if (Blt_ConfigureWidgetFromObj(interp, graphPtr->tkwin, nearestSpecs, 
-        objc - 5, objv + 5, (char *)&nearest, BLT_CONFIG_OBJV_ONLY) != TCL_OK) {
+        objc - 6, objv + 6, (char *)&nearest, BLT_CONFIG_OBJV_ONLY) != TCL_OK) {
         return TCL_ERROR;               /* Error occurred processing an
                                          * option. */
     }
@@ -1162,18 +1021,19 @@ NearestOp(ClientData clientData, Tcl_Interp *interp, int objc,
     nearest.maxDistance = nearest.halo + 1;
     nearest.distance = nearest.maxDistance + 1;
     nearest.along = NEAREST_SEARCH_XY;
+    nearest.elemPtr = elemPtr;
     nearest.x = x;
     nearest.y = y;
 
     if (nearest.mode == NEAREST_SEARCH_POINTS) {
-        NearestPoint(graphPtr, &nearest);
+        Blt_Graph_NearestPoint(graphPtr, elemPtr, &nearest);
     } else {
         int found;
         
-        NearestSegment(graphPtr, &nearest);
+        Blt_Graph_NearestSegment(graphPtr, elemPtr, &nearest);
         found = (nearest.distance <= nearest.maxDistance);
         if ((!found) && (nearest.along != NEAREST_SEARCH_XY)) {
-            NearestPoint(graphPtr, &nearest);
+            Blt_Graph_NearestPoint(graphPtr, elemPtr, &nearest);
         }
     }
     if (nearest.distance <= nearest.maxDistance) {
@@ -1242,12 +1102,12 @@ NearestOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *---------------------------------------------------------------------------
  */
 static int
-StepsOp(ClientData clientData, Tcl_Interp *interp, int objc, 
-        Tcl_Obj *const *objv)
+StepsOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 {
     Graph *graphPtr = clientData;
     long numSteps, i;
-
+    Tcl_Obj *listObjPtr;
+    
     if (Blt_GetCountFromObj(interp, objv[3], COUNT_POS, &numSteps) != TCL_OK) {
         return TCL_ERROR;
     }
@@ -1255,21 +1115,31 @@ StepsOp(ClientData clientData, Tcl_Interp *interp, int objc,
         Tcl_AppendResult(interp, "two few steps: must >= 2", (char *)NULL);
         return TCL_ERROR;
     }
+    listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
     for (i = 0; i < numSteps; i++) {
         Isoline *isoPtr;
-
-        isoPtr = NewIsoline(interp, graphPtr, NULL);
+        char ident[200];
+        Tcl_Obj *objPtr;
+        
+        Blt_FmtString(ident, 200, "isoline%d", graphPtr->nextIsolineId++);
+        isoPtr = NewIsoline(interp, graphPtr, ident);
         if (isoPtr == NULL) {
+            Tcl_DecrRefCount(listObjPtr);
             return TCL_ERROR;
         }
         isoPtr->reqValue = (double)i / (double)(numSteps - 1);
         if (ConfigureIsoline(interp, isoPtr, objc - 4, objv + 4, 0) != TCL_OK) {
             DestroyIsoline(isoPtr);
+            Tcl_DecrRefCount(listObjPtr);
             return TCL_ERROR;
         }
+        isoPtr->refCount++;
+        objPtr = Tcl_NewStringObj(ident, -1);
+        Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
     }
     graphPtr->flags |= REDRAW_WORLD;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
+    Tcl_SetObjResult(interp, listObjPtr);
     return TCL_OK;
 }    
 
@@ -1715,7 +1585,7 @@ TagOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 /*
  *---------------------------------------------------------------------------
  *
- * IsolineOp --
+ * Blt_Graph_IsolineOp --
  *
  *	pathName isoline activate isoName
  *	pathName isoline bind sequence command
@@ -1743,7 +1613,7 @@ static Blt_OpSpec isolineOps[] = {
     {"delete",     3, DeleteOp,     3, 0, "?isoName ...?",},
     {"exists",     1, ExistsOp,     4, 4, "isoName",},
     {"names",      2, NamesOp,      3, 0, "?pattern ...?",},
-    {"nearest",    2, NearestOp,    5, 0, "x y ?switches?",},
+    {"nearest",    2, NearestOp,    6, 0, "elemName x y ?switches?",},
     {"steps",      1, StepsOp,      4, 0, "numSteps ?option value ...?",},
     {"tag",        1, TagOp,        3, 0, "args",},
 };
@@ -1752,7 +1622,7 @@ static int numIsolineOps = sizeof(isolineOps) / sizeof(Blt_OpSpec);
 
 /*ARGSUSED*/
 int
-Blt_IsolineOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+Blt_Graph_IsolineOp(ClientData clientData, Tcl_Interp *interp, int objc, 
               Tcl_Obj *const *objv)
 {
     Tcl_ObjCmdProc *proc;
@@ -1766,23 +1636,6 @@ Blt_IsolineOp(ClientData clientData, Tcl_Interp *interp, int objc,
 }
 
 
-void
-Blt_ClearIsolines(Graph *graphPtr, Element *elemPtr)
-{
-    Blt_HashEntry *hPtr;
-    Blt_HashSearch iter;
-
-    for (hPtr = Blt_FirstHashEntry(&graphPtr->isolines.nameTable, &iter);
-         hPtr != NULL; hPtr = Blt_NextHashEntry(&iter)) {
-        Isoline *isoPtr;
-        
-        isoPtr = Blt_GetHashValue(hPtr);
-        if ((isoPtr->elemPtr != NULL) && (isoPtr->elemPtr == elemPtr)) {
-            isoPtr->elemPtr = NULL; 
-        }
-    }
-}
-
 /*
  *---------------------------------------------------------------------------
  *
@@ -1791,7 +1644,7 @@ Blt_ClearIsolines(Graph *graphPtr, Element *elemPtr)
  *---------------------------------------------------------------------------
  */
 void
-Blt_DestroyIsolines(Graph *graphPtr)
+Blt_Graph_DestroyIsolines(Graph *graphPtr)
 {
     Blt_HashEntry *hPtr;
     Blt_HashSearch cursor;
@@ -1804,9 +1657,6 @@ Blt_DestroyIsolines(Graph *graphPtr)
         isoPtr->hashPtr = NULL;
         DestroyIsoline(isoPtr);
     }
-    Blt_DeleteHashTable(&graphPtr->isolines.nameTable);
-    Blt_DeleteHashTable(&graphPtr->isolines.bindTagTable);
-    Blt_Chain_Destroy(graphPtr->isolines.displayList);
 }
 
 
@@ -1816,13 +1666,34 @@ Blt_DestroyIsolines(Graph *graphPtr)
  *  NewIsoline - notify new element.
  */
 
+int
+Blt_Graph_FreeIsoline(Isoline *isoPtr)
+{
+    DestroyIsoline(isoPtr);
+    return TCL_OK;
+}
+
+int
+Blt_Graph_GetIsolineFromObj(Tcl_Interp *interp, Graph *graphPtr, Tcl_Obj *objPtr,
+                            Isoline **isoPtrPtr)
+{
+    return GetIsolineFromObj(interp, graphPtr, objPtr, isoPtrPtr);
+}
+
+double
+Blt_Graph_GetIsolineValue(Isoline *isoPtr)
+{
+    return isoPtr->reqValue;
+}
+
 
 Isoline *
-Blt_NearestIsoline(Graph *graphPtr, int x, int y)
+Blt_Graph_NearestIsoline(Graph *graphPtr, int x, int y)
 {
     NearestElement nearest;
     Isoline *isoPtr;
-    
+    Blt_ChainLink link;
+        
     memset(&nearest, 0, sizeof(NearestElement));
     nearest.halo = graphPtr->halo;
     nearest.maxDistance = nearest.halo + 1;
@@ -1830,7 +1701,19 @@ Blt_NearestIsoline(Graph *graphPtr, int x, int y)
     nearest.along = NEAREST_SEARCH_XY;
     nearest.x = x;
     nearest.y = y;
-    NearestSegment(graphPtr, &nearest);
+    for (link = Blt_Chain_FirstLink(graphPtr->elements.displayList);
+         link != NULL; link = Blt_Chain_NextLink(link)) {
+        Element *elemPtr;
+
+        elemPtr = Blt_Chain_GetValue(link);
+        if ((graphPtr->flags & DONT_MAP_HIDDEN_ELEMENTS) &&
+            (elemPtr->flags & HIDDEN)) {
+            continue;
+        }
+        if (elemPtr->obj.classId == CID_ELEM_CONTOUR) {
+            Blt_Graph_NearestSegment(graphPtr, elemPtr, &nearest);
+        }
+    }
     isoPtr = nearest.item;
     return isoPtr;
 }

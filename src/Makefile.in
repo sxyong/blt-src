@@ -24,6 +24,7 @@ SO_LD =			@BLT_SO_LD@
 SO_LDFLAGS =		@BLT_SO_LDFLAGS@ 
 SO_LD_CFLAGS =		@BLT_SO_CFLAGS@
 SO_PREFIX =		@BLT_SO_PREFIX@
+# TCLLIBPATH is the location of a usable init.tcl
 TCLLIBPATH   =		@TCL_LIB_DIR@/tcl@TCL_VERSION@
 TCL_DBG =		@TCL_DBGX@
 
@@ -34,7 +35,7 @@ FT2_LIB_SPEC =		@FT2_LIB_SPEC@
 FTCFG_LIB_SPEC =	@FTCFG_LIB_SPEC@
 JPG_INC_SPEC =		@JPG_INC_SPEC@
 JPG_LIB_SPEC =		@JPG_LIB_SPEC@
-LIBSSH2_LIB_SPEC =	@LIBSSH2_LIB_SPEC@
+LIBSSH2_LIB_SPEC =	@SSH2_LIB_SPEC@
 MYSQL_INC_SPEC =	@MYSQL_INC_SPEC@
 MYSQL_LIB_SPEC =	@MYSQL_LIB_SPEC@
 PNG_INC_SPEC =		@PNG_INC_SPEC@
@@ -114,8 +115,7 @@ EXTRA_X_LIBS =		$(X11_LIB_SPEC) \
 			$(XDMCP_LIB_SPEC) \
 			$(XRANDR_LIB_SPEC) \
 			$(XRENDER_LIB_SPEC) \
-			$(XCURSOR_LIB_SPEC) \
-			$(EXTRA_TCL_LIBS) 
+			$(XCURSOR_LIB_SPEC) 
 
 BLT_TK_SO_LIBS =	$(XFT_LIB_SPEC) \
 			$(FTCFG_LIB_SPEC) \
@@ -131,7 +131,7 @@ BLT_TK_LIBS =		$(BLT_TK_SO_LIBS) \
 			$(TIF_LIB_SPEC) \
 			$(XPM_LIB_SPEC) 
 
-BLT_TCL_SO_LIBS =	
+BLT_TCL_SO_LIBS =	$(Z_LIB_SPEC)
 
 BLT_SO_LIBS =		$(BLT_TK_SO_LIBS) $(BLT_TCL_SO_LIBS)
 
@@ -256,7 +256,6 @@ endif
 ifneq ("$(FT2_LIB_SPEC)", "")
    blt_tk_pkgs += $(blt_pict_text_so) 
 endif
-
 ifneq ("$(TCL_STUBS_SPEC)", "")
   tcl_lib_spec=$(TCL_STUBS_SPEC) 
 else
@@ -274,8 +273,8 @@ ifeq ("$(BLT_STUBS_ENABLED)", "1")
    blt_libs  = $(blt_stub_a)
    INSTALL_STUB = install-stub
 else
-   blt_tcl_lib = $(blt_tcl_pkg_so) 
-   blt_libs  = $(blt_tcl_pkg_so)  $(blt_tk_pkg_so) 
+   blt_tcl_lib = $(blt_tcl_so) 
+   blt_libs  = $(blt_tcl_so)  $(blt_tk_so) 
 endif
 
 # ------------------------------------------------------------------------
@@ -297,9 +296,11 @@ GRAPH_OBJS =		bltGrAxis.o \
 			bltGrLine2.o \
 			bltGrMarker.o \
 			bltGrMisc.o \
+			bltGrPdf.o \
 			bltGrPen.o \
 			bltGrPlay.o \
 			bltGrPs.o \
+			bltGrSvg.o \
 			bltGrContour.o \
 			bltGraph.o 
 
@@ -375,6 +376,7 @@ BLT_TCL_SO_OBJS =	$(DATATABLE_OBJS) \
 			bltSwitch.o \
 			bltTags.o \
 			bltTclInit.o \
+			bltTclLib.o \
 			bltTclIntProcs.o \
 			bltTclProcs.o \
 			bltTimeStamp.o \
@@ -424,15 +426,19 @@ BLT_TK_SO_OBJS =	$(GRAPH_OBJS) \
 			bltImage.o \
 			bltListView.o \
 			bltOldConfig.o \
+			bltPage.o \
 			bltPaintBrush.o \
 			bltPalette.o \
 			bltPaneset.o \
+			bltPdf.o \
 			bltPhoto.o \
 			bltPictCmd.o \
 			bltPictDraw.o \
 			bltPs.o \
 			bltScale.o \
 			bltScrollset.o \
+			bltStyledText.o \
+			bltSvg.o \
 			bltTable.o \
 			bltTabset.o \
 			bltText.o \
@@ -464,6 +470,8 @@ SRCS =			$(patsubst %.o,$(srcdir)/%.c,$(BLT_OBJS))
 
 bltwish =		bltwish$(version)
 bltsh =			bltsh$(version)
+bltwish_static =	bltwish$(version)_static
+bltsh_static =		bltsh$(version)_static
 
 # Public headers to be installed
 headers =		$(srcdir)/blt.h \
@@ -499,7 +507,7 @@ VPATH =			$(srcdir)
 
 all: build-libs build-demos 
 
-build-demos: $(bltsh) $(bltwish) 
+build-demos: $(bltsh) $(bltwish) $(bltwish_static) $(bltsh_static)
 
 build-libs: build-$(BLT_TARGET) build-stubs 
 build-shared: $(blt_tcl_so) $(blt_tk_so) $(blt_so) build-packages
@@ -513,62 +521,95 @@ build-tk-packages:  $(blt_tk_pkg_so) $(blt_tk_pkgs)
 STATIC_OBJS = bltTclPkgsInit.o bltTkPkgsInit.o bltTclLib.o bltTkLib.o
 STATIC_TCL_OBJS = bltTclPkgsInit.o 
 
-$(bltwish): $(blt_a) $(blt_stub_a)  $(srcdir)/bltUnixMain.c 
-	$(RM) $(bltwish)
-	$(CC) $(MAIN_CC_OPTS) $(LDFLAGS) -o $(bltwish) \
-		-DSTATIC_PKGS -DTCLLIBPATH=\"$(TCLLIBPATH)\" \
-		$(srcdir)/bltUnixMain.c \
-		$(blt_a) $(blt_stub_a) \
-		$(tk_lib_spec) $(TK_LIB_SPEC) \
-		$(tcl_lib_spec) $(TCL_LIB_SPEC) \
-		$(BLT_TK_LIBS) $(BLT_TCL_LIBS) $(EXTRA_X_LIBS) 
-
-$(bltsh): $(blt_a) $(blt_stub_a) $(srcdir)/bltUnixMain.c
-	$(RM) $(bltsh)
-	$(CC) $(CC_OPTS) $(LDFLAGS) -o $(bltsh) \
-		-DSTATIC_PKGS -DTCL_ONLY -DTCLLIBPATH=\"$(TCLLIBPATH)\" \
-		$(srcdir)/bltUnixMain.c \
-		$(blt_a) $(blt_stub_a) $(tcl_lib_spec) $(TCL_LIB_SPEC) \
-		$(BLT_TCL_LIBS) $(EXTRA_TCL_LIBS) 
-
+# libBltStub.a: Stub library for BLT (both Tcl and Tk commands)
 $(blt_stub_a): bltTclLib.o bltTkLib.o 
 	$(AR) $(blt_stub_a) bltTclLib.o bltTkLib.o
 	$(RANLIB) $(blt_stub_a)
 
+# libBLT.a: Static library for BLT (both Tcl and Tk commands)
 $(blt_a):  $(BLT_TCL_OBJS) $(BLT_TK_OBJS) $(STATIC_OBJS)
 	$(RM) $@
 	$(AR) $@ $(BLT_TCL_OBJS) $(BLT_TK_OBJS) $(STATIC_OBJS)
 	$(RANLIB) $@
 
-$(blt_so):  $(BLT_SO_OBJS) bltTclLib.o bltTkLib.o
+# libBLT.so: Dynamic shared object version of BLT library (Tcl and Tk commands).
+$(blt_so):  $(BLT_SO_OBJS) $(blt_stub_a)
 	$(RM) $@
-	$(SO_LD) $(SO_LDFLAGS) -o $@ $(BLT_SO_OBJS) bltTclLib.o bltTkLib.o \
-		$(tk_lib_spec) $(tcl_lib_spec) $(BLT_SO_LIBS) 
+	$(SO_LD) $(SO_LDFLAGS) -o $@ $(BLT_SO_OBJS) $(blt_stub_a) \
+		$(tk_lib_spec) $(tcl_lib_spec)
 
+# libBltTcl.so: Dynamic shared object version of BLT library (Tcl commands).
 $(blt_tcl_so):  $(BLT_TCL_SO_OBJS) 
 	$(RM) $@
-	$(SO_LD) $(SO_LDFLAGS) -o $@ $(BLT_TCL_SO_OBJS) $(BLT_TCL_SO_LIBS) \
+	$(SO_LD) $(SO_LDFLAGS) -o $@ \
+		$(BLT_TCL_SO_OBJS) $(BLT_TCL_SO_LIBS) \
 		$(tcl_lib_spec) 
 
-$(blt_tk_so):  $(BLT_TK_SO_OBJS) $(blt_tcl_lib) bltTclLib.o
+# libBltTk.so: Dynamic shared object version of BLT library (Tk commands).
+$(blt_tk_so):  $(BLT_TK_SO_OBJS) $(blt_tcl_lib) $(blt_stub_a)
 	$(RM) $@
-	$(SO_LD) $(SO_LDFLAGS) -o $@ $(BLT_TK_SO_OBJS) bltTclLib.o \
-		$(blt_tcl_lib) \
+	$(SO_LD) $(SO_LDFLAGS) -o $@ $(BLT_TK_SO_OBJS) $(blt_stub_a) \
 		$(tk_lib_spec) $(tcl_lib_spec) $(BLT_TK_SO_LIBS) 
 
-$(blt_tcl_pkg_so):  $(BLT_TCL_SO_OBJS) bltTclLib.o
+# Tcl.so: Dynamic shared object version of BLT package (Tcl commands).
+$(blt_tcl_pkg_so):  $(BLT_TCL_SO_OBJS) $(blt_stub_a)
 	$(RM) $@
-	$(SO_LD) $(SO_LDFLAGS) -o $@ $(BLT_TCL_SO_OBJS) bltTclLib.o \
+	$(SO_LD) $(SO_LDFLAGS) -o $@ $(BLT_TCL_SO_OBJS) $(blt_stub_a) \
 		$(BLT_TCL_SO_LIBS) $(tcl_lib_spec) 
 
-$(blt_tk_pkg_so):  $(BLT_TK_SO_OBJS) $(blt_tcl_lib) bltTclLib.o bltTkLib.o
+# Tk.so: Dynamic shared object version of BLT package (Tk commands).
+$(blt_tk_pkg_so):  $(BLT_TK_SO_OBJS) $(blt_tcl_lib) $(blt_stub_a)
 	$(RM) $@
-	$(SO_LD) $(SO_LDFLAGS) -o $@ $(BLT_TK_SO_OBJS) bltTkLib.o \
-		$(blt_tcl_lib) $(tk_lib_spec) $(tcl_lib_spec) $(BLT_TK_SO_LIBS) 
+	$(SO_LD) $(SO_LDFLAGS) -o $@ $(BLT_TK_SO_OBJS)  \
+		$(blt_tcl_lib) $(blt_stub_a) \
+		$(tk_lib_spec) $(tcl_lib_spec) $(BLT_TK_SO_LIBS) 
 
+# bltsh_static: Static version of bltsh.  Used to test linking.
+$(bltsh_static): $(blt_a) $(blt_stub_a) $(srcdir)/bltUnixMain.c
+	$(RM) $(bltsh_static)
+	$(CC) $(CC_OPTS) $(LDFLAGS) -o $(bltsh_static) \
+		-DSTATIC_PKGS -DTCL_ONLY -DTCLLIBPATH=\"$(TCLLIBPATH)\" \
+		$(srcdir)/bltUnixMain.c \
+		$(blt_a) $(blt_stub_a) \
+		$(tcl_lib_spec) $(TCL_LIB_SPEC) \
+		$(BLT_TCL_LIBS) $(EXTRA_TCL_LIBS) 
+
+# bltwish_static: Static version of bltwish.  Used to test linking.
+$(bltwish_static): $(blt_a) $(blt_stub_a)  $(srcdir)/bltUnixMain.c 
+	$(RM) $(bltwish_static)
+	$(CC) $(MAIN_CC_OPTS) $(LDFLAGS) -o $(bltwish_static) \
+		-DSTATIC_PKGS -DTCLLIBPATH=\"$(TCLLIBPATH)\" \
+		$(srcdir)/bltUnixMain.c \
+		$(blt_a) $(blt_stub_a) \
+		$(tk_lib_spec) $(TK_LIB_SPEC) \
+		$(tcl_lib_spec) $(TCL_LIB_SPEC) \
+		$(BLT_TK_LIBS) $(BLT_TCL_LIBS) $(EXTRA_X_LIBS) \
+		$(EXTRA_TCL_LIBS)  
+
+# bltsh: Dynamic version of bltsh. Fully dynamically loaded packages.
+$(bltsh): $(blt_tcl_so) $(blt_stub_a) $(srcdir)/bltUnixMain.c
+	$(RM) $(bltsh)
+	$(CC) $(MAIN_CC_OPTS) $(LDFLAGS) -o $(bltsh) \
+		-DTCL_ONLY -DTCLLIBPATH=\"$(TCLLIBPATH)\" \
+		$(srcdir)/bltUnixMain.c \
+		$(blt_tcl_so) $(blt_stub_a) \
+		$(TCL_LIB_SPEC) $(tcl_lib_spec) 
+
+# bltwish: Dynamic version of bltwish. Fully dynamically loaded packages.
+$(bltwish): $(blt_tcl_so) $(blt_tk_so) $(blt_stub_a)  $(srcdir)/bltUnixMain.c 
+	$(RM) $(bltwish)
+	$(CC) $(MAIN_CC_OPTS) $(LDFLAGS) -o $(bltwish) \
+		-DTCLLIBPATH=\"$(TCLLIBPATH)\" \
+		$(srcdir)/bltUnixMain.c \
+		$(blt_tcl_so) $(blt_tk_so) $(blt_stub_a) \
+		$(tk_lib_spec) $(TK_LIB_SPEC) \
+		$(tcl_lib_spec) $(TCL_LIB_SPEC) 
+
+
+# Dynamically loaded packages. 
 $(blt_table_csv_so): bltDataTableCsv.o $(blt_tcl_lib) 
 	$(RM) $@
-	$(SO_LD) $(SO_LDFLAGS) -o $@ bltDataTableCsv.o $(blt_tcl_lib) 
+	$(SO_LD) $(SO_LDFLAGS) -o $@ bltDataTableCsv.o $(blt_tcl_lib)
 
 $(blt_table_mysql_so): bltDataTableMysql.o $(blt_tcl_lib) 
 	$(RM) $@
@@ -644,7 +685,7 @@ $(blt_pict_pbm_so): bltPictPbm.o $(blt_libs)
 $(blt_pict_pdf_so): bltPictPdf.o $(blt_libs)
 	$(RM) $@
 	$(SO_LD) $(SO_LDFLAGS) -o $@ bltPictPdf.o \
-		$(blt_libs) $(tcl_lib_spec)
+		$(blt_libs) $(tk_lib_spec) $(tcl_lib_spec)
 
 $(blt_pict_photo_so): bltPictPhoto.o $(blt_libs)
 	$(RM) $@
@@ -659,7 +700,7 @@ $(blt_pict_png_so): bltPictPng.o $(blt_libs)
 $(blt_pict_ps_so): bltPictPs.o $(blt_libs)
 	$(RM) $@
 	$(SO_LD) $(SO_LDFLAGS) -o $@ bltPictPs.o \
-		$(blt_libs) $(tcl_lib_spec)
+		$(blt_libs) $(tk_lib_spec) $(tcl_lib_spec) 
 
 $(blt_pict_tga_so): bltPictTga.o $(blt_libs)
 	$(RM) $@
@@ -688,6 +729,10 @@ $(blt_pict_text_so): bltPictText.o $(blt_libs)
 		$(blt_libs) $(FT2_LIB_SPEC) $(XFT_LIB_SPEC) \
 		$(tcl_lib_spec) $(tk_lib_spec) -lm
 
+#
+# Header files get written into the *Procs.h files in the same order
+# as below.
+#
 BLT_TCL_INT_HEADERS =	\
 		$(srcdir)/bltArrayObj.h \
 		$(srcdir)/bltAssert.h  \
@@ -701,8 +746,8 @@ BLT_TCL_INT_HEADERS =	\
 		$(srcdir)/bltOp.h \
 		$(srcdir)/bltSpline.h \
 		$(srcdir)/bltTags.h \
+		$(srcdir)/bltVar.h \
 		$(srcdir)/bltTclInt.h \
-		$(srcdir)/bltVar.h
 
 BLT_TCL_HEADERS = \
 		$(srcdir)/bltAlloc.h \
@@ -716,18 +761,23 @@ BLT_TCL_HEADERS = \
 		$(srcdir)/bltDataTable.h \
 		$(srcdir)/bltVector.h
 
+# bltPainter.h used Bg from bltBg.h 
 BLT_TK_INT_HEADERS = \
 		$(srcdir)/bltTkInt.h \
-		$(srcdir)/bltFont.h \
 		$(srcdir)/bltPaintBrush.h \
 		$(srcdir)/bltBg.h \
+		$(srcdir)/bltPainter.h \
+		$(srcdir)/bltFont.h \
 		$(srcdir)/bltBind.h \
 		$(srcdir)/bltAfm.h \
-		$(srcdir)/bltConfig.h \
+		$(srcdir)/bltText.h \
+		$(srcdir)/bltPage.h \
 		$(srcdir)/bltImage.h \
-		$(srcdir)/bltPainter.h \
+		$(srcdir)/bltPdf.h \
 		$(srcdir)/bltPs.h \
-		$(srcdir)/bltText.h
+		$(srcdir)/bltStyledText.h \
+		$(srcdir)/bltSvg.h \
+		$(srcdir)/bltConfig.h 
 
 BLT_TK_HEADERS = \
 		$(srcdir)/bltPicture.h \
@@ -759,7 +809,7 @@ install: install-demos install-libs install-headers
 
 install-libs: install-$(BLT_TARGET) $(INSTALL_STUB)
 
-install-demos: $(bltwish) $(bltsh)
+install-demos: build-demos
 	$(INSTALL) -m 0755 -d $(DESTDIR)$(bindir)
 	$(RM) $(DESTDIR)$(bindir)/$(bltwish)
 	$(INSTALL) -m 0555 $(bltwish) $(DESTDIR)$(bindir)
@@ -799,6 +849,7 @@ install-packages: $(blt_tcl_pkg_so) $(blt_tk_pkg_so) $(blt_tcl_pkgs) $(blt_tk_pk
         done
 
 install-headers:
+	$(RM) -r $(DESTDIR)$(incdir)/blt 
 	$(INSTALL) -d $(DESTDIR)$(incdir)/blt
 	for i in $(headers) ; do \
 	    $(INSTALL_DATA) -m 0444 $$i $(DESTDIR)$(incdir)/blt ; \

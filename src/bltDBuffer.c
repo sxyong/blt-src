@@ -59,7 +59,7 @@ Blt_DBuffer_Init(DBuffer *srcPtr)
 }
 
 void
-Blt_DBuffer_Free(DBuffer *srcPtr)
+Blt_DBuffer_Reset(DBuffer *srcPtr)
 {
     if ((srcPtr->bytes != NULL) && (srcPtr->size > 0)) {
         Blt_Free(srcPtr->bytes);
@@ -80,7 +80,7 @@ Blt_DBuffer_Create(void)
 void 
 Blt_DBuffer_Destroy(DBuffer *srcPtr) 
 {
-    Blt_DBuffer_Free(srcPtr);
+    Blt_DBuffer_Reset(srcPtr);
     Blt_Free(srcPtr);
 }
 
@@ -366,8 +366,8 @@ Blt_DBuffer_Format(DBuffer *srcPtr, const char *fmt, ...)
 
 #ifdef notdef
 int
-Blt_DBuffer_LoadFile(Tcl_Interp *interp, const char *fileName, 
-                     Blt_DBuffer dBuffer)
+Blt_DBuffer_ReadFile(Tcl_Interp *interp, Blt_DBuffer dBuffer,
+                     const char *fileName)
 {
     FILE *f;
     size_t numBytes, numRead;
@@ -402,7 +402,7 @@ Blt_DBuffer_LoadFile(Tcl_Interp *interp, const char *fileName,
     if (numRead != numBytes) {
         Tcl_AppendResult(interp, "short file \"", fileName, "\" : read ", 
                 Blt_Itoa(numBytes), " bytes", (char *)NULL); 
-        Blt_DBuffer_Free(dBuffer);
+        Blt_DBuffer_Destroy(dBuffer);
         return TCL_ERROR;
     }   
     return TCL_OK;
@@ -411,8 +411,8 @@ Blt_DBuffer_LoadFile(Tcl_Interp *interp, const char *fileName,
 #else
 
 int
-Blt_DBuffer_LoadFile(Tcl_Interp *interp, const char *fileName,
-                     Blt_DBuffer dBuffer)
+Blt_DBuffer_ReadFile(Tcl_Interp *interp, Blt_DBuffer dBuffer,
+                     const char *fileName)
 {
     int numBytes;
     Tcl_Channel channel;
@@ -456,7 +456,7 @@ Blt_DBuffer_LoadFile(Tcl_Interp *interp, const char *fileName,
         if (numRead == -1) {
             Tcl_AppendResult(interp, "error reading ", fileName, ": ",
                         Tcl_PosixError(interp), (char *)NULL);
-            Blt_DBuffer_Free(dBuffer);
+            Blt_DBuffer_Destroy(dBuffer);
             return TCL_ERROR;
         }
         numBytes += numRead;
@@ -469,8 +469,8 @@ Blt_DBuffer_LoadFile(Tcl_Interp *interp, const char *fileName,
 #endif
 
 int 
-Blt_DBuffer_SaveFile(Tcl_Interp *interp, const char *fileName, 
-                     Blt_DBuffer dBuffer)
+Blt_DBuffer_WriteFile(Tcl_Interp *interp, Blt_DBuffer dBuffer,
+                      const char *fileName)
 {
     Tcl_Channel channel;
     size_t numWritten, numBytes;
@@ -541,67 +541,197 @@ Blt_DBuffer_GetNext(DBuffer *srcPtr)
 #endif
 
 int
-Blt_DBuffer_Base64Decode(Tcl_Interp *interp, const char *src, size_t numChars,
-                         DBuffer *destPtr)
+Blt_DBuffer_DecodeBase16(Tcl_Interp *interp, const char *src, size_t numChars,
+                         Blt_DBuffer dbuffer)
 {
-    size_t numBytes, maxBytes;
+    size_t numBytes, maxReqSize, length;
     BinaryDecoder switches;
-
+    char *srcPtr;
+    
     memset(&switches, 0, sizeof(BinaryDecoder));
-    maxBytes = Blt_Base64DecodeBufferSize(numChars, &switches);
-    Blt_DBuffer_SetLength(destPtr, maxBytes);
-    if (Blt_DecodeBase64(interp, src, numChars, destPtr->bytes, &numBytes,
-                         &switches) != TCL_OK) {
+
+    length = Blt_DBuffer_Length(dbuffer);
+    maxReqSize = Blt_Base16_DecodeBufferSize(numChars, &switches);
+    srcPtr = (char *)Blt_DBuffer_Extend(dbuffer, maxReqSize);
+    if (srcPtr == NULL) {
+        return FALSE;
+    }
+    if (Blt_Base16_Decode(interp, srcPtr, numChars,
+                          Blt_DBuffer_Bytes(dbuffer) + length,
+                          &numBytes, &switches) != TCL_OK) {
         return TCL_ERROR;
     }
-    Blt_DBuffer_SetLength(destPtr, numBytes);
+    Blt_DBuffer_SetLength(dbuffer, length + numBytes);
     return TCL_OK;
 }
 
-Tcl_Obj *
-Blt_DBuffer_Base64EncodeToObj(DBuffer *srcPtr) /* Input binary buffer. */
+int
+Blt_DBuffer_DecodeBase64(Tcl_Interp *interp, const char *src, size_t numChars,
+                         Blt_DBuffer dbuffer)
 {
-    return Blt_EncodeBase64ToObj(srcPtr->bytes, srcPtr->length);
+    size_t numBytes, maxReqSize, length;
+    BinaryDecoder switches;
+    char *destPtr;
+    
+    memset(&switches, 0, sizeof(BinaryDecoder));
+
+    length = Blt_DBuffer_Length(dbuffer);
+    maxReqSize = Blt_Base64_DecodeBufferSize(numChars, &switches);
+    destPtr = (char *)Blt_DBuffer_Extend(dbuffer, maxReqSize);
+    if (destPtr == NULL) {
+        return FALSE;
+    }
+    if (Blt_Base64_Decode(interp, src, numChars,
+                          Blt_DBuffer_Bytes(dbuffer) + length,
+                          &numBytes, &switches) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    Blt_DBuffer_SetLength(dbuffer, length + numBytes);
+    return TCL_OK;
 }
 
 int
-Blt_DBuffer_AppendBase64(DBuffer *destPtr, const unsigned char *src, 
+Blt_DBuffer_DecodeBase85(Tcl_Interp *interp, const char *src, size_t numChars,
+                         Blt_DBuffer dbuffer)
+{
+    size_t numBytes, maxReqSize, length;
+    BinaryDecoder switches;
+    char *srcPtr;
+    
+    memset(&switches, 0, sizeof(BinaryDecoder));
+
+    length = Blt_DBuffer_Length(dbuffer);
+    maxReqSize = Blt_Base85_DecodeBufferSize(numChars, &switches);
+    srcPtr = (char *)Blt_DBuffer_Extend(dbuffer, maxReqSize);
+    if (srcPtr == NULL) {
+        return FALSE;
+    }
+    if (Blt_Base85_Decode(interp, srcPtr, numChars,
+                          Blt_DBuffer_Bytes(dbuffer) + length,
+                          &numBytes, &switches) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    Blt_DBuffer_SetLength(dbuffer, length + numBytes);
+    return TCL_OK;
+}
+
+
+Tcl_Obj *
+Blt_DBuffer_EncodeBase16ToObj(DBuffer *srcPtr) /* Input binary buffer. */
+{
+    return Blt_Base16_EncodeToObj(srcPtr->bytes, srcPtr->length);
+}
+
+Tcl_Obj *
+Blt_DBuffer_EncodeBase64ToObj(DBuffer *srcPtr) /* Input binary buffer. */
+{
+    return Blt_Base64_EncodeToObj(srcPtr->bytes, srcPtr->length);
+}
+
+Tcl_Obj *
+Blt_DBuffer_EncodeBase85ToObj(DBuffer *srcPtr) /* Input binary buffer. */
+{
+    return Blt_Base85_EncodeToObj(srcPtr->bytes, srcPtr->length);
+}
+
+int
+Blt_DBuffer_EncodeBase16(Blt_DBuffer dbuffer, const unsigned char *src, 
                          size_t numBytes) 
 {
-    size_t oldLength, numChars, maxChars;
-    char *dest;
+    size_t length, numChars, maxReqSize;
+    char *destPtr;
     BinaryEncoder switches;
 
     memset(&switches, 0, sizeof(BinaryEncoder));
-    maxChars = Blt_Base64EncodeBufferSize(numBytes, &switches);
-    oldLength = Blt_DBuffer_Length(destPtr);
-    dest = (char *)Blt_DBuffer_Extend(destPtr, maxChars);
-    if (dest == NULL) {
+    switches.padObjPtr = Tcl_NewStringObj("  ", 2);
+    switches.wrapLength = 60;
+    maxReqSize = Blt_Base16_EncodeBufferSize(numBytes, &switches);
+    length = Blt_DBuffer_Length(dbuffer);
+    destPtr = (char *)Blt_DBuffer_Extend(dbuffer, maxReqSize);
+    if (destPtr == NULL) {
+        Tcl_DecrRefCount(switches.padObjPtr);
         return FALSE;
     }
-    Blt_EncodeBase64(src, numBytes, dest, &numChars, &switches);
-    assert(numChars < maxChars);
-    Blt_DBuffer_SetLength(destPtr, oldLength + numChars);
+    Blt_Base16_Encode(src, numBytes, destPtr, &numChars, &switches);
+    assert(numChars <= maxReqSize);
+    Blt_DBuffer_SetLength(dbuffer, length + numChars);
+    Tcl_DecrRefCount(switches.padObjPtr);
+    return TRUE;
+}
+
+int
+Blt_DBuffer_EncodeBase64(Blt_DBuffer dbuffer, const unsigned char *src, 
+                         size_t numBytes) 
+{
+    size_t length, numChars, maxReqSize;
+    char *destPtr;
+    BinaryEncoder switches;
+
+    memset(&switches, 0, sizeof(BinaryEncoder));
+    switches.padObjPtr = Tcl_NewStringObj("  ", 2);
+    switches.wrapLength = 60;
+    maxReqSize = Blt_Base64_EncodeBufferSize(numBytes, &switches);
+    length = Blt_DBuffer_Length(dbuffer);
+    destPtr = (char *)Blt_DBuffer_Extend(dbuffer, maxReqSize);
+    if (destPtr == NULL) {
+        Tcl_DecrRefCount(switches.padObjPtr);
+        return FALSE;
+    }
+    Blt_Base64_Encode(src, numBytes, destPtr, &numChars, &switches);
+    assert(numChars <= maxReqSize);
+    Blt_DBuffer_SetLength(dbuffer, length + numChars);
+    Tcl_DecrRefCount(switches.padObjPtr);
     return TRUE;
 }
 
 int 
-Blt_DBuffer_AppendBase85(DBuffer *destPtr, const unsigned char *src, 
+Blt_DBuffer_EncodeBase85(Blt_DBuffer dbuffer, const unsigned char *src, 
                          size_t numBytes) 
 {
-    size_t oldLength, numChars, maxChars;
-    char *dest;
+    size_t length, numChars, maxReqSize;
+    char *destPtr;
     BinaryEncoder switches;
 
     memset(&switches, 0, sizeof(BinaryEncoder));
-    maxChars = Blt_Base85EncodeBufferSize(numBytes, &switches);
-    oldLength = Blt_DBuffer_Length(destPtr);
-    dest = (char *)Blt_DBuffer_Extend(destPtr, maxChars);
+    switches.padObjPtr = Tcl_NewStringObj("  ", 2);
+    switches.wrapLength = 60;
+    maxReqSize = Blt_Base85_EncodeBufferSize(numBytes, &switches);
+    length = Blt_DBuffer_Length(dbuffer);
+    destPtr = (char *)Blt_DBuffer_Extend(dbuffer, maxReqSize);
+    if (destPtr == NULL) {
+        Tcl_DecrRefCount(switches.padObjPtr);
+        return FALSE;
+    }
+    Blt_Base85_Encode(src, numBytes, destPtr, &numChars, &switches);
+    assert(numChars <= maxReqSize);
+    Blt_DBuffer_SetLength(dbuffer, length + numChars);
+    Tcl_DecrRefCount(switches.padObjPtr);
+    return TRUE;
+}
+
+#ifdef HAVE_LIBZ
+
+int 
+Blt_DBuffer_Deflate(Blt_DBuffer dbuffer, const unsigned char *src,
+                    size_t srcNumBytes) 
+{
+    size_t length, destNumBytes, worstCaseSize;
+    unsigned char *dest;
+    
+    worstCaseSize = Blt_Zlib_DeflateBufferSize(srcNumBytes);
+    length = Blt_DBuffer_Length(dbuffer);
+    dest = Blt_DBuffer_Extend(dbuffer, worstCaseSize);
     if (dest == NULL) {
         return FALSE;
     }
-    Blt_EncodeBase85(src, numBytes, dest, &numChars, &switches);
-    assert(numChars <= maxChars);
-    Blt_DBuffer_SetLength(destPtr, oldLength + numChars);
+    destNumBytes = worstCaseSize;
+    if (Blt_Zlib_Deflate(src, srcNumBytes, dest, &destNumBytes) != TCL_OK) {
+        fprintf(stderr, "Deflate failed\n");
+        return FALSE;
+    }
+    assert(destNumBytes <= worstCaseSize);
+    Blt_DBuffer_SetLength(dbuffer, length + destNumBytes);
     return TRUE;
 }
+
+#endif  /* HAVE_LIBZ */

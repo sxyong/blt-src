@@ -106,6 +106,19 @@ typedef struct {
 /*
  * -------------------------------------------------------------------
  *
+ * Box2i --
+ *
+ *      2D Bounding box in integer coordinates.
+ *
+ * -------------------------------------------------------------------
+ */
+typedef struct {
+    int x1, y1, x2, y2;
+} Box2i;
+
+/*
+ * -------------------------------------------------------------------
+ *
  * Box2d --
  *
  *      2D Bounding box in integer coordinates.
@@ -115,6 +128,19 @@ typedef struct {
 typedef struct {
     int x1, y1, x2, y2;
 } Box2d;
+
+/*
+ * -------------------------------------------------------------------
+ *
+ * Box2f --
+ *
+ *      2D Bounding box in integer coordinates.
+ *
+ * -------------------------------------------------------------------
+ */
+typedef struct {
+    int x1, y1, x2, y2;
+} Box2f;
 
 /*
  *----------------------------------------------------------------------
@@ -179,9 +205,9 @@ typedef struct _BinaryEncoder {
     unsigned int flags;
     int wrapLength;                     /* Maximum length of line of encoded
                                          * character before wrapping. */
-    const char *pad;                    /* If non-NULL, padding before each
+    Tcl_Obj *padObjPtr;                 /* If non-NULL, padding before each
                                          * line of encoded characters. */
-    const char *wrap;                   /* If non-NULL, end of line
+    Tcl_Obj *wrapObjPtr;                /* If non-NULL, end of line
                                          * character sequence. By default
                                          * it's "\n". */
     const char *altChars;               /* Alternate character base64
@@ -193,6 +219,9 @@ typedef struct _BinaryEncoder {
     Tcl_Obj *dataObjPtr;                /* If non-NULL, data object to use
                                          * as input source. */
     /* Used internally. */
+    const char *wrap;
+    const char *pad;
+    int padLen, wrapLen;
     unsigned int fill;
 } BinaryEncoder;
 

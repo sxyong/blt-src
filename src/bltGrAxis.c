@@ -57,10 +57,12 @@
 #include <X11/Xutil.h>
 #include "bltAlloc.h"
 #include "bltBind.h"
+#include "bltPdf.h"
 #include "bltPs.h"
 #include "bltPaintBrush.h"
 #include "bltPalette.h"
 #include "bltPicture.h"
+#include "bltSvg.h"
 #include "bltBg.h"
 #include "bltSwitch.h"
 #include "bltTags.h"
@@ -89,6 +91,7 @@
 
 #define MAXTICKS        10001
 
+
 #define FCLAMP(x)       ((((x) < 0.0) ? 0.0 : ((x) > 1.0) ? 1.0 : (x)))
 
 /*
@@ -105,10 +108,16 @@ enum TickRange {
     TIGHT, LOOSE, ALWAYS_LOOSE
 };
 
-
-#define AXIS_PAD_TITLE          2       /* Padding for axis title. */
-#define TICK_PAD                2
-#define COLORBAR_PAD            4
+#define AXIS_PAD_TICK           4       /* Padding either side of tick
+                                         * label.  Either top/bottom for
+                                         * horizontal axes or left/right
+                                         * for vertical axes. */
+#define AXIS_PAD_TITLE          4       /* Padding above/below axis title,
+                                         * if one is defined. */
+#define AXIS_PAD_COLORBAR       4       /* Padding above/below the colorbar
+                                         * if one if defined. */
+#define GRAPH_PAD_TITLE         4       /* Padding above/below the colorbar
+                                         * if one if  */
 
 #define HORIZONTAL(m)   (!((m)->side & 0x1)) /* Even sides are horizontal */
 
@@ -171,9 +180,9 @@ typedef struct {
                                          * pixels). */
     int t2;                             /* Length of a minor tick (in
                                          * pixels). */
-    int label;                          /* Distance from axis to tick
+    int labelOffset;                    /* Distance from axis to tick
                                          * label. */
-    int colorbar;
+    int colorbarOffset;
 } AxisInfo;
 
 typedef struct {
@@ -222,10 +231,10 @@ typedef struct _Iterator {
     Blt_ChainLink link;
 } AxisIterator;
 
-static Blt_OptionParseProc ObjToLimit;
-static Blt_OptionPrintProc LimitToObj;
-Blt_CustomOption bltLimitOption = {
-    ObjToLimit, LimitToObj, NULL, (ClientData)0
+static Blt_OptionParseProc ObjToAxisLimit;
+static Blt_OptionPrintProc AxisLimitToObj;
+Blt_CustomOption bltAxisLimitOption = {
+    ObjToAxisLimit, AxisLimitToObj, NULL, (ClientData)0
 };
 
 static Blt_OptionParseProc ObjToTickDirection;
@@ -354,7 +363,7 @@ static Blt_ConfigSpec configSpecs[] =
         DEF_FOREGROUND, Blt_Offset(Axis, tickColor), ALL_GRAPHS},
     {BLT_CONFIG_PIXELS_NNEG, "-colorbarthickness", "colorBarThickness", 
         "ColorBarThickness", DEF_COLORBAR_THICKNESS, 
-        Blt_Offset(Axis, colorbar.thickness), 
+        Blt_Offset(Axis, reqColorbarThickness), 
         BLT_CONFIG_DONT_SET_DEFAULT | ALL_GRAPHS},
     {BLT_CONFIG_OBJ, "-command", "command", "Command", DEF_COMMAND, 
         Blt_Offset(Axis, fmtCmdObjPtr), BLT_CONFIG_NULL_OK | ALL_GRAPHS},
@@ -426,18 +435,18 @@ static Blt_ConfigSpec configSpecs[] =
     {BLT_CONFIG_CUSTOM, "-margin", "margin", "Margin", (char *)NULL, 0,
         ALL_GRAPHS, &marginOption},
     {BLT_CONFIG_CUSTOM, "-max", "max", "Max", (char *)NULL, 
-        Blt_Offset(Axis, reqMax), ALL_GRAPHS, &bltLimitOption},
+        Blt_Offset(Axis, reqMax), ALL_GRAPHS, &bltAxisLimitOption},
     {BLT_CONFIG_CUSTOM, "-min", "min", "Min", (char *)NULL, 
-        Blt_Offset(Axis, reqMin), ALL_GRAPHS, &bltLimitOption},
+        Blt_Offset(Axis, reqMin), ALL_GRAPHS, &bltAxisLimitOption},
     {BLT_CONFIG_CUSTOM, "-minorticks", "minorTicks", "MinorTicks",
         (char *)NULL, Blt_Offset(Axis, minor), 
         BLT_CONFIG_NULL_OK | ALL_GRAPHS, &minorTicksOption},
     {BLT_CONFIG_CUSTOM, "-palette", "palette", "Palette", DEF_PALETTE, 
         Blt_Offset(Axis, palette), ALL_GRAPHS, &paletteOption},
     {BLT_CONFIG_CUSTOM, "-palettemax", "paletteMax", "PaletteMax", (char *)NULL,
-        Blt_Offset(Axis, paletteMax), ALL_GRAPHS, &bltLimitOption},
+        Blt_Offset(Axis, paletteMax), ALL_GRAPHS, &bltAxisLimitOption},
     {BLT_CONFIG_CUSTOM, "-palettemin", "paletteMin", "PaletteMin", (char *)NULL,
-        Blt_Offset(Axis, paletteMin), ALL_GRAPHS, &bltLimitOption},
+        Blt_Offset(Axis, paletteMin), ALL_GRAPHS, &bltAxisLimitOption},
     {BLT_CONFIG_RELIEF, "-relief", "relief", "Relief",
         DEF_RELIEF, Blt_Offset(Axis, relief), 
         ALL_GRAPHS | BLT_CONFIG_DONT_SET_DEFAULT},
@@ -452,9 +461,9 @@ static Blt_ConfigSpec configSpecs[] =
         "ScrollIncrement", DEF_SCROLL_INCREMENT, 
         Blt_Offset(Axis, scrollUnits), ALL_GRAPHS|BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_CUSTOM, "-scrollmax", "scrollMax", "ScrollMax", (char *)NULL, 
-        Blt_Offset(Axis, reqScrollMax),  ALL_GRAPHS, &bltLimitOption},
+        Blt_Offset(Axis, reqScrollMax),  ALL_GRAPHS, &bltAxisLimitOption},
     {BLT_CONFIG_CUSTOM, "-scrollmin", "scrollMin", "ScrollMin", (char *)NULL, 
-        Blt_Offset(Axis, reqScrollMin), ALL_GRAPHS, &bltLimitOption},
+        Blt_Offset(Axis, reqScrollMin), ALL_GRAPHS, &bltAxisLimitOption},
     {BLT_CONFIG_DOUBLE, "-shiftby", "shiftBy", "ShiftBy", DEF_SHIFTBY,
         Blt_Offset(Axis, shiftBy), ALL_GRAPHS | BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_BITMASK, "-showticks", "showTicks", "ShowTicks",
@@ -468,8 +477,6 @@ static Blt_ConfigSpec configSpecs[] =
         DEF_SUBDIVISIONS, Blt_Offset(Axis, reqNumMinorTicks), ALL_GRAPHS},
     {BLT_CONFIG_CUSTOM, "-tags", "tags", "Tags", DEF_TAGS, 0,
         BLT_CONFIG_NULL_OK | ALL_GRAPHS, &tagsOption},
-    {BLT_CONFIG_ANCHOR, "-tickanchor", "tickAnchor", "Anchor",
-        DEF_TICK_ANCHOR, Blt_Offset(Axis, reqTickAnchor), ALL_GRAPHS},
     {BLT_CONFIG_CUSTOM, "-tickdirection", "tickDirection", "TickDirection",
         DEF_TICK_DIRECTION, Blt_Offset(Axis, flags),
         ALL_GRAPHS | BLT_CONFIG_DONT_SET_DEFAULT, &tickDirectionOption},
@@ -503,7 +510,7 @@ static Blt_ConfigSpec configSpecs[] =
 static void DestroyAxis(Axis *axisPtr);
 static Tcl_FreeProc FreeAxisProc;
 static int GetAxisByClass(Tcl_Interp *interp, Graph *graphPtr, Tcl_Obj *objPtr,
-        ClassId cid, Axis **axisPtrPtr);
+        unsigned int cid, Axis **axisPtrPtr);
 static void TimeAxis(Axis *axisPtr, double min, double max);
 static Tick FirstMajorTick(Axis *axisPtr);
 static Tick NextMajorTick(Axis *axisPtr);
@@ -650,9 +657,9 @@ FreeAxis(ClientData clientData, Display *display, char *widgRec, int offset)
 /*ARGSUSED*/
 static int
 ObjToAxis(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
-           Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
+          Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
 {
-    ClassId cid = (ClassId)clientData;
+    ClassId cid = (ClassId)(intptr_t)clientData;
     Axis **axisPtrPtr = (Axis **)(widgRec + offset);
     Axis *axisPtr;
     Graph *graphPtr;
@@ -667,7 +674,7 @@ ObjToAxis(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
             return TCL_OK;
         }
     }
-    graphPtr = Blt_GetGraphFromWindowData(tkwin);
+    graphPtr = Blt_Graph_GetFromWindowData(tkwin);
     assert(graphPtr);
     if (GetAxisByClass(interp, graphPtr, objPtr, cid, &axisPtr) != TCL_OK) {
         return TCL_ERROR;
@@ -1070,7 +1077,7 @@ FormatToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
 /*
  *---------------------------------------------------------------------------
  *
- * ObjToLimit --
+ * ObjToAxisLimit --
  *
  *      Convert the string representation of an axis limit into its numeric
  *      form.
@@ -1083,8 +1090,8 @@ FormatToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
  */
 /*ARGSUSED*/
 static int
-ObjToLimit(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
-           Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
+ObjToAxisLimit(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+               Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
 {
     double *limitPtr = (double *)(widgRec + offset);
     const char *string;
@@ -1101,7 +1108,7 @@ ObjToLimit(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
 /*
  *---------------------------------------------------------------------------
  *
- * LimitToObj --
+ * AxisLimitToObj --
  *
  *      Convert the floating point axis limits into a string.
  *
@@ -1112,8 +1119,8 @@ ObjToLimit(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
  */
 /*ARGSUSED*/
 static Tcl_Obj *
-LimitToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
-           char *widgRec, int offset, int flags)
+AxisLimitToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+               char *widgRec, int offset, int flags)
 {
     double limit = *(double *)(widgRec + offset);
     Tcl_Obj *objPtr;
@@ -1143,7 +1150,7 @@ LimitToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
 /*ARGSUSED*/
 static int
 ObjToMargin(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
-           Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
+            Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
 {
     Axis *axisPtr = (Axis *)(widgRec);
     Graph *graphPtr;
@@ -1155,7 +1162,7 @@ ObjToMargin(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     graphPtr = axisPtr->obj.graphPtr;
     if (axisPtr->refCount == 0) {
         /* Clear the axis class if it's not currently used by an element.*/
-        Blt_GraphSetObjectClass(&axisPtr->obj, CID_NONE);
+        Blt_Graph_SetObjectClass(&axisPtr->obj, CID_NONE);
     }
     /* Remove the axis from the margin's use list and clear its use
      * flag. */
@@ -1177,7 +1184,7 @@ ObjToMargin(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     }
     if (i == 4) {
         Tcl_AppendResult(interp, "unknown margin \"", string, "\": "
-                         "should be x, y, x1, y2, or \"\"", (char *)NULL);
+                "should be left, right, top, bottom, or \"\"", (char *)NULL);
         return TCL_ERROR;
     }
     if (axisPtr->link != NULL) {
@@ -1188,10 +1195,10 @@ ObjToMargin(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     }
     axisPtr->marginPtr = marginPtr;
  done:
-    graphPtr->flags |= (GET_AXIS_GEOMETRY | LAYOUT_NEEDED | RESET_AXES);
+    graphPtr->flags |= (GET_AXIS_GEOMETRY | LAYOUT | RESET_AXES);
     /* When any axis changes, we need to layout the entire graph.  */
     graphPtr->flags |= (MAP_WORLD | REDRAW_WORLD);
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
@@ -1281,7 +1288,7 @@ ObjToTicks(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
         double value;
         
         if (Blt_ExprDoubleFromObj(interp, objv[i], &value) != TCL_OK) {
-            Blt_Free(ticksPtr);
+            Blt_Free(values);
             return TCL_ERROR;
         }
         values[i] = value;
@@ -1500,7 +1507,7 @@ LooseToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
  *
  * PaletteChangedProc
  *
- *
+ *      The palette associated with an axis has changed.  
  * Results:
  *      None.
  *
@@ -1513,9 +1520,11 @@ PaletteChangedProc(Blt_Palette palette, ClientData clientData,
 {
     Axis *axisPtr = clientData;
 
-    axisPtr->flags |= MAP_ITEM;
-    axisPtr->obj.graphPtr->flags |= CACHE_DIRTY;
-    Blt_EventuallyRedrawGraph(axisPtr->obj.graphPtr);
+    axisPtr->flags |= MAP_PENDING;
+    /* An element may be using the palette to display the area under its
+     * curve, so designate the element cache as dirty. */
+    axisPtr->obj.graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+    Blt_Graph_EventuallyRedraw(axisPtr->obj.graphPtr);
 }
 
 /*ARGSUSED*/
@@ -1837,7 +1846,7 @@ MakeLabel(Axis *axisPtr, double value)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_InvHMap --
+ * Blt_Graph_InvHMap --
  *
  *      Maps the given screen coordinate back to a graph coordinate.  Called
  *      by the graph locater routine.
@@ -1849,7 +1858,7 @@ MakeLabel(Axis *axisPtr, double value)
  *---------------------------------------------------------------------------
  */
 double
-Blt_InvHMap(Axis *axisPtr, double x)
+Blt_Graph_InvHMap(Axis *axisPtr, double x)
 {
     double value;
 
@@ -1871,7 +1880,7 @@ Blt_InvHMap(Axis *axisPtr, double x)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_InvVMap --
+ * Blt_Graph_InvVMap --
  *
  *      Maps the given screen y-coordinate back to the graph coordinate
  *      value. Called by the graph locater routine.
@@ -1883,7 +1892,7 @@ Blt_InvHMap(Axis *axisPtr, double x)
  *---------------------------------------------------------------------------
  */
 double
-Blt_InvVMap(Axis *axisPtr, double y) /* Screen coordinate */
+Blt_Graph_InvVMap(Axis *axisPtr, double y) /* Screen coordinate */
 {
     double value;
 
@@ -1955,7 +1964,7 @@ ConvertToScreenY(Axis *axisPtr, double y)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_HMap --
+ * Blt_Graph_HMap --
  *
  *      Map the given graph coordinate value to its axis, returning a
  *      window position.  Automatically converts the value to log scale if
@@ -1968,7 +1977,7 @@ ConvertToScreenY(Axis *axisPtr, double y)
  *---------------------------------------------------------------------------
  */
 double
-Blt_HMap(Axis *axisPtr, double x)
+Blt_Graph_HMap(Axis *axisPtr, double x)
 {
     if (IsLogScale(axisPtr)) {
         if (axisPtr->min > 0.0) {
@@ -1983,7 +1992,7 @@ Blt_HMap(Axis *axisPtr, double x)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_VMap --
+ * Blt_Graph_VMap --
  *
  *      Map the given graph coordinate value to its axis, returning a
  *      window position. Automatically converts the value to log scale if
@@ -1996,7 +2005,7 @@ Blt_HMap(Axis *axisPtr, double x)
  *---------------------------------------------------------------------------
  */
 double
-Blt_VMap(Axis *axisPtr, double y)
+Blt_Graph_VMap(Axis *axisPtr, double y)
 {
     if (IsLogScale(axisPtr)) {
         if (axisPtr->min > 0.0) {
@@ -2011,7 +2020,7 @@ Blt_VMap(Axis *axisPtr, double y)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_Map2D --
+ * Blt_Graph_Map2D --
  *
  *      Maps the given graph x,y coordinate values to a window position.
  *
@@ -2022,16 +2031,16 @@ Blt_VMap(Axis *axisPtr, double y)
  *---------------------------------------------------------------------------
  */
 Point2d
-Blt_Map2D(Graph *graphPtr, double x, double y, Axis2d *axesPtr)
+Blt_Graph_Map2D(Graph *graphPtr, double x, double y, Axis2d *axesPtr)
 {
     Point2d point;
 
     if (graphPtr->flags & INVERTED) {
-        point.x = Blt_HMap(axesPtr->y, y);
-        point.y = Blt_VMap(axesPtr->x, x);
+        point.x = Blt_Graph_HMap(axesPtr->y, y);
+        point.y = Blt_Graph_VMap(axesPtr->x, x);
     } else {
-        point.x = Blt_HMap(axesPtr->x, x);
-        point.y = Blt_VMap(axesPtr->y, y);
+        point.x = Blt_Graph_HMap(axesPtr->x, x);
+        point.y = Blt_Graph_VMap(axesPtr->y, y);
     }
     return point;
 }
@@ -2039,7 +2048,7 @@ Blt_Map2D(Graph *graphPtr, double x, double y, Axis2d *axesPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_InvMap2D --
+ * Blt_Graph_InvMap2D --
  *
  *      Maps the given window x,y coordinates to graph values.
  *
@@ -2050,7 +2059,7 @@ Blt_Map2D(Graph *graphPtr, double x, double y, Axis2d *axesPtr)
  *---------------------------------------------------------------------------
  */
 Point2d
-Blt_InvMap2D(
+Blt_Graph_InvMap2D(
     Graph *graphPtr,
     double x, double y,                 /* Window x and y coordinates */
     Axis2d *axesPtr)                    /* Specifies which axes to use */
@@ -2058,11 +2067,11 @@ Blt_InvMap2D(
     Point2d point;
 
     if (graphPtr->flags & INVERTED) {
-        point.x = Blt_InvVMap(axesPtr->x, y);
-        point.y = Blt_InvHMap(axesPtr->y, x);
+        point.x = Blt_Graph_InvVMap(axesPtr->x, y);
+        point.y = Blt_Graph_InvHMap(axesPtr->y, x);
     } else {
-        point.x = Blt_InvHMap(axesPtr->x, x);
-        point.y = Blt_InvVMap(axesPtr->y, y);
+        point.x = Blt_Graph_InvHMap(axesPtr->x, x);
+        point.y = Blt_Graph_InvVMap(axesPtr->y, y);
     }
     return point;
 }
@@ -2528,7 +2537,7 @@ LinearAxis(Axis *axisPtr, double min, double max)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_ResetAxes --
+ * Blt_Graph_ResetAxes --
  *
  * Results:
  *      None.
@@ -2536,7 +2545,7 @@ LinearAxis(Axis *axisPtr, double min, double max)
  *---------------------------------------------------------------------------
  */
 void
-Blt_ResetAxes(Graph *graphPtr)
+Blt_Graph_ResetAxes(Graph *graphPtr)
 {
     Blt_ChainLink link;
     Blt_HashEntry *hPtr;
@@ -2547,7 +2556,7 @@ Blt_ResetAxes(Graph *graphPtr)
      *        the element display list has changed.  Needs to be done
      *        before the axis limits are set.
      */
-    Blt_InitBarGroups(graphPtr);
+    Blt_Graph_InitBarGroups(graphPtr);
     /*
      * Step 1:  Reset all axes. Initialize the data limits of the axis to
      *          impossible values.
@@ -2572,7 +2581,8 @@ Blt_ResetAxes(Graph *graphPtr)
         Element *elemPtr;
 
         elemPtr = Blt_Chain_GetValue(link);
-        if ((graphPtr->flags & MAP_VISIBLE) && (elemPtr->flags & HIDDEN)) {
+        if ((graphPtr->flags & DONT_MAP_HIDDEN_ELEMENTS) &&
+            (elemPtr->flags & HIDDEN)) {
             continue;
         }
         (*elemPtr->procsPtr->extentsProc) (elemPtr);
@@ -2606,7 +2616,7 @@ Blt_ResetAxes(Graph *graphPtr)
             LinearAxis(axisPtr, min, max);
         }
         if ((axisPtr->marginPtr != NULL) && (axisPtr->flags & DIRTY)) {
-            graphPtr->flags |= CACHE_DIRTY;
+            graphPtr->flags |= ELEMENT_CACHE_DIRTY;
         }
     }
 
@@ -2615,8 +2625,7 @@ Blt_ResetAxes(Graph *graphPtr)
     /*
      * When any axis changes, we need to layout the entire graph.
      */
-    graphPtr->flags |= (GET_AXIS_GEOMETRY | LAYOUT_NEEDED | 
-                        MAP_ALL | REDRAW_WORLD);
+    graphPtr->flags |= (GET_AXIS_GEOMETRY | MAP_WORLD| LAYOUT | REDRAW_WORLD);
 }
 
 /*
@@ -2723,9 +2732,9 @@ DestroyAxis(Axis *axisPtr)
     Graph *graphPtr = axisPtr->obj.graphPtr;
     int flags;
 
-    axisPtr->obj.deleted = TRUE;        /* Mark the axis as deleted. */
+    axisPtr->obj.isDeleted = TRUE;      /* Mark the axis as deleted. */
 
-    flags = Blt_GraphType(graphPtr);
+    flags = Blt_Graph_Type(graphPtr);
     Blt_FreeOptions(configSpecs, (char *)axisPtr, graphPtr->display, flags);
     if (graphPtr->bindTable != NULL) {
         Blt_DeleteBindings(graphPtr->bindTable, axisPtr);
@@ -2821,28 +2830,25 @@ AxisOffsets(Axis *axisPtr, AxisInfo *infoPtr)
     switch (axisPtr->marginPtr->side) {
     case MARGIN_TOP:
         axisLine = graphPtr->y1 - axisPtr->marginPtr->nextLayerOffset;
-        if (axisPtr->colorbar.thickness > 0) {
-            axisLine -= axisPtr->colorbar.thickness + COLORBAR_PAD;
+        if (axisPtr->colorbarThickness > 0) {
+            axisLine -= axisPtr->colorbarThickness + AXIS_PAD_COLORBAR;
         }
         if (axisPtr->flags & EXTERIOR) {
-            axisLine -= graphPtr->plotBorderWidth + axisPad +
-                axisPtr->lineWidth / 2;
+            axisLine -= graphPtr->plotBorderWidth + axisPad + 1;
             tickLabel = axisLine - 2;
             if (axisPtr->lineWidth > 0) {
                 tickLabel -= axisPtr->tickLength;
             }
         } else {
-            if (graphPtr->plotRelief == TK_RELIEF_SOLID) {
-                axisLine--;
-            }  
-            axisLine -= graphPtr->plotBorderWidth + axisPad + 
-                axisPtr->lineWidth / 2;
-            tickLabel = axisLine -  AXIS_PAD_TITLE;
+            axisLine -= axisPad + axisPtr->lineWidth / 2;
+            tickLabel = axisLine -
+                (graphPtr->plotBorderWidth + AXIS_PAD_TITLE - 1);
         }
-        mark = graphPtr->y1 - axisPtr->marginPtr->nextLayerOffset - pad;
+        mark = graphPtr->y1 - graphPtr->plotBorderWidth -
+            axisPtr->marginPtr->nextLayerOffset - pad;
         axisPtr->tickAnchor = TK_ANCHOR_S;
-        axisPtr->left = axisPtr->screenMin - inset - 2;
-        axisPtr->right = axisPtr->screenMin + axisPtr->screenRange + inset - 1;
+        axisPtr->left = axisPtr->screenMin - inset;
+        axisPtr->right = axisPtr->screenMin + axisPtr->screenRange + 2 * inset;
         if (graphPtr->flags & STACK_AXES) {
             axisPtr->top = mark - axisPtr->marginPtr->axesOffset;
         } else {
@@ -2864,7 +2870,7 @@ AxisOffsets(Axis *axisPtr, AxisInfo *infoPtr)
         }
         axisPtr->titlePos.x = x;
         axisPtr->titlePos.y = y;
-        infoPtr->colorbar = axisLine;
+        infoPtr->colorbarOffset = axisLine;
         break;
 
     case MARGIN_BOTTOM:
@@ -2882,16 +2888,14 @@ AxisOffsets(Axis *axisPtr, AxisInfo *infoPtr)
          *                  title
          */
         axisLine = graphPtr->y2 + axisPtr->marginPtr->nextLayerOffset;
-        if (axisPtr->colorbar.thickness > 0) {
-            axisLine += axisPtr->colorbar.thickness + COLORBAR_PAD;
+        if (axisPtr->colorbarThickness > 0) {
+            axisLine += axisPtr->colorbarThickness + AXIS_PAD_COLORBAR;
         }
         if (axisPtr->flags & EXTERIOR) {
             axisLine += graphPtr->plotBorderWidth + axisPad +
                 axisPtr->lineWidth / 2;
             if (graphPtr->plotRelief == TK_RELIEF_SOLID) {
-                axisLine--;
-            } else {
-                axisLine += 2;
+                axisLine--; 
             }
             tickLabel = axisLine + 2;
             if (axisPtr->lineWidth > 0) {
@@ -2899,10 +2903,7 @@ AxisOffsets(Axis *axisPtr, AxisInfo *infoPtr)
             }
         } else {
             axisLine -= axisPad + axisPtr->lineWidth / 2;
-            if (graphPtr->plotRelief != TK_RELIEF_SOLID) {
-                axisLine--;
-            }
-            tickLabel = axisLine +  AXIS_PAD_TITLE;
+            tickLabel = axisLine + graphPtr->plotBorderWidth + AXIS_PAD_TITLE +1;
         }
         fangle = FMOD(axisPtr->tickAngle, 90.0f);
         if (fangle == 0.0) {
@@ -2917,7 +2918,7 @@ AxisOffsets(Axis *axisPtr, AxisInfo *infoPtr)
                 axisPtr->tickAnchor = TK_ANCHOR_NW;
             }
         }
-        axisPtr->left = axisPtr->screenMin - inset - 2;
+        axisPtr->left = axisPtr->screenMin - inset;
         axisPtr->right = axisPtr->screenMin + axisPtr->screenRange + inset - 1;
         axisPtr->top = graphPtr->y2 + labelOffset - t1;
         mark = graphPtr->y2 + graphPtr->plotBorderWidth +
@@ -2942,7 +2943,7 @@ AxisOffsets(Axis *axisPtr, AxisInfo *infoPtr)
         }
         axisPtr->titlePos.x = x;
         axisPtr->titlePos.y = y;
-        infoPtr->colorbar = axisLine - axisPtr->colorbar.thickness;
+        infoPtr->colorbarOffset = axisLine - axisPtr->colorbarThickness;
         break;
 
     case MARGIN_LEFT:
@@ -2984,8 +2985,8 @@ AxisOffsets(Axis *axisPtr, AxisInfo *infoPtr)
          * H = highlight thickness
          */
         axisLine = graphPtr->x1 - axisPtr->marginPtr->nextLayerOffset;
-        if (axisPtr->colorbar.thickness > 0) {
-            axisLine -= axisPtr->colorbar.thickness + COLORBAR_PAD;
+        if (axisPtr->colorbarThickness > 0) {
+            axisLine -= axisPtr->colorbarThickness + AXIS_PAD_COLORBAR;
         }
         if (axisPtr->flags & EXTERIOR) {
             axisLine -= graphPtr->plotBorderWidth + axisPad +
@@ -3006,7 +3007,8 @@ AxisOffsets(Axis *axisPtr, AxisInfo *infoPtr)
                 axisLine--;
             }
             axisLine += axisPad + axisPtr->lineWidth / 2;
-            tickLabel = axisLine -  AXIS_PAD_TITLE;
+            tickLabel = axisLine -
+                (graphPtr->plotBorderWidth + AXIS_PAD_TITLE + 1);
         }
         axisPtr->tickAnchor = TK_ANCHOR_E;
         mark = graphPtr->x1 - graphPtr->plotBorderWidth -
@@ -3034,24 +3036,20 @@ AxisOffsets(Axis *axisPtr, AxisInfo *infoPtr)
         } 
         axisPtr->titlePos.x = x;
         axisPtr->titlePos.y = y;
-        infoPtr->colorbar = axisLine;
+        infoPtr->colorbarOffset = axisLine;
         break;
 
     case MARGIN_RIGHT:
         axisLine = graphPtr->x2 + axisPtr->marginPtr->nextLayerOffset;
-        if (axisPtr->colorbar.thickness > 0) {
-            axisLine += axisPtr->colorbar.thickness + COLORBAR_PAD;
+        if (axisPtr->colorbarThickness > 0) {
+            axisLine += axisPtr->colorbarThickness + AXIS_PAD_COLORBAR;
         }
         if (axisPtr->flags & EXTERIOR) {
-            axisLine += graphPtr->plotBorderWidth + axisPad + axisPtr->lineWidth / 2;
+            axisLine += graphPtr->plotBorderWidth + axisPad + 
+                axisPtr->lineWidth / 2;
             tickLabel = axisLine + 2;
             if (axisPtr->lineWidth > 0) {
                 tickLabel += axisPtr->tickLength;
-            }
-            if (graphPtr->plotRelief == TK_RELIEF_SOLID) {
-                axisLine--;
-            } else {
-                axisLine++;
             }
         } else {
             if (graphPtr->plotRelief == TK_RELIEF_SOLID) {
@@ -3061,10 +3059,11 @@ AxisOffsets(Axis *axisPtr, AxisInfo *infoPtr)
                                              * plot border. */
 #endif
             } 
-            axisLine -= axisPad + axisPtr->lineWidth / 2;
-            tickLabel = axisLine + 2;
+            axisLine -= axisPad + axisPtr->lineWidth / 2 - 1;
+            tickLabel = axisLine + graphPtr->plotBorderWidth + 2;
         }
-        mark = graphPtr->x2 + axisPtr->marginPtr->nextLayerOffset + pad;
+        mark = graphPtr->x2 + graphPtr->plotBorderWidth +
+            axisPtr->marginPtr->nextLayerOffset + pad;
         axisPtr->tickAnchor = TK_ANCHOR_W;
         axisPtr->left = mark;
         if (graphPtr->flags & STACK_AXES) {
@@ -3082,14 +3081,15 @@ AxisOffsets(Axis *axisPtr, AxisInfo *infoPtr)
             if (graphPtr->flags & STACK_AXES) {
                 x = mark + axisPtr->marginPtr->axesOffset - AXIS_PAD_TITLE;
             } else {
-                x = mark + axisPtr->width - AXIS_PAD_TITLE;
+                x = mark + axisPtr->width -
+                    (AXIS_PAD_TITLE + axisPtr->borderWidth + AXIS_PAD_TITLE);
             }
             y = (axisPtr->bottom + axisPtr->top) / 2;
             axisPtr->titleAnchor = TK_ANCHOR_E;
         }
         axisPtr->titlePos.x = x;
         axisPtr->titlePos.y = y;
-        infoPtr->colorbar = axisLine - axisPtr->colorbar.thickness;
+        infoPtr->colorbarOffset = axisLine - axisPtr->colorbarThickness;
         break;
 
     case MARGIN_NONE:
@@ -3105,12 +3105,12 @@ AxisOffsets(Axis *axisPtr, AxisInfo *infoPtr)
     infoPtr->t1 = axisLine + t1;
     infoPtr->t2 = axisLine + t2;
     if (tickLabel > 0) {
-        infoPtr->label = tickLabel;
+        infoPtr->labelOffset = tickLabel;
     } else {
-        infoPtr->label = axisLine + labelOffset;
+        infoPtr->labelOffset = axisLine + labelOffset;
     }
     if ((axisPtr->flags & EXTERIOR) == 0) {
-        /*infoPtr->label = axisLine + labelOffset - t1; */
+        /*infoPtr->labelOffset = axisLine + labelOffset - t1; */
         infoPtr->t1 = axisLine - t1;
         infoPtr->t2 = axisLine - t2;
     } 
@@ -3126,21 +3126,21 @@ MakeColorbar(Axis *axisPtr, AxisInfo *infoPtr)
     if (HORIZONTAL(axisPtr->marginPtr)) {
         int x1, x2;
 
-        x2 = Blt_HMap(axisPtr, min);
-        x1 = Blt_HMap(axisPtr, max);
+        x2 = Blt_Graph_HMap(axisPtr, min);
+        x1 = Blt_Graph_HMap(axisPtr, max);
         axisPtr->colorbar.rect.x = MIN(x1, x2);
-        axisPtr->colorbar.rect.y = infoPtr->colorbar;
+        axisPtr->colorbar.rect.y = infoPtr->colorbarOffset;
         axisPtr->colorbar.rect.width = ABS(x1 - x2) + 1;
-        axisPtr->colorbar.rect.height = axisPtr->colorbar.thickness;
+        axisPtr->colorbar.rect.height = axisPtr->colorbarThickness;
     } else {
         int y1, y2;
 
-        y2 = Blt_VMap(axisPtr, min);
-        y1 = Blt_VMap(axisPtr, max);
-        axisPtr->colorbar.rect.x = infoPtr->colorbar;
+        y2 = Blt_Graph_VMap(axisPtr, min);
+        y1 = Blt_Graph_VMap(axisPtr, max);
+        axisPtr->colorbar.rect.x = infoPtr->colorbarOffset;
         axisPtr->colorbar.rect.y = MIN(y1,y2);
         axisPtr->colorbar.rect.height = ABS(y1 - y2) + 1;
-        axisPtr->colorbar.rect.width = axisPtr->colorbar.thickness;
+        axisPtr->colorbar.rect.width = axisPtr->colorbarThickness;
     }
 }
 
@@ -3152,20 +3152,20 @@ MakeAxisLine(Axis *axisPtr, int line, Segment2d *s)
     min = axisPtr->tickMin;
     max = axisPtr->tickMax;
     if (HORIZONTAL(axisPtr->marginPtr)) {
-        s->p.x = Blt_HMap(axisPtr, min);
-        s->q.x = Blt_HMap(axisPtr, max);
+        s->p.x = Blt_Graph_HMap(axisPtr, min);
+        s->q.x = Blt_Graph_HMap(axisPtr, max);
         s->p.y = s->q.y = line;
     } else {
         s->q.x = s->p.x = line;
-        s->p.y = Blt_VMap(axisPtr, min);
-        s->q.y = Blt_VMap(axisPtr, max);
+        s->p.y = Blt_Graph_VMap(axisPtr, min);
+        s->q.y = Blt_Graph_VMap(axisPtr, max);
     }
 }
 
 
 /* 
  * If the axis is in log scale, the value is also in log scale.  we must
- * convert it back to linear, because the Blt_HMap and Blt_VMap routines
+ * convert it back to linear, because the Blt_Graph_HMap and Blt_Graph_VMap routines
  * will convert it back to log before computing a scene value.
  */
 static void
@@ -3209,7 +3209,7 @@ MakeSegments(Axis *axisPtr, AxisInfo *infoPtr)
         Tick left, right;
 
         link = Blt_Chain_FirstLink(axisPtr->tickLabels);
-        labelPos = (double)infoPtr->label;
+        labelPos = (double)infoPtr->labelOffset;
         for (left = FirstMajorTick(axisPtr); left.isValid; left = right) {
             right = NextMajorTick(axisPtr);
             if (right.isValid) {
@@ -3292,13 +3292,21 @@ MakeSegments(Axis *axisPtr, AxisInfo *infoPtr)
  *---------------------------------------------------------------------------
  */
 static void
-MapAxis(Axis *axisPtr)
+MapAxis(Graph *graphPtr, Axis *axisPtr)
 {
     AxisInfo info;
     
+    axisPtr->colorbarThickness = axisPtr->reqColorbarThickness;
+    if (Blt_Afm_IsPrinting(graphPtr->interp)) {
+        int xdpi, ydpi;
+
+        Blt_ScreenDPI(graphPtr->tkwin, &xdpi, &ydpi);
+        axisPtr->colorbarThickness = 
+            (axisPtr->reqColorbarThickness / (double)xdpi) * 300.0;
+    }
     AxisOffsets(axisPtr, &info);
     MakeSegments(axisPtr, &info);
-    if (axisPtr->colorbar.thickness > 0) {
+    if (axisPtr->colorbarThickness > 0) {
         MakeColorbar(axisPtr, &info);
     }
 }
@@ -3534,7 +3542,7 @@ GradientCalcProc(ClientData clientData, int sx, int sy, double *relValuePtr)
  *---------------------------------------------------------------------------
  */
 static Blt_Picture
-ColorbarToPicture(Axis *axisPtr, int w, int h)
+ColorbarToPicture(Axis *axisPtr, int w, int h, int composite)
 {
     Graph *graphPtr;
     Blt_Picture picture;
@@ -3551,7 +3559,7 @@ ColorbarToPicture(Axis *axisPtr, int w, int h)
         brush = Blt_NewLinearGradientBrush();
         Blt_SetLinearGradientBrushPalette(brush, axisPtr->palette);
         Blt_SetLinearGradientBrushCalcProc(brush, GradientCalcProc, axisPtr);
-        Blt_PaintRectangle(picture, 0, 0, w, h, 0, 0, brush, TRUE);
+        Blt_PaintRectangle(picture, 0, 0, w, h, 0, 0, brush, composite);
         Blt_FreeBrush(brush);
         return picture;
     }
@@ -3581,7 +3589,7 @@ DrawColorbar(Axis *axisPtr, Drawable drawable)
     }
     graphPtr = axisPtr->obj.graphPtr;
     rectPtr = &axisPtr->colorbar.rect;
-    picture = ColorbarToPicture(axisPtr, rectPtr->width, rectPtr->height);
+    picture = ColorbarToPicture(axisPtr, rectPtr->width, rectPtr->height, TRUE);
     if (picture == NULL) {
         return;                         /* Background is obscured. */
     }
@@ -3625,7 +3633,7 @@ DrawAxis(Axis *axisPtr, Drawable drawable)
                 axisPtr->bottom - axisPtr->top, axisPtr->borderWidth, 
                 axisPtr->relief);
     }
-    if (axisPtr->colorbar.thickness > 0) {
+    if ((axisPtr->palette != NULL) && (axisPtr->colorbarThickness > 0)) {
         DrawColorbar(axisPtr, drawable);
     }
     if (axisPtr->title != NULL) {
@@ -3770,9 +3778,18 @@ ColorbarToPostScript(Axis *axisPtr, Blt_Ps ps)
         return;                         /* No palette defined. */
     }
     rectPtr = &axisPtr->colorbar.rect;
-    picture = ColorbarToPicture(axisPtr, rectPtr->width, rectPtr->height);
+    picture = ColorbarToPicture(axisPtr, rectPtr->width, rectPtr->height,FALSE);
     if (picture != NULL) {
-        Blt_Ps_DrawPicture(ps, picture, rectPtr->x, rectPtr->y);
+        Blt_Ps_Format(ps,
+                      "gsave\n"
+                      "  %d %d translate\n"
+                      "  %d %d scale\n",
+                      rectPtr->x, rectPtr->y + rectPtr->height,
+                      rectPtr->width, -rectPtr->height);
+        Blt_UnmultiplyColors(picture);
+        Blt_Ps_DrawPicture(ps, picture);
+        Blt_Ps_Format(ps,
+                      "grestore\n");
         Blt_FreePicture(picture);
     }
 }
@@ -3815,12 +3832,12 @@ AxisToPostScript(Axis *axisPtr, Blt_Ps ps)
         Blt_Ts_InitStyle(ts);
         Blt_Ts_SetAngle(ts, axisPtr->titleAngle);
         Blt_Ts_SetFont(ts, axisPtr->titleFont);
-        Blt_Ts_SetPadding(ts, 1, 2, 0, 0);
+        Blt_Ts_SetPadding(ts, 0, 0, 0, 0);
         Blt_Ts_SetAnchor(ts, axisPtr->titleAnchor);
         Blt_Ts_SetJustify(ts, axisPtr->titleJustify);
         Blt_Ts_SetForeground(ts, axisPtr->titleColor);
         Blt_Ps_DrawText(ps, axisPtr->title, &ts, axisPtr->titlePos.x, 
-                axisPtr->titlePos.y);
+                        axisPtr->titlePos.y);
     }
     if (axisPtr->flags & TICKLABELS) {
         Blt_ChainLink link;
@@ -3829,7 +3846,7 @@ AxisToPostScript(Axis *axisPtr, Blt_Ps ps)
         Blt_Ts_InitStyle(ts);
         Blt_Ts_SetAngle(ts, axisPtr->tickAngle);
         Blt_Ts_SetFont(ts, axisPtr->tickFont);
-        Blt_Ts_SetPadding(ts, 2, 0, 0, 0);
+        Blt_Ts_SetPadding(ts, 0, 0, 4, 0);
         Blt_Ts_SetAnchor(ts, axisPtr->tickAnchor);
         Blt_Ts_SetForeground(ts, axisPtr->tickColor);
 
@@ -3842,7 +3859,7 @@ AxisToPostScript(Axis *axisPtr, Blt_Ps ps)
                 labelPtr->anchorPos.y);
         }
     }
-    if (axisPtr->colorbar.thickness > 0) {
+    if (axisPtr->colorbarThickness > 0) {
         ColorbarToPostScript(axisPtr, ps);
     }
     if ((axisPtr->numSegments > 0) && (axisPtr->lineWidth > 0)) {
@@ -3952,7 +3969,7 @@ MapGridlines(Axis *axisPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_GetAxisGeometry --
+ * Blt_Graph_GetAxisGeometry --
  *
  * Results:
  *      None.
@@ -3980,8 +3997,11 @@ MapGridlines(Axis *axisPtr)
  *
  * Interior axis: 
  *                  l           r
- *  |a|b|c|d|h|g|f|e|     j     |e|f|g|h|d|c|b|a|
+ *  |a|b|x|c|x|d|h|g|f|e|     j     |e|f|g|h|d|c|b|a|
  *               i..             ..i 
+ *  |h|bw|titlepad|title|titlepad|tickpad|ticklabel|tickpad|bw|h
+ *  |h|bw|titlepad|title|titlepad|tickpad|ticklabel|tickpad|bw|h
+ *  
  * a = highlight thickness
  * b = graph borderwidth
  * c = axis title
@@ -3992,10 +4012,11 @@ MapGridlines(Axis *axisPtr)
  * h = plot borderwidth
  * i = plot pad
  * j = plot area 
+ * x = title pad
  *---------------------------------------------------------------------------
  */
 void
-Blt_GetAxisGeometry(Graph *graphPtr, Axis *axisPtr)
+Blt_Graph_GetAxisGeometry(Graph *graphPtr, Axis *axisPtr)
 {
     int y;
 
@@ -4007,10 +4028,8 @@ Blt_GetAxisGeometry(Graph *graphPtr, Axis *axisPtr)
         /* Leave room for axis baseline and padding */
         y += axisPtr->lineWidth + 2;
     }
-
     axisPtr->maxLabelHeight = axisPtr->maxLabelWidth = 0;
     if (axisPtr->flags & TICKLABELS) {
-        unsigned int pad;
         unsigned int numTicks;
         Tick left, right;
 
@@ -4057,21 +4076,16 @@ Blt_GetAxisGeometry(Graph *graphPtr, Axis *axisPtr)
         }
         assert(Blt_Chain_GetLength(axisPtr->tickLabels) <= numTicks);
         
-        pad = 0;
         if (axisPtr->flags & EXTERIOR) {
             /* Because the axis cap style is "CapProjecting", we need to
              * account for an extra 1.5 linewidth at the end of each line.  */
-            pad = ((axisPtr->lineWidth * 12) / 8);
+            y += ((axisPtr->lineWidth * 12) / 8);
         }
         if (HORIZONTAL(axisPtr->marginPtr)) {
-            y += axisPtr->maxLabelHeight + pad;
+            y += axisPtr->maxLabelHeight + 2 * AXIS_PAD_TICK;
         } else {
-            y += axisPtr->maxLabelWidth + pad;
-            if (axisPtr->maxLabelWidth > 0) {
-                y += 5;                 /* Pad either size of label. */
-            }  
+            y += axisPtr->maxLabelWidth +  2 * AXIS_PAD_TICK;
         }
-        y += 2 * AXIS_PAD_TITLE;
         if ((axisPtr->lineWidth > 0) && (axisPtr->flags & EXTERIOR)) {
             /* Distance from axis line to tick label. */
             y += axisPtr->tickLength;
@@ -4084,12 +4098,12 @@ Blt_GetAxisGeometry(Graph *graphPtr, Axis *axisPtr)
                 y = axisPtr->titleHeight;
             }
         } else {
-            y += axisPtr->titleHeight + AXIS_PAD_TITLE;
+            y += axisPtr->titleHeight + 2 * AXIS_PAD_TITLE;
         }
     }
     /* Add in the bar thickness. */
-    if (axisPtr->colorbar.thickness > 0) {
-        y += axisPtr->colorbar.thickness + 4;
+    if (axisPtr->colorbarThickness > 0) {
+        y += axisPtr->colorbarThickness + 2 * AXIS_PAD_COLORBAR;
     }
     /* Correct for orientation of the axis. */
     if (HORIZONTAL(axisPtr->marginPtr)) {
@@ -4143,7 +4157,7 @@ GetMarginGeometry(Graph *graphPtr, Margin *marginPtr)
                 continue;
             }
             if (graphPtr->flags & GET_AXIS_GEOMETRY) {
-                Blt_GetAxisGeometry(graphPtr, axisPtr);
+                Blt_Graph_GetAxisGeometry(graphPtr, axisPtr);
             }
             if (axisPtr->flags & HIDDEN) {
                 continue;
@@ -4172,7 +4186,7 @@ GetMarginGeometry(Graph *graphPtr, Margin *marginPtr)
                 continue;
             }
             if (graphPtr->flags & GET_AXIS_GEOMETRY) {
-                Blt_GetAxisGeometry(graphPtr, axisPtr);
+                Blt_Graph_GetAxisGeometry(graphPtr, axisPtr);
             }
             if (axisPtr->flags & HIDDEN) {
                 continue;
@@ -4212,7 +4226,7 @@ GetMarginGeometry(Graph *graphPtr, Margin *marginPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_LayoutGraph --
+ * Blt_Graph_Layout --
  *
  *      Calculate the layout of the graph.  Based upon the data, axis limits,
  *      X and Y titles, and title height, determine the cavity left which is
@@ -4294,7 +4308,7 @@ GetMarginGeometry(Graph *graphPtr, Margin *marginPtr)
  *---------------------------------------------------------------------------
  */
 void
-Blt_LayoutGraph(Graph *graphPtr)
+Blt_Graph_Layout(Graph *graphPtr)
 {
     int left, right, top, bottom;
     int plotWidth, plotHeight;
@@ -4377,24 +4391,24 @@ Blt_LayoutGraph(Graph *graphPtr)
         width - (inset2 + left + right); /* Plot width. */
     plotHeight = (graphPtr->reqPlotHeight > 0) ? graphPtr->reqPlotHeight : 
         height - (inset2 + top + bottom); /* Plot height. */
-    Blt_MapLegend(graphPtr, plotWidth, plotHeight);
+    Blt_Graph_MapLegend(graphPtr, plotWidth, plotHeight);
 
     /* 
      * Step 4:  Add the legend to the appropiate margin. 
      */
-    if (!Blt_Legend_IsHidden(graphPtr)) {
-        switch (Blt_Legend_Site(graphPtr)) {
+    if (!Blt_Graph_LegendIsHidden(graphPtr)) {
+        switch (Blt_Graph_GetLegendSite(graphPtr)) {
         case LEGEND_RIGHT:
-            right += Blt_Legend_Width(graphPtr) + 2;
+            right += Blt_Graph_GetLegendWidth(graphPtr) + 2;
             break;
         case LEGEND_LEFT:
-            left += Blt_Legend_Width(graphPtr) + 2;
+            left += Blt_Graph_GetLegendWidth(graphPtr) + 2;
             break;
         case LEGEND_TOP:
-            top += Blt_Legend_Height(graphPtr) + 2;
+            top += Blt_Graph_GetLegendHeight(graphPtr) + 2;
             break;
         case LEGEND_BOTTOM:
-            bottom += Blt_Legend_Height(graphPtr) + 2;
+            bottom += Blt_Graph_GetLegendHeight(graphPtr) + 2;
             break;
         case LEGEND_XY:
         case LEGEND_PLOT:
@@ -4576,7 +4590,7 @@ Blt_LayoutGraph(Graph *graphPtr)
      * Calculate the placement of the graph title so it is centered within the
      * space provided for it in the top margin
      */
-    graphPtr->titleY = 3 + graphPtr->inset;
+    graphPtr->titleY = GRAPH_PAD_TITLE + graphPtr->inset;
     graphPtr->titleX = (graphPtr->x2 + graphPtr->x1) / 2;
 }
 
@@ -4609,7 +4623,7 @@ ConfigureAxis(Axis *axisPtr)
         (axisPtr->reqMin >= axisPtr->reqMax)) {
         char msg[200];
         Blt_FmtString(msg, 200, 
-                  "impossible axis limits (-min %g >= -max %g) for \"%s\"",
+                  "Impossible axis limits (-min %.15g >= -max %.15g) for \"%s\"",
                   axisPtr->reqMin, axisPtr->reqMax, axisPtr->obj.name);
         Tcl_AppendResult(graphPtr->interp, msg, (char *)NULL);
         return TCL_ERROR;
@@ -4639,7 +4653,7 @@ ConfigureAxis(Axis *axisPtr)
         angle += 360.0f;
     }
     if (axisPtr->normalBg != NULL) {
-        Blt_Bg_SetChangedProc(axisPtr->normalBg, Blt_UpdateGraph, 
+        Blt_Bg_SetChangedProc(axisPtr->normalBg, Blt_Graph_Update, 
                 graphPtr);
     }
     axisPtr->tickAngle = angle;
@@ -4664,9 +4678,9 @@ ConfigureAxis(Axis *axisPtr)
      * have changed.
      */
     graphPtr->flags |= REDRAW_WORLD;
-    graphPtr->flags |= MAP_WORLD | RESET_AXES | CACHE_DIRTY;
+    graphPtr->flags |= MAP_WORLD | RESET_AXES | ELEMENT_CACHE_DIRTY;
     axisPtr->flags |= DIRTY;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
@@ -4714,13 +4728,13 @@ NewAxis(Graph *graphPtr, const char *name, int margin)
         }
         axisPtr->obj.name = Blt_AssertStrdup(name);
         axisPtr->hashPtr = hPtr;
-        Blt_GraphSetObjectClass(&axisPtr->obj, CID_NONE);
+        Blt_Graph_SetObjectClass(&axisPtr->obj, CID_NONE);
         axisPtr->obj.graphPtr = graphPtr;
         axisPtr->looseMin = axisPtr->looseMax = TIGHT;
         axisPtr->reqNumMinorTicks = 2;
         axisPtr->reqNumMajorTicks = 10;
         axisPtr->tickLength = 8;
-        axisPtr->colorbar.thickness = 0;
+        axisPtr->reqColorbarThickness = 0;
         axisPtr->scrollUnits = 10;
         axisPtr->reqMin = axisPtr->reqMax = Blt_NaN();
         axisPtr->paletteMin = axisPtr->paletteMax = Blt_NaN();
@@ -4916,13 +4930,12 @@ GetAxisIterator(Tcl_Interp *interp, Graph *graphPtr, Tcl_Obj *objPtr,
         iterPtr->type  = ITER_ALL;
         iterPtr->tablePtr = &graphPtr->axes.nameTable;
     } else if ((c == 'c') && (strcmp(string, "current") == 0)) {
-        GraphObj *objPtr;
+        GraphObject *objPtr;
 
         objPtr = Blt_GetCurrentItem(graphPtr->bindTable);
         /* Report only on axes. */
-        if ((objPtr != NULL) && (!objPtr->deleted) &&
-            (objPtr->classId >= CID_AXIS_X) &&
-            (objPtr->classId <= CID_AXIS_Z)) {
+        if ((objPtr != NULL) && (!objPtr->isDeleted) &&
+            (objPtr->classId & CID_AXIS_MASK)) {
             iterPtr->type = ITER_SINGLE;
             iterPtr->axisPtr = (Axis *)objPtr;
         }
@@ -5017,7 +5030,7 @@ GetAxisFromObj(Tcl_Interp *interp, Graph *graphPtr, Tcl_Obj *objPtr,
 
 static int
 GetAxisByClass(Tcl_Interp *interp, Graph *graphPtr, Tcl_Obj *objPtr,
-               ClassId cid, Axis **axisPtrPtr)
+               unsigned int cid, Axis **axisPtrPtr)
 {
     Axis *axisPtr;
 
@@ -5027,7 +5040,7 @@ GetAxisByClass(Tcl_Interp *interp, Graph *graphPtr, Tcl_Obj *objPtr,
     if (cid != CID_NONE) {
         if ((axisPtr->refCount == 0) || (axisPtr->obj.classId == CID_NONE)) {
             /* Set the axis type on the first use of it. */
-            Blt_GraphSetObjectClass(&axisPtr->obj, cid);
+            Blt_Graph_SetObjectClass(&axisPtr->obj, cid);
         } else if (axisPtr->obj.classId != cid) {
             if (interp != NULL) {
                 Tcl_AppendResult(interp, "axis \"", Tcl_GetString(objPtr),
@@ -5044,7 +5057,7 @@ GetAxisByClass(Tcl_Interp *interp, Graph *graphPtr, Tcl_Obj *objPtr,
 }
 
 void
-Blt_DestroyAxes(Graph *graphPtr)
+Blt_Graph_DestroyAxes(Graph *graphPtr)
 {
     Blt_HashEntry *hPtr;
     Blt_HashSearch cursor;
@@ -5057,13 +5070,10 @@ Blt_DestroyAxes(Graph *graphPtr)
         axisPtr->hashPtr = NULL;
         DestroyAxis(axisPtr);
     }
-    Blt_DeleteHashTable(&graphPtr->axes.nameTable);
-    Blt_DeleteHashTable(&graphPtr->axes.bindTagTable);
-    Blt_Chain_Destroy(graphPtr->axes.displayList);
 }
 
 void
-Blt_ConfigureAxes(Graph *graphPtr)
+Blt_Graph_ConfigureAxes(Graph *graphPtr)
 {
     Blt_HashEntry *hPtr;
     Blt_HashSearch cursor;
@@ -5078,7 +5088,7 @@ Blt_ConfigureAxes(Graph *graphPtr)
 }
 
 int
-Blt_DefaultAxes(Graph *graphPtr)
+Blt_Graph_DefaultAxes(Graph *graphPtr)
 {
     int i;
     unsigned int flags;
@@ -5091,7 +5101,7 @@ Blt_DefaultAxes(Graph *graphPtr)
         marginPtr->name = axisNames[i].name;
         marginPtr->side = 3;
     }
-    flags = Blt_GraphType(graphPtr);
+    flags = Blt_Graph_Type(graphPtr);
     for (i = 0; i < 4; i++) {
         Axis *axisPtr;
         Margin *marginPtr;
@@ -5104,7 +5114,7 @@ Blt_DefaultAxes(Graph *graphPtr)
         }
         axisPtr->refCount = 1;  /* Default axes are assumed in use. */
         axisPtr->marginPtr = marginPtr;
-        Blt_GraphSetObjectClass(&axisPtr->obj, axisNames[i].classId);
+        Blt_Graph_SetObjectClass(&axisPtr->obj, axisNames[i].classId);
         if (Blt_ConfigureComponentFromObj(graphPtr->interp, graphPtr->tkwin,
                 axisPtr->obj.name, "Axis", configSpecs, 0, (Tcl_Obj **)NULL,
                 (char *)axisPtr, flags) != TCL_OK) {
@@ -5125,7 +5135,7 @@ Blt_DefaultAxes(Graph *graphPtr)
         }
         axisPtr->refCount = 1;          
         axisPtr->marginPtr = NULL;
-        Blt_GraphSetObjectClass(&axisPtr->obj, axisNames[i].classId);
+        Blt_Graph_SetObjectClass(&axisPtr->obj, axisNames[i].classId);
         if (Blt_ConfigureComponentFromObj(graphPtr->interp, graphPtr->tkwin,
                 axisPtr->obj.name, "Axis", configSpecs, 0, (Tcl_Obj **)NULL,
                 (char *)axisPtr, flags) != TCL_OK) {
@@ -5144,7 +5154,7 @@ Blt_DefaultAxes(Graph *graphPtr)
  * ActivateOp --
  *
  *      Activates the axis, drawing the axis with its -activeforeground,
- *      -activebackgound, -activerelief attributes.
+ *      -activerelief attributes.
  *
  * Results:
  *      A standard TCL result.
@@ -5169,8 +5179,9 @@ ActivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
         axisPtr->flags &= ~ACTIVE;
     }
     if ((axisPtr->marginPtr != NULL) && ((axisPtr->flags & HIDDEN) == 0)) {
-        graphPtr->flags |= DRAW_MARGINS | CACHE_DIRTY;
-        Blt_EventuallyRedrawGraph(graphPtr);
+        /* Active relief may change element mapping. */
+        graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+        Blt_Graph_EventuallyRedraw(graphPtr);
     }
     return TCL_OK;
 }
@@ -5191,7 +5202,7 @@ BindOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Graph *graphPtr = axisPtr->obj.graphPtr;
 
     return Blt_ConfigureBindingsFromObj(interp, graphPtr->bindTable,
-          Blt_MakeAxisTag(graphPtr, axisPtr->obj.name), objc, objv);
+          Blt_Graph_MakeAxisTag(graphPtr, axisPtr->obj.name), objc, objv);
 }
           
 /*
@@ -5216,7 +5227,7 @@ CgetOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Graph *graphPtr = axisPtr->obj.graphPtr;
 
     return Blt_ConfigureValueFromObj(interp, graphPtr->tkwin, configSpecs,
-        (char *)axisPtr, objv[0], Blt_GraphType(graphPtr));
+        (char *)axisPtr, objv[0], Blt_Graph_Type(graphPtr));
 }
 
 /*
@@ -5244,7 +5255,7 @@ ConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Graph *graphPtr = axisPtr->obj.graphPtr;
     int flags;
 
-    flags = BLT_CONFIG_OBJV_ONLY | Blt_GraphType(graphPtr);
+    flags = BLT_CONFIG_OBJV_ONLY | Blt_Graph_Type(graphPtr);
     if (objc == 0) {
         return Blt_ConfigureInfoFromObj(interp, graphPtr->tkwin, configSpecs,
             (char *)axisPtr, (Tcl_Obj *)NULL, flags);
@@ -5269,12 +5280,12 @@ ConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
                 "-showticks", "-stepsize", "-tickdivider", "-subdivisions", 
                 "-tickfont", "-ticklength", "-title", "-titlealternate", 
                 "-titlefont", "titleFont", (char *)NULL)) {
-            graphPtr->flags |= CACHE_DIRTY;
+            graphPtr->flags |= ELEMENT_CACHE_DIRTY;
         }
         if (Blt_ConfigModified(configSpecs, "-logscale", (char *)NULL)) {
             graphPtr->flags |= MAP_WORLD;
         }
-        Blt_EventuallyRedrawGraph(graphPtr);
+        Blt_Graph_EventuallyRedraw(graphPtr);
     }
     return TCL_OK;
 }
@@ -5305,7 +5316,7 @@ LimitsOp(ClientData clientData, Tcl_Interp *interp, int objc,
     double min, max;
     
     if (graphPtr->flags & RESET_AXES) {
-        Blt_ResetAxes(graphPtr);
+        Blt_Graph_ResetAxes(graphPtr);
     }
     if (axisPtr->looseMin == TIGHT) {
         min = axisPtr->dataRange.min;
@@ -5338,6 +5349,7 @@ LimitsOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *      the axis value. If an error occurred, TCL_ERROR is returned
  *      and interp->result will contain an error message.
  *
+ *      graphName axis invtransform 
  *---------------------------------------------------------------------------
  */
 /*ARGSUSED*/
@@ -5351,7 +5363,7 @@ InvTransformOp(ClientData clientData, Tcl_Interp *interp, int objc,
     int sy;                             /* Integer window coordinate*/
 
     if (graphPtr->flags & RESET_AXES) {
-        Blt_ResetAxes(graphPtr);
+        Blt_Graph_ResetAxes(graphPtr);
     }
     if (Tcl_GetIntFromObj(interp, objv[0], &sy) != TCL_OK) {
         return TCL_ERROR;
@@ -5364,9 +5376,9 @@ InvTransformOp(ClientData clientData, Tcl_Interp *interp, int objc,
      * element (using either -mapx or -mapy options).  
      */
     if (HORIZONTAL(axisPtr->marginPtr)) {
-        y = Blt_InvHMap(axisPtr, (double)sy);
+        y = Blt_Graph_InvHMap(axisPtr, (double)sy);
     } else {
-        y = Blt_InvVMap(axisPtr, (double)sy);
+        y = Blt_Graph_InvVMap(axisPtr, (double)sy);
     }
     Tcl_SetDoubleObj(Tcl_GetObjResult(interp), y);
     return TCL_OK;
@@ -5427,15 +5439,15 @@ TransformOp(ClientData clientData, Tcl_Interp *interp, int objc,
     double x;
 
     if (graphPtr->flags & RESET_AXES) {
-        Blt_ResetAxes(graphPtr);
+        Blt_Graph_ResetAxes(graphPtr);
     }
     if (Blt_ExprDoubleFromObj(interp, objv[0], &x) != TCL_OK) {
         return TCL_ERROR;
     }
     if (HORIZONTAL(axisPtr->marginPtr)) {
-        x = Blt_HMap(axisPtr, x);
+        x = Blt_Graph_HMap(axisPtr, x);
     } else {
-        x = Blt_VMap(axisPtr, x);
+        x = Blt_Graph_VMap(axisPtr, x);
     }
     Tcl_SetIntObj(Tcl_GetObjResult(interp), (int)x);
     return TCL_OK;
@@ -5501,7 +5513,7 @@ UseOp(ClientData clientData, Tcl_Interp *interp, int objc,
 {
     Axis *axisPtr = clientData;
     Axis *nextPtr;
-    ClassId cid;
+    unsigned int cid;
     Graph *graphPtr = (Graph *)axisPtr;
     Margin *marginPtr;
     Tcl_Obj **axisObjv;
@@ -5538,7 +5550,7 @@ UseOp(ClientData clientData, Tcl_Interp *interp, int objc,
         axisPtr->marginPtr = NULL;
         /* Clear the axis type if it's not currently used.*/
         if (axisPtr->refCount == 0) {
-            Blt_GraphSetObjectClass(&axisPtr->obj, CID_NONE);
+            Blt_Graph_SetObjectClass(&axisPtr->obj, CID_NONE);
         }
     }
     Blt_Chain_Reset(marginPtr->axes);
@@ -5551,12 +5563,12 @@ UseOp(ClientData clientData, Tcl_Interp *interp, int objc,
         }
         axisPtr->link = Blt_Chain_Append(marginPtr->axes, axisPtr);
         axisPtr->marginPtr = marginPtr;
-        Blt_GraphSetObjectClass(&axisPtr->obj, cid);
+        Blt_Graph_SetObjectClass(&axisPtr->obj, cid);
     }
-    graphPtr->flags |= (GET_AXIS_GEOMETRY | LAYOUT_NEEDED | RESET_AXES);
+    graphPtr->flags |= (GET_AXIS_GEOMETRY | LAYOUT | RESET_AXES);
     /* When any axis changes, we need to layout the entire graph.  */
     graphPtr->flags |= (MAP_WORLD | REDRAW_WORLD);
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
@@ -5642,8 +5654,8 @@ ViewOp(ClientData clientData, Tcl_Interp *interp, int objc,
             axisPtr->reqMax = EXP10(axisPtr->reqMax) + axisPtr->min - 1.0;
         }
     }
-    graphPtr->flags |= (GET_AXIS_GEOMETRY | LAYOUT_NEEDED | RESET_AXES);
-    Blt_EventuallyRedrawGraph(graphPtr);
+    graphPtr->flags |= (GET_AXIS_GEOMETRY | LAYOUT | RESET_AXES);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
@@ -5672,7 +5684,7 @@ AxisCreateOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if (axisPtr == NULL) {
         return TCL_ERROR;
     }
-    flags = Blt_GraphType(graphPtr);
+    flags = Blt_Graph_Type(graphPtr);
     if ((Blt_ConfigureComponentFromObj(interp, graphPtr->tkwin, 
         axisPtr->obj.name, "Axis", configSpecs, objc - 4, objv + 4, 
         (char *)axisPtr, flags) != TCL_OK) || 
@@ -5689,7 +5701,7 @@ AxisCreateOp(ClientData clientData, Tcl_Interp *interp, int objc,
  * AxisActivateOp --
  *
  *      Activates the axis, drawing the axis with its -activeforeground,
- *      -activebackgound, -activerelief attributes.
+ *      -activerelief attributes.
  *
  * Results:
  *      A standard TCL result.
@@ -5746,7 +5758,8 @@ AxisBindOp(ClientData clientData, Tcl_Interp *interp, int objc,
         return TCL_OK;
     }
     return Blt_ConfigureBindingsFromObj(interp, graphPtr->bindTable, 
-        Blt_MakeAxisTag(graphPtr, Tcl_GetString(objv[3])), objc - 4, objv + 4);
+        Blt_Graph_MakeAxisTag(graphPtr, Tcl_GetString(objv[3])), objc - 4,
+                objv + 4);
 }
 
 
@@ -5893,7 +5906,7 @@ AxisDeleteOp(ClientData clientData, Tcl_Interp *interp, int objc,
  * AxisFocusOp --
  *
  *      Activates the axis, drawing the axis with its -activeforeground,
- *      -activebackgound, -activerelief attributes.
+ *      -activerelief attributes.
  *
  * Results:
  *      A standard TCL result.
@@ -5951,12 +5964,12 @@ AxisGetOp(ClientData clientData, Tcl_Interp *interp, int objc,
           Tcl_Obj *const *objv)
 {
     Graph *graphPtr = clientData;
-    GraphObj *objPtr;
+    GraphObject *objPtr;
 
     objPtr = Blt_GetCurrentItem(graphPtr->bindTable);
     /* Report only on axes. */
-    if ((objPtr != NULL) && (!objPtr->deleted) &&
-        ((objPtr->classId >= CID_NONE) && (objPtr->classId <= CID_AXIS_Z))) {
+    if ((objPtr != NULL) && (!objPtr->isDeleted) &&
+        (objPtr->classId & CID_AXIS_MASK)) {
         char c;
         char  *string;
 
@@ -6127,8 +6140,7 @@ AxisNamesOp(ClientData clientData, Tcl_Interp *interp, int objc,
             (args.flags & (VISIBLE|ZOOM))) {
             continue;               /* Don't zoom hidden axes. */
         }
-        if ((axisPtr->obj.classId != CID_AXIS_X) &&
-            (axisPtr->obj.classId != CID_AXIS_Y) &&
+        if (((axisPtr->obj.classId & CID_AXIS_ZOOM) == 0) &&
             (args.flags & ZOOM)) {
             continue;               /* Zoom only X or Y axes. */
         }
@@ -6671,8 +6683,9 @@ TagOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *      Maps the given axis-value to a window coordinate.
  *
  * Results:
- *      Returns the window coordinate via interp->result.  If an error occurred,
- *      TCL_ERROR is returned and interp->result will contain an error message.
+ *      Returns the window coordinate via interp->result.  If an error
+ *      occurred, TCL_ERROR is returned and interp->result will contain an
+ *      error message.
  *
  *---------------------------------------------------------------------------
  */
@@ -6753,8 +6766,8 @@ static Blt_OpSpec virtAxisOps[] = {
 static int numVirtAxisOps = sizeof(virtAxisOps) / sizeof(Blt_OpSpec);
 
 int
-Blt_VirtualAxisOp(ClientData clientData, Tcl_Interp *interp, int objc, 
-                  Tcl_Obj *const *objv)
+Blt_Graph_VirtualAxisOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+                        Tcl_Obj *const *objv)
 {
     Tcl_ObjCmdProc *proc;
     int result;
@@ -6784,8 +6797,8 @@ static Blt_OpSpec axisOps[] = {
 static int numAxisOps = sizeof(axisOps) / sizeof(Blt_OpSpec);
 
 int
-Blt_AxisOp(ClientData clientData, Tcl_Interp *interp, int margin, int objc,
-           Tcl_Obj *const *objv)
+Blt_Graph_AxisOp(ClientData clientData, Tcl_Interp *interp, int margin,
+                 int objc, Tcl_Obj *const *objv)
 {
     Graph *graphPtr = clientData;
     int result;
@@ -6814,7 +6827,7 @@ Blt_AxisOp(ClientData clientData, Tcl_Interp *interp, int margin, int objc,
 }
 
 void
-Blt_MapAxes(Graph *graphPtr)
+Blt_Graph_MapAxes(Graph *graphPtr)
 {
     int i;
     
@@ -6866,7 +6879,7 @@ Blt_MapAxes(Graph *graphPtr)
                 if (axisPtr->reqNumMajorTicks <= 0) {
                     axisPtr->reqNumMajorTicks = 4;
                 }
-                MapAxis(axisPtr);
+                MapAxis(graphPtr, axisPtr);
                 /* The next axis will start after the current axis. */
                 marginPtr->nextLayerOffset += HORIZONTAL(axisPtr->marginPtr) ?
                     axisPtr->height : axisPtr->width;
@@ -6880,7 +6893,7 @@ Blt_MapAxes(Graph *graphPtr)
 
 
 void
-Blt_DrawAxes(Graph *graphPtr, Drawable drawable)
+Blt_Graph_DrawAxes(Graph *graphPtr, Drawable drawable)
 {
     int i;
 
@@ -6902,7 +6915,7 @@ Blt_DrawAxes(Graph *graphPtr, Drawable drawable)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_DrawGrids --
+ * Blt_Graph_DrawGrids --
  *
  *      Draws the grid lines associated with each axis.
  *
@@ -6912,7 +6925,7 @@ Blt_DrawAxes(Graph *graphPtr, Drawable drawable)
  *---------------------------------------------------------------------------
  */
 void
-Blt_DrawGrids(Graph *graphPtr, Drawable drawable) 
+Blt_Graph_DrawGrids(Graph *graphPtr, Drawable drawable) 
 {
     int i;
 
@@ -6945,7 +6958,7 @@ Blt_DrawGrids(Graph *graphPtr, Drawable drawable)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_GridsToPostScript --
+ * Blt_Graph_GridsToPostScript --
  *
  *      Draws the grid lines associated with each axis.
  *
@@ -6955,7 +6968,7 @@ Blt_DrawGrids(Graph *graphPtr, Drawable drawable)
  *---------------------------------------------------------------------------
  */
 void
-Blt_GridsToPostScript(Graph *graphPtr, Blt_Ps ps) 
+Blt_Graph_GridsToPostScript(Graph *graphPtr, Blt_Ps ps) 
 {
     int i;
 
@@ -6992,7 +7005,7 @@ Blt_GridsToPostScript(Graph *graphPtr, Blt_Ps ps)
 }
 
 void
-Blt_AxesToPostScript(Graph *graphPtr, Blt_Ps ps) 
+Blt_Graph_AxesToPostScript(Graph *graphPtr, Blt_Ps ps) 
 {
     int i;
 
@@ -7011,10 +7024,11 @@ Blt_AxesToPostScript(Graph *graphPtr, Blt_Ps ps)
     }
 }
 
+
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_DrawAxisLimits --
+ * Blt_Graph_DrawAxisLimits --
  *
  *      Draws the min/max values of the axis in the plotting area.  The
  *      text strings are formatted according to the "sprintf" format
@@ -7030,7 +7044,7 @@ Blt_AxesToPostScript(Graph *graphPtr, Blt_Ps ps)
  *---------------------------------------------------------------------------
  */
 void
-Blt_DrawAxisLimits(Graph *graphPtr, Drawable drawable)
+Blt_Graph_DrawAxisLimits(Graph *graphPtr, Drawable drawable)
 {
     Blt_HashEntry *hPtr;
     Blt_HashSearch cursor;
@@ -7114,7 +7128,7 @@ Blt_DrawAxisLimits(Graph *graphPtr, Drawable drawable)
 }
 
 void
-Blt_AxisLimitsToPostScript(Graph *graphPtr, Blt_Ps ps)
+Blt_Graph_AxisLimitsToPostScript(Graph *graphPtr, Blt_Ps ps)
 {
     Blt_HashEntry *hPtr;
     Blt_HashSearch cursor;
@@ -7192,7 +7206,7 @@ Blt_AxisLimitsToPostScript(Graph *graphPtr, Blt_Ps ps)
 }
 
 Axis *
-Blt_GetFirstAxis(Blt_Chain chain)
+Blt_Graph_GetFirstAxis(Blt_Chain chain)
 {
     Blt_ChainLink link;
 
@@ -7204,7 +7218,7 @@ Blt_GetFirstAxis(Blt_Chain chain)
 }
 
 Axis *
-Blt_NearestAxis(Graph *graphPtr, int x, int y)
+Blt_Graph_NearestAxis(Graph *graphPtr, int x, int y)
 {
     Blt_HashEntry *hPtr;
     Blt_HashSearch cursor;
@@ -7278,7 +7292,7 @@ Blt_NearestAxis(Graph *graphPtr, int x, int y)
 }
  
 ClientData
-Blt_MakeAxisTag(Graph *graphPtr, const char *tagName)
+Blt_Graph_MakeAxisTag(Graph *graphPtr, const char *tagName)
 {
     Blt_HashEntry *hPtr;
     int isNew;
@@ -8320,4 +8334,503 @@ NextMinorTick(Axis *axisPtr)
     tick.isValid = TRUE;
     tick.value = d;
     return tick;
+}
+
+static void
+ColorbarToPdf(Axis *axisPtr, Blt_Pdf pdf)
+{
+    Blt_Picture picture;
+    XRectangle *rectPtr;
+
+    Blt_Pdf_Format(pdf, "%% Axis \"%s\" colorbar \n", axisPtr->obj.name);
+    if (axisPtr->palette == NULL) {
+        return;                         /* No palette defined. */
+    }
+    rectPtr = &axisPtr->colorbar.rect;
+    picture = ColorbarToPicture(axisPtr, rectPtr->width, rectPtr->height, TRUE);
+    if (picture != NULL) {
+        int pictureId;
+        
+        Blt_Picture_SetDisposalFlag(picture);
+        pictureId = Blt_Pdf_GetPicture(pdf, picture);
+        Blt_Pdf_Format(pdf,
+                       "  q\n"
+                       "    %d 0 0 %d %d %d cm\n"
+                       "    /Im%d Do\n"
+                       "  Q\n",
+                       rectPtr->width, -rectPtr->height,
+                       rectPtr->x, rectPtr->y + rectPtr->height, pictureId);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * AxisToPostScript --
+ *
+ *      Generates PostScript output to draw the axis, ticks, and labels.
+ *
+ *      Initializes and passes text attribute information through TextStyle
+ *      structure.
+ *
+ * Results:
+ *      None.
+ *
+ * Side Effects:
+ *      PostScript output is left in graphPtr->interp->result;
+ *
+ *---------------------------------------------------------------------------
+ */
+/* ARGSUSED */
+static void
+AxisToPdf(Axis *axisPtr, Blt_Pdf pdf)
+{
+    Blt_Pdf_Format(pdf, "%% Axis \"%s\"\n", axisPtr->obj.name);
+    if (axisPtr->normalBg != NULL) {
+        Tk_3DBorder border;
+
+        border = Blt_Bg_Border(axisPtr->normalBg);
+        Blt_Pdf_Fill3DRectangle(pdf, border, 
+                (double)axisPtr->left, (double)axisPtr->top, 
+                axisPtr->right - axisPtr->left, axisPtr->bottom - axisPtr->top, 
+                axisPtr->borderWidth, axisPtr->relief);
+    }
+    if (axisPtr->title != NULL) {
+        TextStyle ts;
+
+        Blt_Ts_InitStyle(ts);
+        Blt_Ts_SetAngle(ts, axisPtr->titleAngle);
+        Blt_Ts_SetFont(ts, axisPtr->titleFont);
+        Blt_Ts_SetPadding(ts, 0, 0, 0, 0);
+        Blt_Ts_SetAnchor(ts, axisPtr->titleAnchor);
+        Blt_Ts_SetJustify(ts, axisPtr->titleJustify);
+        Blt_Ts_SetForeground(ts, axisPtr->titleColor);
+        Blt_Pdf_DrawText(pdf, axisPtr->title, &ts, axisPtr->titlePos.x, 
+                        axisPtr->titlePos.y);
+    }
+    if (axisPtr->flags & TICKLABELS) {
+        Blt_ChainLink link;
+        TextStyle ts;
+
+        Blt_Ts_InitStyle(ts);
+        Blt_Ts_SetAngle(ts, axisPtr->tickAngle);
+        Blt_Ts_SetFont(ts, axisPtr->tickFont);
+        Blt_Ts_SetPadding(ts, 0, 0, 4, 0);
+        Blt_Ts_SetAnchor(ts, axisPtr->tickAnchor);
+        Blt_Ts_SetForeground(ts, axisPtr->tickColor);
+
+        for (link = Blt_Chain_FirstLink(axisPtr->tickLabels); link != NULL; 
+             link = Blt_Chain_NextLink(link)) {
+            TickLabel *labelPtr;
+
+            labelPtr = Blt_Chain_GetValue(link);
+            Blt_Pdf_DrawText(pdf, labelPtr->string, &ts, labelPtr->anchorPos.x, 
+                labelPtr->anchorPos.y);
+        }
+    }
+    if (axisPtr->colorbarThickness > 0) {
+        ColorbarToPdf(axisPtr, pdf);
+    }
+    if ((axisPtr->numSegments > 0) && (axisPtr->lineWidth > 0)) {
+        Blt_Pdf_XSetLineAttributes(pdf, axisPtr->tickColor, axisPtr->lineWidth, 
+                (Blt_Dashes *)NULL, CapButt, JoinMiter);
+        Blt_Pdf_DrawSegments2d(pdf, axisPtr->numSegments, axisPtr->segments);
+    }
+}
+
+void
+Blt_Graph_AxesToPdf(Graph *graphPtr, Blt_Pdf pdf) 
+{
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        Axis *axisPtr;
+        Margin *marginPtr;
+        
+        marginPtr = graphPtr->margins + i;
+        for (axisPtr = FirstAxis(marginPtr); axisPtr != NULL; 
+             axisPtr = NextAxis(axisPtr)) {
+            if (axisPtr->flags & (DELETED|HIDDEN)) {
+                continue;
+            }
+            AxisToPdf(axisPtr, pdf);
+        }
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_Graph_GridsToPdf --
+ *
+ *      Draws the grid lines associated with each axis.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+void
+Blt_Graph_GridsToPdf(Graph *graphPtr, Blt_Pdf pdf) 
+{
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        Axis *axisPtr;
+        Margin *marginPtr;
+
+        marginPtr = graphPtr->margins + i;
+        for (axisPtr = FirstAxis(marginPtr); axisPtr != NULL;
+             axisPtr = NextAxis(axisPtr)) {
+            if ((axisPtr->flags & (DELETED|HIDDEN|GRID)) != GRID) {
+                continue;
+            }
+            Blt_Pdf_Format(pdf, "%% Axis %s: grid line attributes\n", 
+                axisPtr->obj.name);
+            Blt_Pdf_XSetLineAttributes(pdf, axisPtr->major.grid.color, 
+                axisPtr->major.grid.lineWidth, 
+                &axisPtr->major.grid.dashes, CapButt, JoinMiter);
+            Blt_Pdf_Format(pdf, "%% Axis %s: major grid line segments\n",
+                axisPtr->obj.name);
+            Blt_Pdf_DrawSegments2d(pdf, axisPtr->major.grid.numUsed, 
+                axisPtr->major.grid.segments);
+            if (axisPtr->flags & GRIDMINOR) {
+                Blt_Pdf_XSetLineAttributes(pdf, axisPtr->minor.grid.color, 
+                        axisPtr->minor.grid.lineWidth, 
+                        &axisPtr->minor.grid.dashes, CapButt, JoinMiter);
+                Blt_Pdf_Format(pdf, "%% Axis %s: minor grid line segments\n",
+                        axisPtr->obj.name);
+                Blt_Pdf_DrawSegments2d(pdf, axisPtr->minor.grid.numUsed, 
+                        axisPtr->minor.grid.segments);
+            }
+        }
+    }
+}
+
+void
+Blt_Graph_AxisLimitsToPdf(Graph *graphPtr, Blt_Pdf pdf)
+{
+    Blt_HashEntry *hPtr;
+    Blt_HashSearch cursor;
+    double vMin, hMin, vMax, hMax;
+    char string[200];
+
+#define SPACING 8
+    vMin = vMax = graphPtr->x1 + graphPtr->padLeft + 2;
+    hMin = hMax = graphPtr->y2 - graphPtr->padBottom - 2;   /* Offsets */
+    for (hPtr = Blt_FirstHashEntry(&graphPtr->axes.nameTable, &cursor);
+         hPtr != NULL; hPtr = Blt_NextHashEntry(&cursor)) {
+        Axis *axisPtr;
+        Tcl_Obj **objv;
+        const char *minFmt, *maxFmt;
+        int objc;
+        unsigned int textWidth, textHeight;
+
+        axisPtr = Blt_GetHashValue(hPtr);
+        if (axisPtr->flags & DELETED) {
+            continue;                   /* Axis has been deleted. */
+        } 
+        if (axisPtr->limitsFmtsObjPtr == NULL) {
+            continue;                   /* No limits format specified for
+                                         * the axis. */
+        }
+        if (axisPtr->marginPtr == NULL) {
+            continue;                   /* Axis is not associated with any
+                                         * margin. */
+        }
+        Tcl_ListObjGetElements(NULL, axisPtr->limitsFmtsObjPtr, &objc, &objv);
+        minFmt = maxFmt = Tcl_GetString(objv[0]);
+        if (objc > 1) {
+            maxFmt = Tcl_GetString(objv[1]);
+        }
+        if (*maxFmt != '\0') {
+            Blt_FmtString(string, 200, maxFmt, axisPtr->tickMax);
+            Blt_GetTextExtents(axisPtr->tickFont, 0, string, -1, &textWidth,
+                &textHeight);
+            if ((textWidth > 0) && (textHeight > 0)) {
+                if (axisPtr->obj.classId == CID_AXIS_X) {
+                    Blt_Ts_SetAngle(axisPtr->limitsTextStyle, 90.0);
+                    Blt_Ts_SetAnchor(axisPtr->limitsTextStyle, TK_ANCHOR_SE);
+                    Blt_Pdf_DrawText(pdf, string, &axisPtr->limitsTextStyle, 
+                        (double)graphPtr->x2, hMax);
+                    hMax -= (textWidth + SPACING);
+                } else {
+                    Blt_Ts_SetAngle(axisPtr->limitsTextStyle, 0.0);
+                    Blt_Ts_SetAnchor(axisPtr->limitsTextStyle, TK_ANCHOR_NW);
+                    Blt_Pdf_DrawText(pdf, string, &axisPtr->limitsTextStyle,
+                        vMax, (double)graphPtr->y1);
+                    vMax += (textWidth + SPACING);
+                }
+            }
+        }
+        if (*minFmt != '\0') {
+            Blt_FmtString(string, 200, minFmt, axisPtr->tickMin);
+            Blt_GetTextExtents(axisPtr->tickFont, 0, string, -1, &textWidth,
+                &textHeight);
+            if ((textWidth > 0) && (textHeight > 0)) {
+                Blt_Ts_SetAnchor(axisPtr->limitsTextStyle, TK_ANCHOR_SW);
+                if (axisPtr->obj.classId == CID_AXIS_X) {
+                    Blt_Ts_SetAngle(axisPtr->limitsTextStyle, 90.0);
+                    Blt_Pdf_DrawText(pdf, string, &axisPtr->limitsTextStyle, 
+                        (double)graphPtr->x1, hMin);
+                    hMin -= (textWidth + SPACING);
+                } else {
+                    Blt_Ts_SetAngle(axisPtr->limitsTextStyle, 0.0);
+                    Blt_Pdf_DrawText(pdf, string, &axisPtr->limitsTextStyle, 
+                        vMin, (double)graphPtr->y2);
+                    vMin += (textWidth + SPACING);
+                }
+            }
+        }
+    }
+}
+
+
+/* SVG routines */
+
+static void
+ColorbarToSvg(Axis *axisPtr, Blt_Svg svg)
+{
+    Blt_Picture picture;
+    XRectangle *rectPtr;
+    
+    Blt_Svg_Format(svg, "<!-- Axis \"%s\" colorbar -->\n", axisPtr->obj.name);
+    if (axisPtr->palette == NULL) {
+        return;                         /* No palette defined. */
+    }
+    rectPtr = &axisPtr->colorbar.rect;
+    picture = ColorbarToPicture(axisPtr, rectPtr->width, rectPtr->height, TRUE);
+    if (picture != NULL) {
+        Blt_Svg_Format(svg,
+                       "<g transform=\"translate(%d,%d)\">\n",
+                       rectPtr->x, rectPtr->y);
+        Blt_Svg_DrawPicture(svg, picture);
+        Blt_Svg_Append(svg, "</g>\n");
+        Blt_FreePicture(picture);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * AxisToPostScript --
+ *
+ *      Generates PostScript output to draw the axis, ticks, and labels.
+ *
+ *      Initializes and passes text attribute information through TextStyle
+ *      structure.
+ *
+ * Results:
+ *      None.
+ *
+ * Side Effects:
+ *      PostScript output is left in graphPtr->interp->result;
+ *
+ *---------------------------------------------------------------------------
+ */
+/* ARGSUSED */
+static void
+AxisToSvg(Axis *axisPtr, Blt_Svg svg)
+{
+    Blt_Svg_Format(svg, "<!-- Axis \"%s\" -->\n", axisPtr->obj.name);
+    if (axisPtr->normalBg != NULL) {
+        Tk_3DBorder border;
+
+        border = Blt_Bg_Border(axisPtr->normalBg);
+        Blt_Svg_Fill3DRectangle(svg, border, 
+                (double)axisPtr->left, (double)axisPtr->top, 
+                axisPtr->right - axisPtr->left, axisPtr->bottom - axisPtr->top, 
+                axisPtr->borderWidth, axisPtr->relief);
+    }
+    if (axisPtr->title != NULL) {
+        TextStyle ts;
+
+        Blt_Ts_InitStyle(ts);
+        Blt_Ts_SetAngle(ts, axisPtr->titleAngle);
+        Blt_Ts_SetFont(ts, axisPtr->titleFont);
+        Blt_Ts_SetPadding(ts, 0, 0, 0, 0);
+        Blt_Ts_SetAnchor(ts, axisPtr->titleAnchor);
+        Blt_Ts_SetJustify(ts, axisPtr->titleJustify);
+        Blt_Ts_SetForeground(ts, axisPtr->titleColor);
+        Blt_Svg_DrawText(svg, axisPtr->title, &ts, axisPtr->titlePos.x, 
+                        axisPtr->titlePos.y);
+    }
+    if (axisPtr->flags & TICKLABELS) {
+        Blt_ChainLink link;
+        TextStyle ts;
+
+        Blt_Ts_InitStyle(ts);
+        Blt_Ts_SetAngle(ts, axisPtr->tickAngle);
+        Blt_Ts_SetFont(ts, axisPtr->tickFont);
+        Blt_Ts_SetPadding(ts, 0, 0, 4, 0);
+        Blt_Ts_SetAnchor(ts, axisPtr->tickAnchor);
+        Blt_Ts_SetForeground(ts, axisPtr->tickColor);
+
+        for (link = Blt_Chain_FirstLink(axisPtr->tickLabels); link != NULL; 
+             link = Blt_Chain_NextLink(link)) {
+            TickLabel *labelPtr;
+
+            labelPtr = Blt_Chain_GetValue(link);
+            Blt_Svg_DrawText(svg, labelPtr->string, &ts, labelPtr->anchorPos.x, 
+                labelPtr->anchorPos.y);
+        }
+    }
+    if (axisPtr->colorbarThickness > 0) {
+        ColorbarToSvg(axisPtr, svg);
+    }
+    if ((axisPtr->numSegments > 0) && (axisPtr->lineWidth > 0)) {
+        Blt_Svg_XSetLineAttributes(svg, axisPtr->tickColor, axisPtr->lineWidth, 
+                (Blt_Dashes *)NULL, CapButt, JoinMiter);
+        Blt_Svg_DrawSegments2d(svg, axisPtr->numSegments, axisPtr->segments);
+    }
+}
+
+void
+Blt_Graph_AxesToSvg(Graph *graphPtr, Blt_Svg svg) 
+{
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        Axis *axisPtr;
+        Margin *marginPtr;
+        
+        marginPtr = graphPtr->margins + i;
+        for (axisPtr = FirstAxis(marginPtr); axisPtr != NULL; 
+             axisPtr = NextAxis(axisPtr)) {
+            if (axisPtr->flags & (DELETED|HIDDEN)) {
+                continue;
+            }
+            AxisToSvg(axisPtr, svg);
+        }
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_Graph_GridsToSvg --
+ *
+ *      Draws the grid lines associated with each axis.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+void
+Blt_Graph_GridsToSvg(Graph *graphPtr, Blt_Svg svg) 
+{
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        Axis *axisPtr;
+        Margin *marginPtr;
+
+        marginPtr = graphPtr->margins + i;
+        for (axisPtr = FirstAxis(marginPtr); axisPtr != NULL;
+             axisPtr = NextAxis(axisPtr)) {
+            if ((axisPtr->flags & (DELETED|HIDDEN|GRID)) != GRID) {
+                continue;
+            }
+            Blt_Svg_Format(svg,
+                           "<!-- Axis %s: grid line attributes -->\n", 
+                           axisPtr->obj.name);
+            Blt_Svg_XSetLineAttributes(svg, axisPtr->major.grid.color, 
+                axisPtr->major.grid.lineWidth, 
+                &axisPtr->major.grid.dashes, CapButt, JoinMiter);
+            Blt_Svg_Format(svg,
+                           "<!-- Axis %s: major grid line segments -->\n",
+                           axisPtr->obj.name);
+            Blt_Svg_DrawSegments2d(svg, axisPtr->major.grid.numUsed, 
+                axisPtr->major.grid.segments);
+            if (axisPtr->flags & GRIDMINOR) {
+                Blt_Svg_XSetLineAttributes(svg, axisPtr->minor.grid.color, 
+                        axisPtr->minor.grid.lineWidth, 
+                        &axisPtr->minor.grid.dashes, CapButt, JoinMiter);
+                Blt_Svg_Format(svg,
+                               "<!-- Axis %s: minor grid line segments -->\n",
+                               axisPtr->obj.name);
+                Blt_Svg_DrawSegments2d(svg, axisPtr->minor.grid.numUsed, 
+                        axisPtr->minor.grid.segments);
+            }
+        }
+    }
+}
+
+void
+Blt_Graph_AxisLimitsToSvg(Graph *graphPtr, Blt_Svg svg)
+{
+    Blt_HashEntry *hPtr;
+    Blt_HashSearch cursor;
+    double vMin, hMin, vMax, hMax;
+    char string[200];
+
+#define SPACING 8
+    vMin = vMax = graphPtr->x1 + graphPtr->padLeft + 2;
+    hMin = hMax = graphPtr->y2 - graphPtr->padBottom - 2;   /* Offsets */
+    for (hPtr = Blt_FirstHashEntry(&graphPtr->axes.nameTable, &cursor);
+         hPtr != NULL; hPtr = Blt_NextHashEntry(&cursor)) {
+        Axis *axisPtr;
+        Tcl_Obj **objv;
+        const char *minFmt, *maxFmt;
+        int objc;
+        unsigned int textWidth, textHeight;
+
+        axisPtr = Blt_GetHashValue(hPtr);
+        if (axisPtr->flags & DELETED) {
+            continue;                   /* Axis has been deleted. */
+        } 
+        if (axisPtr->limitsFmtsObjPtr == NULL) {
+            continue;                   /* No limits format specified for
+                                         * the axis. */
+        }
+        if (axisPtr->marginPtr == NULL) {
+            continue;                   /* Axis is not associated with any
+                                         * margin. */
+        }
+        Tcl_ListObjGetElements(NULL, axisPtr->limitsFmtsObjPtr, &objc, &objv);
+        minFmt = maxFmt = Tcl_GetString(objv[0]);
+        if (objc > 1) {
+            maxFmt = Tcl_GetString(objv[1]);
+        }
+        if (*maxFmt != '\0') {
+            Blt_FmtString(string, 200, maxFmt, axisPtr->tickMax);
+            Blt_GetTextExtents(axisPtr->tickFont, 0, string, -1, &textWidth,
+                &textHeight);
+            if ((textWidth > 0) && (textHeight > 0)) {
+                if (axisPtr->obj.classId == CID_AXIS_X) {
+                    Blt_Ts_SetAngle(axisPtr->limitsTextStyle, 90.0);
+                    Blt_Ts_SetAnchor(axisPtr->limitsTextStyle, TK_ANCHOR_SE);
+                    Blt_Svg_DrawText(svg, string, &axisPtr->limitsTextStyle, 
+                        (double)graphPtr->x2, hMax);
+                    hMax -= (textWidth + SPACING);
+                } else {
+                    Blt_Ts_SetAngle(axisPtr->limitsTextStyle, 0.0);
+                    Blt_Ts_SetAnchor(axisPtr->limitsTextStyle, TK_ANCHOR_NW);
+                    Blt_Svg_DrawText(svg, string, &axisPtr->limitsTextStyle,
+                        vMax, (double)graphPtr->y1);
+                    vMax += (textWidth + SPACING);
+                }
+            }
+        }
+        if (*minFmt != '\0') {
+            Blt_FmtString(string, 200, minFmt, axisPtr->tickMin);
+            Blt_GetTextExtents(axisPtr->tickFont, 0, string, -1, &textWidth,
+                &textHeight);
+            if ((textWidth > 0) && (textHeight > 0)) {
+                Blt_Ts_SetAnchor(axisPtr->limitsTextStyle, TK_ANCHOR_SW);
+                if (axisPtr->obj.classId == CID_AXIS_X) {
+                    Blt_Ts_SetAngle(axisPtr->limitsTextStyle, 90.0);
+                    Blt_Svg_DrawText(svg, string, &axisPtr->limitsTextStyle, 
+                        (double)graphPtr->x1, hMin);
+                    hMin -= (textWidth + SPACING);
+                } else {
+                    Blt_Ts_SetAngle(axisPtr->limitsTextStyle, 0.0);
+                    Blt_Svg_DrawText(svg, string, &axisPtr->limitsTextStyle, 
+                        vMin, (double)graphPtr->y2);
+                    vMin += (textWidth + SPACING);
+                }
+            }
+        }
+    }
 }

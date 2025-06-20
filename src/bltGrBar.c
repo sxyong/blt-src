@@ -47,7 +47,9 @@
 #include <X11/Xutil.h>
 #include "bltMath.h"
 #include "bltBind.h"
+#include "bltPdf.h"
 #include "bltPs.h"
+#include "bltSvg.h"
 #include "bltBg.h"
 #include "bltPalette.h"
 #include "bltPicture.h"
@@ -63,9 +65,7 @@ typedef struct {
 } BarRegion;
 
 typedef struct {
-    const char *name;                   /* Pen style identifier.  If NULL,
-                                         * pen was statically allocated. */
-    ClassId classId;                    /* Type of pen */
+    GraphObject obj;
     const char *typeId;                 /* String token identifying the
                                          * type of pen */
     unsigned int flags;                 /* Indicates if the pen element is
@@ -76,8 +76,7 @@ typedef struct {
     Blt_ConfigSpec *configSpecs;        /* Configuration specifications */
     PenConfigureProc *configProc;
     PenDestroyProc *destroyProc;
-    Graph *graphPtr;                    /* Graph that the pen is associated
-                                         * with. */
+    XColor *disabledColor;
 
      /* Barchart-specific pen fields start here. */
 
@@ -92,13 +91,17 @@ typedef struct {
     int relief;                         /* Relief of the bar */
     Pixmap stipple;                     /* Stipple */
     GC fillGC;                          /* Graphics context */
+    GC disabledGC;                      /* Line segment graphics context */
+    int traceWidth;                     /* Width of the line segments. If
+                                         * lineWidth is 0, no line will be
+                                         * drawn, only symbols. */
     /* Error bar attributes. */
     int errorBarShow;                   /* Describes which error bars to
                                          * display: none, x, y, or both. */
     int errorBarLineWidth;              /* Width of the error bar
                                          * segments. */
     int errorBarCapWidth;
-    XColor *errorBarColor;              /* Color of the error bar. */
+    XColor *errorBarColor;              /* Color of the errorbar. */
     GC errorBarGC;                      /* Error bar graphics context. */
     /* Show value attributes. */
     int valueShow;                      /* Indicates whether to display
@@ -107,6 +110,24 @@ typedef struct {
     const char *valueFormat;            /* A printf format string. */
     TextStyle valueStyle;               /* Text attributes (color, font,
                                          * rotation, etc.) of the value. */
+    XColor *stippleColor;
+    Tcl_Obj *colorObjPtr;               /* Default color name.  May be
+                                         * "auto" to automatically rotate
+                                         * through different colors. */
+    Tcl_Obj *errorObjPtr;               /* Color for the errorbar. "defcolor" 
+                                         * selects the -color value. */
+    Tcl_Obj *outlineObjPtr;             /* Color for the 3D border outline
+                                         * and the stipple.  "defcolor" 
+                                         * selects the -color value. */
+    Tcl_Obj *fillObjPtr;                /* Color for the background of the
+                                         * bar. May be "". "defcolor" selects
+                                         * the -color value. */
+    Tcl_Obj *valueObjPtr;               /* Color for the value text.
+                                         * "defcolor" selects the -color
+                                         * value. */
+    Tcl_Obj *stippleObjPtr;             /* Color for the stipple foreground.
+                                         * "defcolor" selects the -color
+                                         * value. */
 } BarPen;
 
 typedef struct {
@@ -125,16 +146,13 @@ typedef struct {
 } BarStyle;
 
 typedef struct {
-    GraphObj obj;                       /* Must be first field in element. */
+    GraphObject obj;                  /* Must be first field in element. */
     unsigned int flags;         
     Blt_HashEntry *hashPtr;
 
     /* Fields specific to elements. */
     Blt_ChainLink link;
     const char *label;                  /* Label displayed in legend */
-    unsigned short row, col;            /* Position of the entry in the
-                                         * legend. */
-    int legendRelief;                   /* Relief of label in legend. */
     Axis2d axes;                        /* X-axis and Y-axis mapping the
                                          * element */
     ElemValues x, y, w;                 /* Contains array of floating point
@@ -213,19 +231,12 @@ Blt_CustomOption bltBarModeOption = {
     ObjToBarMode, BarModeToObj, NULL, (ClientData)0
 };
 
-static Blt_OptionParseProc ObjToPenColors;
-static Blt_OptionPrintProc PenColorsToObj;
+static Blt_OptionFreeProc FreePenColorsProc;
+static Blt_OptionParseProc ObjToPenColorsProc;
+static Blt_OptionPrintProc PenColorsToObjProc;
 static Blt_CustomOption penColorsOption = {
-    ObjToPenColors, PenColorsToObj, NULL, (ClientData)0
+    ObjToPenColorsProc, PenColorsToObjProc, FreePenColorsProc, (ClientData)0
 };
-
-static Blt_OptionFreeProc FreeBackground;
-static Blt_OptionParseProc ObjToBackground;
-static Blt_OptionPrintProc BackgroundToObj;
-static Blt_CustomOption backgroundOption = {
-    ObjToBackground, BackgroundToObj, FreeBackground, (ClientData)0
-};
-
 
 #define DEF_ACTIVE_PEN          "activeBar"
 #define DEF_AXIS_X              "x"
@@ -246,46 +257,49 @@ static Blt_CustomOption backgroundOption = {
 #define DEF_WIDTH               "0.0"
 
 #define DEF_PEN_ACTIVE_COLOR            "red"
-#define DEF_PEN_ACTIVE_ERRORBAR_COLOR   "red"
-#define DEF_PEN_ACTIVE_FILL_COLOR       "red"
-#define DEF_PEN_ACTIVE_OUTLINE_COLOR    "pink"
+#define DEF_PEN_ACTIVE_ERRORBAR_COLOR   "black"
+#define DEF_PEN_ACTIVE_FILL_COLOR       "defcolor"
+#define DEF_PEN_ACTIVE_OUTLINE_COLOR    "defcolor"
 #define DEF_PEN_BORDERWIDTH             "2"
-#define DEF_PEN_NORMAL_COLOR            "blue"
-#define DEF_PEN_NORMAL_ERRORBAR_COLOR   "blue"
-#define DEF_PEN_NORMAL_FILL_COLOR       "blue"
-#define DEF_PEN_NORMAL_OUTLINE_COLOR    "navyblue"
+#define DEF_PEN_COLOR                   "auto"
+#define DEF_PEN_DISABLED_COLOR          "gray40"
+#define DEF_PEN_NORMAL_COLOR            "auto"
+#define DEF_PEN_NORMAL_ERRORBAR_COLOR   "black"
+#define DEF_PEN_NORMAL_FILL_COLOR       "defcolor"
+#define DEF_PEN_NORMAL_OUTLINE_COLOR    "defcolor"
 #define DEF_PEN_RELIEF                  "raised"
 #define DEF_PEN_SHOW_VALUES             "no"
 #define DEF_PEN_STIPPLE                 ""
+#define DEF_PEN_STIPPLE_COLOR           "black"
 #define DEF_PEN_TYPE                    "bar"
 #define DEF_PEN_VALUE_ANCHOR            "s"
-#define DEF_PEN_VALUE_COLOR             RGB_BLACK
+#define DEF_PEN_VALUE_COLOR             "black"
 #define DEF_PEN_VALUE_FONT              STD_FONT_SMALL
 #define DEF_PEN_VALUE_FORMAT            "%g"
 
 static Blt_ConfigSpec penSpecs[] =
 {
+    {BLT_CONFIG_OBJ, "-background", "background", "Background",
+        DEF_PEN_ACTIVE_FILL_COLOR, Blt_Offset(BarPen, fillObjPtr), ACTIVE_PEN},
+    {BLT_CONFIG_OBJ, "-background", "background", "Background",
+        DEF_PEN_NORMAL_FILL_COLOR, Blt_Offset(BarPen, fillObjPtr), NORMAL_PEN},
     {BLT_CONFIG_CUSTOM, "-color", "color", "Color", DEF_PEN_ACTIVE_COLOR, 
-        0,  BLT_CONFIG_DONT_SET_DEFAULT | ACTIVE_PEN, &penColorsOption},
-    {BLT_CONFIG_CUSTOM, "-color", "color", "Color", DEF_PEN_NORMAL_COLOR, 
-        0, BLT_CONFIG_DONT_SET_DEFAULT | NORMAL_PEN,  &penColorsOption},
-    {BLT_CONFIG_CUSTOM, "-background", "background", "Background",
-        DEF_PEN_ACTIVE_FILL_COLOR, 0, BLT_CONFIG_NULL_OK | ACTIVE_PEN,
-        &backgroundOption},
-    {BLT_CONFIG_CUSTOM, "-background", "background", "Background",
-        DEF_PEN_NORMAL_FILL_COLOR, 0, BLT_CONFIG_NULL_OK | NORMAL_PEN,
-        &backgroundOption},
+        Blt_Offset(BarPen, colorObjPtr),  ACTIVE_PEN, &penColorsOption},
+    {BLT_CONFIG_CUSTOM, "-color", "color", "Color", DEF_PEN_COLOR, 
+        Blt_Offset(BarPen, colorObjPtr), NORMAL_PEN,  &penColorsOption},
     {BLT_CONFIG_SYNONYM, "-bd", "borderWidth", (char *)NULL,
         (char *)NULL, 0, ALL_PENS},
     {BLT_CONFIG_SYNONYM, "-bg", "background", (char *)NULL,
         (char *)NULL, 0, ALL_PENS},
     {BLT_CONFIG_PIXELS_NNEG, "-borderwidth", "borderWidth", "BorderWidth",
         DEF_PEN_BORDERWIDTH, Blt_Offset(BarPen, borderWidth), ALL_PENS},
-    {BLT_CONFIG_COLOR, "-errorbarcolor", "errorBarColor", "ErrorBarColor",
-        DEF_PEN_ACTIVE_ERRORBAR_COLOR, Blt_Offset(BarPen, errorBarColor), 
+    {BLT_CONFIG_COLOR, "-disabledcolor", "disabledColor", "DisabledColor",
+       DEF_PEN_DISABLED_COLOR, Blt_Offset(BarPen, disabledColor), ALL_PENS},
+    {BLT_CONFIG_OBJ, "-errorbarcolor", "errorBarColor", "ErrorBarColor",
+        DEF_PEN_ACTIVE_ERRORBAR_COLOR, Blt_Offset(BarPen, errorObjPtr), 
         ACTIVE_PEN},
-    {BLT_CONFIG_COLOR, "-errorbarcolor", "errorBarColor", "ErrorBarColor",
-        DEF_PEN_NORMAL_ERRORBAR_COLOR, Blt_Offset(BarPen, errorBarColor), 
+    {BLT_CONFIG_OBJ, "-errorbarcolor", "errorBarColor", "ErrorBarColor",
+        DEF_PEN_NORMAL_ERRORBAR_COLOR, Blt_Offset(BarPen, errorObjPtr), 
         NORMAL_PEN},
     {BLT_CONFIG_PIXELS_NNEG, "-errorbarwidth", "errorBarWidth","ErrorBarWidth",
         DEF_ERRORBAR_LINE_WIDTH, Blt_Offset(BarPen, errorBarLineWidth),
@@ -297,12 +311,12 @@ static Blt_ConfigSpec penSpecs[] =
         (char *)NULL, 0, ALL_PENS},
     {BLT_CONFIG_SYNONYM, "-fill", "background", (char *)NULL,
         (char *)NULL, 0, ALL_PENS},
-    {BLT_CONFIG_BORDER, "-foreground", "foreground", "Foreground",
-        DEF_PEN_ACTIVE_OUTLINE_COLOR, Blt_Offset(BarPen, outline),
-        ACTIVE_PEN | BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_BORDER, "-foreground", "foreground", "Foreground",
-        DEF_PEN_NORMAL_OUTLINE_COLOR, Blt_Offset(BarPen, outline),
-        NORMAL_PEN |  BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_OBJ, "-foreground", "foreground", "Foreground",
+        DEF_PEN_ACTIVE_OUTLINE_COLOR, Blt_Offset(BarPen, outlineObjPtr),
+        ACTIVE_PEN},
+    {BLT_CONFIG_OBJ, "-foreground", "foreground", "Foreground",
+        DEF_PEN_NORMAL_OUTLINE_COLOR, Blt_Offset(BarPen, outlineObjPtr),
+        NORMAL_PEN},
     {BLT_CONFIG_SYNONYM, "-outline", "foreground", (char *)NULL,
         (char *)NULL, 0, ALL_PENS},
     {BLT_CONFIG_RELIEF, "-relief", "relief", "Relief",
@@ -315,14 +329,15 @@ static Blt_ConfigSpec penSpecs[] =
         ALL_PENS | BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_BITMAP, "-stipple", "stipple", "Stipple", DEF_PEN_STIPPLE, 
         Blt_Offset(BarPen, stipple), ALL_PENS | BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_OBJ, "-stipplecolor", "stippleColor", "StippleColor",
+        DEF_PEN_STIPPLE_COLOR, Blt_Offset(BarPen, stippleObjPtr), ALL_PENS},
     {BLT_CONFIG_STRING, "-type", (char *)NULL, (char *)NULL, DEF_PEN_TYPE, 
         Blt_Offset(BarPen, typeId), ALL_PENS | BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_ANCHOR, "-valueanchor", "valueAnchor", "ValueAnchor",
         DEF_PEN_VALUE_ANCHOR, Blt_Offset(BarPen, valueStyle.anchor), 
         ALL_PENS},
-    {BLT_CONFIG_COLOR, "-valuecolor", "valueColor", "ValueColor",
-        DEF_PEN_VALUE_COLOR, Blt_Offset(BarPen, valueStyle.color), 
-        ALL_PENS},
+    {BLT_CONFIG_OBJ, "-valuecolor", "valueColor", "ValueColor",
+        DEF_PEN_VALUE_COLOR, Blt_Offset(BarPen, valueObjPtr), ALL_PENS},
     {BLT_CONFIG_FONT, "-valuefont", "valueFont", "ValueFont",
         DEF_PEN_VALUE_FONT, Blt_Offset(BarPen, valueStyle.font), 
         ALL_PENS},
@@ -335,15 +350,12 @@ static Blt_ConfigSpec penSpecs[] =
 };
 
 static Blt_ConfigSpec barElemConfigSpecs[] = {
-    {BLT_CONFIG_CUSTOM, "-color", "color", "Color", DEF_PEN_ACTIVE_COLOR, 
-        Blt_Offset(BarElement, builtinPen), BLT_CONFIG_DONT_SET_DEFAULT, 
-        &penColorsOption},
     {BLT_CONFIG_CUSTOM, "-activepen", "activePen", "ActivePen",
         DEF_ACTIVE_PEN, Blt_Offset(BarElement, activePenPtr), 
         BLT_CONFIG_NULL_OK, &bltBarPenOption},
-    {BLT_CONFIG_CUSTOM, "-background", "background", "Background",
-        DEF_PEN_NORMAL_FILL_COLOR, Blt_Offset(BarElement, builtinPen),
-        BLT_CONFIG_NULL_OK, &backgroundOption},
+    {BLT_CONFIG_OBJ, "-background", "background", "Background",
+        DEF_PEN_NORMAL_FILL_COLOR, Blt_Offset(BarElement,builtinPen.fillObjPtr),
+        0},
     {BLT_CONFIG_FLOAT, "-barwidth", "barWidth", "BarWidth",
         DEF_WIDTH, Blt_Offset(BarElement, barWidth),
         BLT_CONFIG_DONT_SET_DEFAULT},
@@ -352,9 +364,12 @@ static Blt_ConfigSpec barElemConfigSpecs[] = {
     {BLT_CONFIG_SYNONYM, "-bindtags", "tags"},
     {BLT_CONFIG_PIXELS_NNEG, "-borderwidth", "borderWidth", "BorderWidth",
         DEF_BORDERWIDTH, Blt_Offset(BarElement, builtinPen.borderWidth), 0},
-    {BLT_CONFIG_COLOR, "-errorbarcolor", "errorBarColor", "ErrorBarColor",
+    {BLT_CONFIG_OBJ, "-errorbarcolor", "errorBarColor", "ErrorBarColor",
         DEF_PEN_NORMAL_ERRORBAR_COLOR, 
-        Blt_Offset(BarElement, builtinPen.errorBarColor), 0},
+        Blt_Offset(BarElement, builtinPen.errorObjPtr), 0},
+    {BLT_CONFIG_CUSTOM, "-color", "color", "Color", DEF_PEN_COLOR, 
+        Blt_Offset(BarElement, builtinPen.colorObjPtr),
+        0, &penColorsOption},
     {BLT_CONFIG_PIXELS_NNEG,"-errorbarwidth", "errorBarWidth", "ErrorBarWidth",
         DEF_ERRORBAR_LINE_WIDTH, 
         Blt_Offset(BarElement, builtinPen.errorBarLineWidth), 
@@ -366,15 +381,15 @@ static Blt_ConfigSpec barElemConfigSpecs[] = {
     {BLT_CONFIG_SYNONYM, "-fg", "foreground"},
     {BLT_CONFIG_CUSTOM, "-data", "data", "Data", (char *)NULL, 0, 0, 
         &bltValuePairsOption},
+    {BLT_CONFIG_COLOR, "-disabledcolor", "disabledColor", "DisabledColor",
+       DEF_PEN_DISABLED_COLOR,
+       Blt_Offset(BarElement, builtinPen.disabledColor), 0},
     {BLT_CONFIG_SYNONYM, "-fill", "background"},
-    {BLT_CONFIG_BORDER, "-foreground", "foreground", "Foreground",
-        DEF_PEN_NORMAL_OUTLINE_COLOR, 
-        Blt_Offset(BarElement, builtinPen.outline), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_OBJ, "-foreground", "foreground", "Foreground",
+        DEF_PEN_NORMAL_OUTLINE_COLOR,
+        Blt_Offset(BarElement, builtinPen.outlineObjPtr), 0},
     {BLT_CONFIG_STRING, "-label", "label", "Label", (char *)NULL, 
         Blt_Offset(BarElement, label), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_RELIEF, "-legendrelief", "legendRelief", "LegendRelief",
-        DEF_LABEL_RELIEF, Blt_Offset(BarElement, legendRelief),
-        BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_BITMASK, "-hide", "hide", "Hide", DEF_HIDE, 
          Blt_Offset(BarElement, flags), BLT_CONFIG_DONT_SET_DEFAULT,
         (Blt_CustomOption *)HIDDEN},
@@ -401,6 +416,9 @@ static Blt_ConfigSpec barElemConfigSpecs[] = {
     {BLT_CONFIG_BITMAP, "-stipple", "stipple", "Stipple",
         DEF_NORMAL_STIPPLE, Blt_Offset(BarElement, builtinPen.stipple),
         BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_OBJ, "-stipplecolor", "stippleColor", "StippleColor",
+        DEF_PEN_STIPPLE_COLOR,
+        Blt_Offset(BarElement, builtinPen.stippleObjPtr), 0},
     {BLT_CONFIG_CUSTOM, "-styles", "styles", "Styles", DEF_STYLES, 
         Blt_Offset(BarElement, styles), 0, &bltBarStylesOption},
     {BLT_CONFIG_CUSTOM, "-tags", "tags", "Tags", DEF_TAGS, 0,
@@ -408,9 +426,9 @@ static Blt_ConfigSpec barElemConfigSpecs[] = {
     {BLT_CONFIG_ANCHOR, "-valueanchor", "valueAnchor", "ValueAnchor",
         DEF_PEN_VALUE_ANCHOR, 
         Blt_Offset(BarElement, builtinPen.valueStyle.anchor), 0},
-    {BLT_CONFIG_COLOR, "-valuecolor", "valueColor", "ValueColor",
+    {BLT_CONFIG_OBJ, "-valuecolor", "valueColor", "ValueColor",
         DEF_PEN_VALUE_COLOR, 
-        Blt_Offset(BarElement, builtinPen.valueStyle.color), 0},
+        Blt_Offset(BarElement, builtinPen.valueObjPtr), 0 },
     {BLT_CONFIG_FONT, "-valuefont", "valueFont", "ValueFont",
         DEF_PEN_VALUE_FONT, 
         Blt_Offset(BarElement, builtinPen.valueStyle.font), 0},
@@ -458,6 +476,12 @@ static ElementExtentsProc ExtentsProc;
 static ElementToPostScriptProc ActiveToPostScriptProc;
 static ElementToPostScriptProc NormalToPostScriptProc;
 static ElementSymbolToPostScriptProc SymbolToPostScriptProc;
+static ElementToPdfProc ActiveToPdfProc;
+static ElementToPdfProc NormalToPdfProc;
+static ElementSymbolToPdfProc SymbolToPdfProc;
+static ElementToSvgProc ActiveToSvgProc;
+static ElementToSvgProc NormalToSvgProc;
+static ElementSymbolToSvgProc SymbolToSvgProc;
 static ElementMapProc MapProc;
 
 /*
@@ -570,10 +594,280 @@ BarModeToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     return Tcl_NewStringObj(NameOfBarMode(mode), -1);
 }
 
+static const char *
+NextColor(Graph *graphPtr)
+{
+    static const char *autoColors[] = {
+        "#FFA4A4", "#A4FFA4", "#FFE1A4", "#ABC6FF", "#FFFFCC", "#E0A9FF",
+        "#FFB2A4", "#A4FFCB", "#FFE6CC", "#B0B9FF", "#F4FFA4", "#FFCCFF",
+        "#FFC4A4", "#b3ffe6", "#FFfBb3", "#B7B0FF", "#e6ffcc", "#FFA4EE",
+        "#FFCCb3", "#A4FFFF", "#FFCFA4", "#aacce6", "#E1FFA4", "#FFA4D7",
+        "#dFD5A4", "#ABE3FF", "#bFD4A4", "#CBACFF", "#D5FFA4", "#ffb3e8",
+        "#FFDBA4", "#ABD3FF", "#FFE9A4", "#D4ABFF", "#C4FFA4", "#FFB7B7",
+        /*old*/
+        "#3a5fcd", "#cdcd00", "#cd1076", "#0000cd", "#cd0000",
+        "#00cd00", "#009acd", "#00c5cd", "#a2b5cd", "#7ac5cd",
+        "#66cdaa", "#a2cd5a", "#cd9b9b", "#cdba96", "#cd3333",
+        "#cd6600", "#cd8c95", "#cd00cd", "#9a32cd", "#6ca6cd",
+        "#9ac0cd", "#9bcd9b", "#00cd66", "#cdc673", "#cdad00",
+        "#cd5555", "#cd853f", "#cd7054", "#cd5b45", "#cd6889",
+        "#cd69c9", "#551a8b"
+    };
+    static int numColors = sizeof(autoColors) / sizeof(char *);
+    graphPtr->nextColorIndex++;
+    if (graphPtr->nextColorIndex >= numColors) {
+        graphPtr->nextColorIndex = 0;
+    }
+    return autoColors[graphPtr->nextColorIndex];
+}
+
+static Tcl_Obj *
+NextColorObj(Graph *graphPtr)
+{
+    return Tcl_NewStringObj(NextColor(graphPtr), -1);
+}
+
 /*
  *---------------------------------------------------------------------------
  *
- * ObjToPenColors --
+ * IsDarkShadowColor --
+ *
+ *---------------------------------------------------------------------------
+ */
+INLINE static int
+IsDarkShadowColor(Tcl_Obj *objPtr)
+{
+    const char *string;
+
+    string = Tcl_GetString(objPtr);
+    if ((string[0] == 'd') && (strcmp("darkshadow", string) == 0)) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * IsLightShadowColor --
+ *
+ *---------------------------------------------------------------------------
+ */
+INLINE static int
+IsLightShadowColor(Tcl_Obj *objPtr)
+{
+    const char *string;
+
+    string = Tcl_GetString(objPtr);
+    if ((string[0] == 'l') && (strcmp("lightshadow", string) == 0)) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * IsDefaultColor --
+ *
+ *---------------------------------------------------------------------------
+ */
+INLINE static int
+IsDefaultColor(Tcl_Obj *objPtr)
+{
+    const char *string;
+
+    string = Tcl_GetString(objPtr);
+    if ((string[0] == 'd') && (strcmp("defcolor", string) == 0)) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * IsEmptyColor --
+ *
+ *---------------------------------------------------------------------------
+ */
+INLINE static int
+IsEmptyColor(Tcl_Obj *objPtr)
+{
+    int length;
+
+    Tcl_GetStringFromObj(objPtr, &length);
+    if (length == 0) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FreePenColors --
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static void
+FreePenColors(BarPen *penPtr)
+{
+    if (penPtr->fillBg != NULL) {
+        Blt_Bg_Free(penPtr->fillBg);
+    }
+    if (penPtr->outline != NULL) {
+        Tk_Free3DBorder(penPtr->outline);
+    }
+    if (penPtr->errorBarColor != NULL) {
+        Tk_FreeColor(penPtr->errorBarColor);
+    }
+    if (penPtr->valueStyle.color != NULL) {
+        Tk_FreeColor(penPtr->valueStyle.color);
+    }
+    if (penPtr->stippleColor != NULL) {
+        Tk_FreeColor(penPtr->stippleColor);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ConfigurePenColors --
+ *
+ *      Builds fill, outline, errorbar, and value color resources according
+ *      the default color and the overrides given.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+ConfigurePenColors(Tcl_Interp *interp, Tk_Window tkwin, BarPen *penPtr)
+{
+    XColor *colorPtr;
+    Tk_3DBorder border;
+    Blt_Bg bg;
+    Tcl_Obj *fillObjPtr, *outlineObjPtr, *errorObjPtr, *valueObjPtr,
+        *stippleObjPtr;
+    Blt_Pixel color, light, dark;
+    const char *colorName;
+    
+    stippleObjPtr = valueObjPtr = errorObjPtr = outlineObjPtr = fillObjPtr =
+        penPtr->colorObjPtr;
+
+    if (Blt_GetPixel(interp, Tcl_GetString(penPtr->colorObjPtr), &color)) {
+        return TCL_ERROR;
+    }
+    Blt_GetShadows(color, &light, &dark);
+    if (!IsDefaultColor(penPtr->fillObjPtr)) {
+        fillObjPtr = penPtr->fillObjPtr;
+    }
+    if (!IsDefaultColor(penPtr->outlineObjPtr)) {
+        outlineObjPtr = penPtr->outlineObjPtr;
+    }
+    if (!IsDefaultColor(penPtr->errorObjPtr)) {
+        errorObjPtr = penPtr->errorObjPtr;
+    }
+    if (!IsDefaultColor(penPtr->valueObjPtr)) {
+        valueObjPtr = penPtr->valueObjPtr;
+    }
+    if (!IsDefaultColor(penPtr->stippleObjPtr)) {
+        stippleObjPtr = penPtr->stippleObjPtr;
+    }
+    /* Allocate background */
+    if (IsEmptyColor(fillObjPtr)) {
+        bg = NULL;
+    } else {
+        const char *colorName;
+        
+        if (IsDarkShadowColor(fillObjPtr)) {
+            colorName = Blt_NameOfPixel(&dark);
+        } else if (IsLightShadowColor(fillObjPtr)) {
+            colorName = Blt_NameOfPixel(&light);
+        } else {
+            colorName = Tcl_GetString(fillObjPtr);
+        }
+        if (Blt_GetBg(interp, tkwin, colorName, &bg) != TCL_OK) {
+            fprintf(stderr, "can't get background from %s\n", colorName);
+            return TCL_ERROR;
+        }
+    }
+    if (penPtr->fillBg != NULL) {
+        Blt_Bg_Free(penPtr->fillBg);
+    }
+    penPtr->fillBg = bg;
+    /* Outline */
+    border = Tk_Alloc3DBorderFromObj(interp, tkwin, outlineObjPtr);
+    if (border == NULL) {
+        fprintf(stderr, "can't get outline from %s\n",
+                Tcl_GetString(outlineObjPtr));
+        return TCL_ERROR;
+    }
+    if (penPtr->outline != NULL) {
+        Tk_Free3DBorder(penPtr->outline);
+    }
+    penPtr->outline = border;
+    /* Error bar */
+    colorPtr = Tk_AllocColorFromObj(interp, tkwin, errorObjPtr);
+    if (colorPtr == NULL) {
+        fprintf(stderr, "can't get error color from %s\n",
+                Tcl_GetString(errorObjPtr));
+        return TCL_ERROR;
+    }
+    if (penPtr->errorBarColor != NULL) {
+        Tk_FreeColor(penPtr->errorBarColor);
+    }
+    penPtr->errorBarColor = colorPtr;
+    /* Value color */
+    colorPtr = Tk_AllocColorFromObj(interp, tkwin, valueObjPtr);
+    if (colorPtr == NULL) {
+        fprintf(stderr, "can't get value color from %s\n",
+                Tcl_GetString(valueObjPtr));
+        return TCL_ERROR;
+    }
+    if (penPtr->valueStyle.color != NULL) {
+        Tk_FreeColor(penPtr->valueStyle.color);
+    }
+    penPtr->valueStyle.color = colorPtr;
+
+    /* Stipple color */
+        
+    if (IsDarkShadowColor(stippleObjPtr)) {
+        colorName = Blt_NameOfPixel(&dark);
+    } else if (IsLightShadowColor(stippleObjPtr)) {
+        colorName = Blt_NameOfPixel(&light);
+    } else {
+        colorName = Tcl_GetString(stippleObjPtr);
+    }
+    colorPtr = Tk_GetColor(interp, tkwin, colorName);
+    if (colorPtr == NULL) {
+        fprintf(stderr, "can't get stipple color from %s\n",
+                colorName);
+        return TCL_ERROR;
+    }
+    if (penPtr->stippleColor != NULL) {
+        Tk_FreeColor(penPtr->stippleColor);
+    }
+    penPtr->stippleColor = colorPtr;
+    return TCL_OK;
+}
+
+
+/*ARGSUSED*/
+static void
+FreePenColorsProc(ClientData clientData, Display *display, char *widgRec,
+                  int offset)
+{
+    Tcl_Obj *colorObjPtr = *(Tcl_Obj **)(widgRec + offset);
+
+    Tcl_DecrRefCount(colorObjPtr);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ObjToPenColorsProc --
  *
  *      Convert the string representation of a color into a XColor pointer
  *      and sets all the pen's colors to that color.
@@ -582,48 +876,39 @@ BarModeToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
  *      The return value is a standard TCL result.  The color pointer is
  *      written into the widget record.
  *
+ * TODO
+ *      Add "auto" color.  Recognize the value hasn't changed.  
+ *      
  *---------------------------------------------------------------------------
  */
 /*ARGSUSED*/
 static int
-ObjToPenColors(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+ObjToPenColorsProc(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
                Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
 {
-    BarPen *penPtr = (BarPen *)(widgRec + offset);
-    XColor *colorPtr;
-    Tk_3DBorder border;
-    Blt_Bg bg;
+    Tcl_Obj **colorObjPtrPtr = (Tcl_Obj **)(widgRec + offset);
+    const char *string;
+    BarElement *elemPtr = (BarElement *)widgRec;
     
-    colorPtr = Tk_AllocColorFromObj(interp, tkwin, objPtr);
-    if (colorPtr == NULL) {
-        return TCL_ERROR;
+    string = Tcl_GetString(objPtr);
+    if ((string[0] == 'a') && (strcmp(string, "auto") == 0)) {
+        *colorObjPtrPtr = NextColorObj(elemPtr->obj.graphPtr);
+    } else {
+        Blt_Pixel pixel;
+        
+        if (Blt_GetPixel(interp, string, &pixel) != TCL_OK) {
+            return TCL_ERROR;
+        }
+        Tcl_IncrRefCount(objPtr);
+        *colorObjPtrPtr = objPtr;
     }
-    Blt_GetBgFromObj(interp, tkwin, objPtr, &bg);
-    Tcl_ResetResult(interp);
-    if (penPtr->fillBg != NULL) {
-        Blt_Bg_Free(penPtr->fillBg);
-    }
-    penPtr->fillBg = bg;
-    
-    border = Tk_Alloc3DBorderFromObj(interp, tkwin, objPtr);
-    Tcl_ResetResult(interp);
-    if (penPtr->outline != NULL) {
-        Tk_Free3DBorder(penPtr->outline);
-    }
-    penPtr->outline = border;
-
-    if (penPtr->errorBarColor != NULL) {
-        Tk_FreeColor(penPtr->errorBarColor);
-    }
-    penPtr->errorBarColor = colorPtr;
-
     return TCL_OK;
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * PenColorsToObj --
+ * PenColorsToObjProc --
  *
  *      Convert the color value into a string.
  *
@@ -634,109 +919,14 @@ ObjToPenColors(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
  */
 /*ARGSUSED*/
 static Tcl_Obj *
-PenColorsToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
-               char *widgRec, int offset, int flags)
+PenColorsToObjProc(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+                   char *widgRec, int offset, int flags)
 {
-    BarPen *penPtr = (BarPen *)(widgRec + offset);
+    Tcl_Obj *colorObjPtr = *(Tcl_Obj **)(widgRec + offset);
 
-    return Tcl_NewStringObj(Tk_NameOfColor(penPtr->errorBarColor), -1);
+    Tcl_IncrRefCount(colorObjPtr);
+    return colorObjPtr;
 }
-
-/*
- *---------------------------------------------------------------------------
- *
- * FreeBackground --
- *
- *---------------------------------------------------------------------------
- */
-/*ARGSUSED*/
-static void
-FreeBackground(ClientData clientData, Display *display, char *widgRec,
-               int offset)
-{
-    BarPen *penPtr = (BarPen *)(widgRec + offset);
-
-    if (penPtr->brush != NULL) {
-        Blt_FreeBrush(penPtr->brush);
-        penPtr->brush = NULL;
-    }
-    if (penPtr->fillBg != NULL) {
-        Blt_Bg_Free(penPtr->fillBg);
-        penPtr->fillBg = NULL;
-    }
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * ObjToBackground --
- *
- *---------------------------------------------------------------------------
- */
-/*ARGSUSED*/
-static int
-ObjToBackground(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
-                Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
-{
-    BarPen *penPtr = (BarPen *)(widgRec + offset);
-    Blt_Bg bg;
-    Blt_PaintBrush brush;
-    const char *string;
-    int length;
-
-    string = Tcl_GetStringFromObj(objPtr, &length);
-    /* Handle NULL string.  */
-    if (length == 0) {
-        FreeBackground(clientData, Tk_Display(tkwin), widgRec, offset);
-        return TCL_OK;
-    }
-    /* First try as a background */
-    if (Blt_GetBgFromObj(interp, tkwin, objPtr, &bg) == TCL_OK) {
-        FreeBackground(clientData, Tk_Display(tkwin), widgRec, offset);
-        penPtr->fillBg = bg;
-    } else if (Blt_GetPaintBrushFromObj(interp, objPtr, &brush) == TCL_OK) {
-        FreeBackground(clientData, Tk_Display(tkwin), widgRec, offset);
-        penPtr->brush = brush;
-    } else {
-        Tcl_ResetResult(interp);
-        Tcl_AppendResult(interp, "bad color argument \"", string,
-                "\": should be a color name, background, or paintbrush",
-                (char *)NULL);
-        return TCL_ERROR;
-    }
-    return TCL_OK;
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * BackgroundToObj --
- *
- *      Returns the mode style string based upon the mode flags.
- *
- * Results:
- *      The mode style string is returned.
- *
- *---------------------------------------------------------------------------
- */
-/*ARGSUSED*/
-static Tcl_Obj *
-BackgroundToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
-                char *widgRec, int offset, int flags)
-{
-    BarPen *penPtr = (BarPen *)(widgRec + offset);
-    const char *string;
-    
-    if (penPtr->fillBg != NULL) {
-        string = Blt_Bg_Name(penPtr->fillBg);
-    } else if (penPtr->brush != NULL) {
-        string = Blt_GetBrushName(penPtr->brush);
-    } else {
-        string = "";
-    }
-    return Tcl_NewStringObj(string, -1);
-}
-
 
 /* 
  * Zero out the style's number of bars and errorbars. 
@@ -764,25 +954,23 @@ ConfigurePen(Graph *graphPtr, BarPen *penPtr)
     GC newGC;
     int screenNum;
 
+    if (ConfigurePenColors(graphPtr->interp, graphPtr->tkwin, penPtr)
+        != TCL_OK) {
+        return TCL_ERROR;
+    }
     screenNum = Tk_ScreenNumber(graphPtr->tkwin);
-
     newGC = NULL;
     gcMask = GCForeground | GCBackground;
     gcValues.foreground = BlackPixel(graphPtr->display, screenNum);
     gcValues.background = WhitePixel(graphPtr->display, screenNum);
-    if (((penPtr->fillBg != NULL) || (penPtr->outline != NULL)) &&
-        (penPtr->stipple != None)) {
+    if (penPtr->stipple != None) {
 
 	gcValues.fill_style = FillStippled;
         if (penPtr->fillBg != NULL) {
-            gcValues.foreground = Blt_Bg_BorderColor(penPtr->fillBg)->pixel;
-            if (penPtr->outline != NULL) {
-                gcValues.fill_style = FillOpaqueStippled;
-            }
+            gcValues.background = Blt_Bg_BorderColor(penPtr->fillBg)->pixel;
+            gcValues.fill_style = FillOpaqueStippled;
         } 
-        if (penPtr->outline != NULL) {
-            gcValues.background = Tk_3DBorderColor(penPtr->outline)->pixel;
-        }
+        gcValues.foreground = penPtr->stippleColor->pixel;
         /* Handle old-style -stipple specially. */
         gcValues.stipple = penPtr->stipple;
         gcMask |= (GCStipple | GCFillStyle);
@@ -810,6 +998,7 @@ ConfigurePen(Graph *graphPtr, BarPen *penPtr)
 static void
 DestroyPen(Graph *graphPtr, BarPen *penPtr)
 {
+    FreePenColors(penPtr);
     Blt_Ts_FreeStyle(graphPtr->display, &penPtr->valueStyle);
     if (penPtr->fillGC != NULL) {
         Tk_FreeGC(graphPtr->display, penPtr->fillGC);
@@ -850,18 +1039,18 @@ InitPen(BarPen *penPtr)
 }
 
 Pen *
-Blt_CreateBarPen(Graph *graphPtr, Blt_HashEntry *hPtr)
+Blt_Graph_CreateBarPen(Graph *graphPtr, Blt_HashEntry *hPtr)
 {
     BarPen *penPtr;
 
     penPtr = Blt_AssertCalloc(1, sizeof(BarPen));
     InitPen(penPtr);
     penPtr->opacity = 100.0;
-    penPtr->name = Blt_GetHashKey(&graphPtr->penTable, hPtr);
-    penPtr->graphPtr = graphPtr;
-    penPtr->classId = CID_ELEM_BAR;
+    penPtr->obj.name = Blt_GetHashKey(&graphPtr->penTable, hPtr);
+    penPtr->obj.graphPtr = graphPtr;
+    penPtr->obj.classId = CID_ELEM_BAR;
     penPtr->hashPtr = hPtr;
-    if (strcmp(penPtr->name, "activeBar") == 0) {
+    if (strcmp(penPtr->obj.name, "activeBar") == 0) {
         penPtr->flags = ACTIVE_PEN;
     }
     Blt_SetHashValue(hPtr, penPtr);
@@ -963,9 +1152,9 @@ ConfigureProc(Graph *graphPtr, Element *basePtr)
 
     if (Blt_ConfigModified(elemPtr->configSpecs, "-barwidth", "-*data",
             "-map*", "-label", "-hide", "-x", "-y", (char *)NULL)) {
-        elemPtr->flags |= MAP_ITEM;
+        elemPtr->flags |= MAP_PENDING;
         graphPtr->flags |= RESET_AXES;
-        Blt_EventuallyRedrawGraph(graphPtr);
+        Blt_Graph_EventuallyRedraw(graphPtr);
     }
     return TCL_OK;
 }
@@ -1010,7 +1199,7 @@ ExtentsProc(Element *basePtr)
     }
     /* Warning: You get what you deserve if the x-axis is logScale */
     if (IsLogScale(elemPtr->axes.x)) {
-        exts.left = Blt_FindElemValuesMinimum(&elemPtr->x, DBL_MIN) + 
+        exts.left = Blt_Graph_FindElemValuesMinimum(&elemPtr->x, DBL_MIN) + 
             middle;
     }
     /* Fix y-min limits for barchart */
@@ -1058,7 +1247,7 @@ ExtentsProc(Element *basePtr)
             double left;
             
             if ((elemPtr->xLow.min <= 0.0) && (IsLogScale(elemPtr->axes.x))) {
-                left = Blt_FindElemValuesMinimum(&elemPtr->xLow, DBL_MIN);
+                left = Blt_Graph_FindElemValuesMinimum(&elemPtr->xLow, DBL_MIN);
             } else {
                 left = elemPtr->xLow.min;
             }
@@ -1100,7 +1289,7 @@ ExtentsProc(Element *basePtr)
             double top;
             
             if ((elemPtr->yLow.min <= 0.0) && (IsLogScale(elemPtr->axes.y))) {
-                top = Blt_FindElemValuesMinimum(&elemPtr->yLow, DBL_MIN);
+                top = Blt_Graph_FindElemValuesMinimum(&elemPtr->yLow, DBL_MIN);
             } else {
                 top = elemPtr->yLow.min;
             }
@@ -1432,7 +1621,7 @@ ResetElement(BarElement *elemPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_MapErrorBars --
+ * MapErrorBars --
  *
  *      Creates two arrays of points and pen indices, filled with the
  *      screen coordinates of the visible
@@ -1451,7 +1640,7 @@ MapErrorBars(Graph *graphPtr, BarElement *elemPtr, BarStyle **dataToStyle)
     int n, numPoints;
     Region2d reg;
 
-    Blt_GraphExtents(elemPtr, &reg);
+    Blt_Graph_Extents(elemPtr, &reg);
     numPoints = NUMBEROFPOINTS(elemPtr);
     if (elemPtr->xError.numValues > 0) {
         n = MIN(elemPtr->xError.numValues, numPoints);
@@ -1487,8 +1676,8 @@ MapErrorBars(Graph *graphPtr, BarElement *elemPtr, BarStyle **dataToStyle)
                 if ((FINITE(high)) && (FINITE(low)))  {
                     Point2d p, q;
 
-                    p = Blt_Map2D(graphPtr, high, y, &elemPtr->axes);
-                    q = Blt_Map2D(graphPtr, low, y, &elemPtr->axes);
+                    p = Blt_Graph_Map2D(graphPtr, high, y, &elemPtr->axes);
+                    q = Blt_Graph_Map2D(graphPtr, low, y, &elemPtr->axes);
                     segPtr->p = p;
                     segPtr->q = q;
                     if (Blt_LineRectClip(&reg, &segPtr->p, &segPtr->q)) {
@@ -1552,8 +1741,8 @@ MapErrorBars(Graph *graphPtr, BarElement *elemPtr, BarStyle **dataToStyle)
                 if ((FINITE(high)) && (FINITE(low)))  {
                     Point2d p, q;
                     
-                    p = Blt_Map2D(graphPtr, x, high, &elemPtr->axes);
-                    q = Blt_Map2D(graphPtr, x, low, &elemPtr->axes);
+                    p = Blt_Graph_Map2D(graphPtr, x, high, &elemPtr->axes);
+                    q = Blt_Graph_Map2D(graphPtr, x, low, &elemPtr->axes);
                     segPtr->p = p;
                     segPtr->q = q;
                     if (Blt_LineRectClip(&reg, &segPtr->p, &segPtr->q)) {
@@ -1634,6 +1823,7 @@ MapProc(Graph *graphPtr, Element *basePtr)
         ? elemPtr->barWidth : graphPtr->barWidth;
     baseline = (IsLogScale(elemPtr->axes.y)) ? 1.0 : graphPtr->baseline;
     barOffset = (IsTimeScale(elemPtr->axes.x)) ? 0.0 : barWidth * 0.5;
+    barOffset = barWidth * 0.5;
     /*
      * Create an array of bars representing the screen coordinates of all
      * the segments in the bar.
@@ -1729,8 +1919,8 @@ MapProc(Graph *graphPtr, Element *basePtr)
          * Get the two corners of the bar segment and compute the rectangle.
          */
         ybot = c2.y;
-        c1 = Blt_Map2D(graphPtr, c1.x, c1.y, &elemPtr->axes);
-        c2 = Blt_Map2D(graphPtr, c2.x, c2.y, &elemPtr->axes);
+        c1 = Blt_Graph_Map2D(graphPtr, c1.x, c1.y, &elemPtr->axes);
+        c2 = Blt_Graph_Map2D(graphPtr, c2.x, c2.y, &elemPtr->axes);
         if ((ybot == 0.0) && (IsLogScale(elemPtr->axes.y))) {
             c2.y = graphPtr->y2;
         }
@@ -1757,6 +1947,7 @@ MapProc(Graph *graphPtr, Element *basePtr)
         } else {
             left = top = 0;
             bottom = right = 10000;
+#ifdef notdef
             /* Shouldn't really have a call to Tk_Width or Tk_Height in
              * mapping routine.  We only want to clamp the bar segment to
              * the size of the window if we're actually mapped onscreen. */
@@ -1766,6 +1957,7 @@ MapProc(Graph *graphPtr, Element *basePtr)
             if (Tk_Width(graphPtr->tkwin) > 1) {
                 right = Tk_Width(graphPtr->tkwin);
             }
+#endif
         }
 
         CLAMP(c1.y, top, bottom);
@@ -1826,7 +2018,7 @@ MapProc(Graph *graphPtr, Element *basePtr)
             stylePtr->errorBarCapWidth /= 2;
         }
     }
-    dataToStyle = (BarStyle **)Blt_StyleMap((Element *)elemPtr);
+    dataToStyle = (BarStyle **)Blt_Graph_StyleMap((Element *)elemPtr);
     if (((elemPtr->yHigh.numValues > 0) && (elemPtr->yLow.numValues > 0)) ||
         ((elemPtr->xHigh.numValues > 0) && (elemPtr->xLow.numValues > 0)) ||
         (elemPtr->xError.numValues > 0) || (elemPtr->yError.numValues > 0)) {
@@ -1855,33 +2047,26 @@ MapProc(Graph *graphPtr, Element *basePtr)
  */
 /*ARGSUSED*/
 static void
-DrawSymbolProc(Graph *graphPtr, Drawable drawable, Element *basePtr, 
-               int x, int y, int size)
+DrawSymbolProc(Graph *graphPtr, Drawable drawable, int x, int y,
+               Pen *basePenPtr, int size, ClientData clientData)
 {
-    BarElement *elemPtr = (BarElement *)basePtr;
-    BarPen *penPtr;
+    BarPen *penPtr = (BarPen *)basePenPtr;
     int radius;
 
-    penPtr = NORMALPEN(elemPtr);
-    if ((penPtr->fillBg == NULL) && (penPtr->outline == NULL)) {
-        return;
-    }
+    size += 4;
     radius = (size / 2);
-    size--;
 
     x -= radius;
     y -= radius;
-    if (penPtr->fillBg != NULL) {
-        XSetTSOrigin(graphPtr->display, penPtr->fillGC, x, y);
-        if (penPtr->stipple != None) {
-            XFillRectangle(graphPtr->display, drawable, penPtr->fillGC, x, y, 
-                           size, size);
-        } else {
-            Blt_Bg_FillRectangle(graphPtr->tkwin, drawable, penPtr->fillBg, 
-                x, y, size, size, 0, TK_RELIEF_FLAT);
-        }
-        XSetTSOrigin(graphPtr->display, penPtr->fillGC, 0, 0);
+    XSetTSOrigin(graphPtr->display, penPtr->fillGC, x, y);
+    if (penPtr->stipple != None) {
+        XFillRectangle(graphPtr->display, drawable, penPtr->fillGC, x, y, 
+                       size, size);
+    } else if (penPtr->fillBg != NULL) {
+        Blt_Bg_FillRectangle(graphPtr->tkwin, drawable, penPtr->fillBg, 
+                             x, y, size, size, 0, TK_RELIEF_FLAT);
     }
+    XSetTSOrigin(graphPtr->display, penPtr->fillGC, 0, 0);
     if (penPtr->outline != NULL) {
         Tk_Draw3DRectangle(graphPtr->tkwin, drawable, penPtr->outline, x, y, 
                 size, size, penPtr->borderWidth, penPtr->relief);
@@ -1900,7 +2085,7 @@ GradientCalcProc(ClientData clientData, int x, int y, double *valuePtr)
     
     graphPtr = elemPtr->obj.graphPtr;
     axisPtr = elemPtr->zAxisPtr;
-    p = Blt_InvMap2D(graphPtr, x, y, &elemPtr->axes);
+    p = Blt_Graph_InvMap2D(graphPtr, x, y, &elemPtr->axes);
     if (axisPtr->obj.classId == CID_AXIS_Y) {
         s = p.y;
     } else if (axisPtr->obj.classId == CID_AXIS_X) {
@@ -1986,7 +2171,7 @@ DrawColorRectangle(Graph *graphPtr, Drawable drawable, Blt_Painter painter,
 /*
  *---------------------------------------------------------------------------
  *
- * DrawSegments --
+ * DrawBarSegments --
  *
  *      Draws each of the rectangular segments for the element.
  *
@@ -1996,8 +2181,8 @@ DrawColorRectangle(Graph *graphPtr, Drawable drawable, Blt_Painter painter,
  *---------------------------------------------------------------------------
  */
 static void
-DrawSegments(Graph *graphPtr, Drawable drawable, BarPen *penPtr,
-             BarElement *elemPtr, XRectangle *bars, int numBars)
+DrawBarSegments(Graph *graphPtr, Drawable drawable, BarPen *penPtr,
+                BarElement *elemPtr, XRectangle *bars, int numBars)
 {
     TkRegion rgn;
     XRectangle clip;
@@ -2015,18 +2200,18 @@ DrawSegments(Graph *graphPtr, Drawable drawable, BarPen *penPtr,
     painter = NULL;                     /* Suppress compiler warning. */
     relief = (penPtr->relief == TK_RELIEF_SOLID) ?
         TK_RELIEF_FLAT: penPtr->relief;
+    if (penPtr->stipple != None) {
+        Blt_PushClipRegion(graphPtr->display, penPtr->fillGC, rgn, 
+                           INTERSECT_REGIONS);
+    }
     if (penPtr->fillBg != NULL) {
-        if (penPtr->stipple != None) {
-            Blt_PushClipRegion(graphPtr->display, penPtr->fillGC, rgn, 
-                               INTERSECT_REGIONS);
-        }
         Blt_Bg_SetClipRegion(graphPtr->tkwin, penPtr->fillBg, rgn);
     }
     if (penPtr->brush != NULL) {
         painter = Blt_GetPainter(graphPtr->tkwin, 1.0);
         Blt_SetPainterClipRegion(painter, rgn);
     }
-    if (penPtr->outline != NULL) {
+    if (penPtr->borderWidth > 0) {
         Blt_3DBorder_SetClipRegion(graphPtr->tkwin, penPtr->outline, rgn);
     }
     for (i = 0; i < numBars; i++) {
@@ -2044,7 +2229,7 @@ DrawSegments(Graph *graphPtr, Drawable drawable, BarPen *penPtr,
             Blt_Bg_FillRectangle(graphPtr->tkwin, drawable, penPtr->fillBg,
                 r->x, r->y, r->width, r->height, 0, TK_RELIEF_FLAT);
         }
-        if ((penPtr->outline != NULL) && (penPtr->borderWidth > 0)) {
+        if (penPtr->borderWidth > 0) {
             Tk_Draw3DRectangle(graphPtr->tkwin, drawable, penPtr->outline, 
                 r->x, r->y, r->width, r->height, penPtr->borderWidth, relief);
         }
@@ -2052,10 +2237,10 @@ DrawSegments(Graph *graphPtr, Drawable drawable, BarPen *penPtr,
     if (penPtr->brush != NULL) {
         Blt_UnsetPainterClipRegion(painter);
     }
-    if (penPtr->fillBg) {
+    if (penPtr->fillBg != NULL) {
         Blt_Bg_UnsetClipRegion(graphPtr->tkwin, penPtr->fillBg);
     }
-    if (penPtr->outline != NULL) {
+    if (penPtr->borderWidth > 0) {
         Blt_3DBorder_UnsetClipRegion(graphPtr->tkwin, penPtr->outline);
     }
     if (penPtr->fillGC != None) {
@@ -2125,7 +2310,6 @@ DrawValues(Graph *graphPtr, Drawable drawable, BarElement *elemPtr,
     }
 }
 
-
 /*
  *---------------------------------------------------------------------------
  *
@@ -2162,7 +2346,7 @@ DrawNormalProc(Graph *graphPtr, Drawable drawable, Element *basePtr)
         stylePtr = Blt_Chain_GetValue(link);
         penPtr = stylePtr->penPtr;
         if (stylePtr->numBars > 0) {
-            DrawSegments(graphPtr, drawable, penPtr, elemPtr, stylePtr->bars,
+            DrawBarSegments(graphPtr, drawable, penPtr, elemPtr, stylePtr->bars,
                 stylePtr->numBars);
         }
         if ((stylePtr->xeb.length > 0) && (penPtr->errorBarShow & SHOW_X)) {
@@ -2212,16 +2396,16 @@ DrawActiveProc(Graph *graphPtr, Drawable drawable, Element *basePtr)
             if (elemPtr->flags & ACTIVE_PENDING) {
                 MapActive(elemPtr);
             }
-            DrawSegments(graphPtr, drawable, penPtr, elemPtr, 
-                         elemPtr->activeRects, elemPtr->numActive);
+            DrawBarSegments(graphPtr, drawable, penPtr, elemPtr, 
+                            elemPtr->activeRects, elemPtr->numActive);
             if (penPtr->valueShow != SHOW_NONE) {
                 DrawValues(graphPtr, drawable, elemPtr, penPtr, 
                         elemPtr->activeRects, elemPtr->numActive, 
                         elemPtr->activeToData);
             }
         } else if (elemPtr->numActiveIndices < 0) {
-            DrawSegments(graphPtr, drawable, penPtr, elemPtr, elemPtr->bars, 
-                         elemPtr->numBars);
+            DrawBarSegments(graphPtr, drawable, penPtr, elemPtr, elemPtr->bars, 
+                            elemPtr->numBars);
             if (penPtr->valueShow != SHOW_NONE) {
                 DrawValues(graphPtr, drawable, elemPtr, penPtr, 
                         elemPtr->bars, elemPtr->numBars, elemPtr->barToData);
@@ -2233,7 +2417,7 @@ DrawActiveProc(Graph *graphPtr, Drawable drawable, Element *basePtr)
 /*
  *---------------------------------------------------------------------------
  *
- * SymbolToPostScript --
+ * SymbolToPostScriptProc --
  *
  *      Draw a symbol centered at the given x,y window coordinate based
  *      upon the element symbol type and size.
@@ -2249,41 +2433,45 @@ DrawActiveProc(Graph *graphPtr, Drawable drawable, Element *basePtr)
  */
 /*ARGSUSED*/
 static void
-SymbolToPostScriptProc(Graph *graphPtr, Blt_Ps ps, Element *basePtr,
-                       double x, double y, int size)
+SymbolToPostScriptProc(Blt_Ps ps, double x, double y, Pen *basePenPtr,
+                       int symbolSize)
 {
-    BarElement *elemPtr = (BarElement *)basePtr;
-    BarPen *penPtr;
+    BarPen *penPtr = (BarPen *)basePenPtr;
+    double r, o, a, size;
+    int xdpi, ydpi;
+    Graph *graphPtr;
 
-    penPtr = NORMALPEN(elemPtr);
-    if ((penPtr->fillBg == NULL) && (penPtr->outline == NULL)) {
-        return;
+    graphPtr = Blt_Ps_GetClientData(ps);
+    Blt_ScreenDPI(graphPtr->tkwin, &xdpi, &ydpi);
+    size = (symbolSize / (double)xdpi) * 300.0;
+    r = size * 0.5;
+#define COS45           0.7071067
+#define SIN45           0.7071067
+    a = r * COS45;
+    o = r * SIN45;
+    size = a + o;
+    
+    if (penPtr->fillBg != NULL) {
+        Blt_Ps_XSetBackground(ps, Blt_Bg_BorderColor(penPtr->fillBg));
+        Blt_Ps_Rectangle(ps, x-a, y-o, a+a, o+o);
+        Blt_Ps_Format(ps,
+                       "gsave fill grestore\n");
     }
-    /*
-     * Build a PostScript procedure to draw the fill and outline of the
-     * symbol after the path of the symbol shape has been formed.
-     */
-    Blt_Ps_Append(ps, "\n"
-                  "/DrawSymbolProc {\n"
-                  "gsave\n    ");
-    if (penPtr->stipple != None) {
-        if (penPtr->fillBg != NULL) {
-            Blt_Ps_XSetBackground(ps, Blt_Bg_BorderColor(penPtr->fillBg));
-            Blt_Ps_Append(ps, "    gsave fill grestore\n    ");
-        }
-        if (penPtr->outline != NULL) {
-            Blt_Ps_XSetForeground(ps, Tk_3DBorderColor(penPtr->outline));
-        } else {
-            Blt_Ps_XSetForeground(ps, Blt_Bg_BorderColor(penPtr->fillBg));
-        }
-        Blt_Ps_XSetStipple(ps, graphPtr->display, penPtr->stipple);
-    } else if (penPtr->outline != NULL) {
-        Blt_Ps_XSetForeground(ps, Tk_3DBorderColor(penPtr->outline));
-        Blt_Ps_Append(ps, "    fill\n");
+    if ((penPtr->stipple != None) && (penPtr->stippleColor != NULL)) {
+        Graph *graphPtr;
+        
+        graphPtr = Blt_Ps_GetClientData(ps);
+        Blt_Ps_Append(ps, "    ");
+        Blt_Ps_XSetForeground(ps, penPtr->stippleColor);
+        Blt_Ps_StippleFill(ps, graphPtr->display, penPtr->stipple);
     }
-    Blt_Ps_Append(ps, "  grestore\n");
-    Blt_Ps_Append(ps, "} def\n\n");
-    Blt_Ps_Format(ps, "%g %g %d Sq\n", x, y, size);
+
+    if (penPtr->borderWidth > 0) {
+        Blt_Ps_Format(ps, "%% x=%g y=%g size=%g, bw=%d\n", x, y, size, penPtr->borderWidth);
+        Blt_Ps_Draw3DRectangle(ps, penPtr->outline,
+                               x - (size * 0.5), y - (size * 0.5), size, size,
+                               penPtr->borderWidth, penPtr->relief);
+    }
 }
 
 static void
@@ -2292,9 +2480,6 @@ SegmentsToPostScript(Graph *graphPtr, Blt_Ps ps, BarPen *penPtr,
 {
     int i;
 
-    if ((penPtr->fillBg == NULL) && (penPtr->outline == NULL)) {
-        return;
-    }
     for (i = 0; i < numBars; i++) {
         XRectangle *r;
         
@@ -2302,27 +2487,19 @@ SegmentsToPostScript(Graph *graphPtr, Blt_Ps ps, BarPen *penPtr,
         if ((r->width < 1) || (r->height < 1)) {
             continue;
         }
-        if (penPtr->stipple != None) {
-            Blt_Ps_Rectangle(ps, r->x, r->y, r->width-1, r->height-1);
-            if (penPtr->fillBg != NULL) {
-                Blt_Ps_XSetBackground(ps, Blt_Bg_BorderColor(penPtr->fillBg));
-                Blt_Ps_Append(ps, "gsave fill grestore\n");
-            }
-            if (penPtr->outline != NULL) {
-                Blt_Ps_XSetForeground(ps, Tk_3DBorderColor(penPtr->outline));
-            } else {
-                Blt_Ps_XSetForeground(ps,Blt_Bg_BorderColor(penPtr->fillBg));
-            }
-            Blt_Ps_XSetStipple(ps, graphPtr->display, penPtr->stipple);
-        } else if (penPtr->outline != NULL) {
-        Blt_Ps_XSetForeground(ps, Tk_3DBorderColor(penPtr->outline));
-            Blt_Ps_XFillRectangle(ps, (double)r->x, (double)r->y, 
-                (int)r->width - 1, (int)r->height - 1);
+        Blt_Ps_Rectangle(ps, (double)r->x, (double)r->y,
+                         (double)r->width-1, (double)r->height-1);
+        if (penPtr->fillBg != NULL) {
+            Blt_Ps_XSetBackground(ps, Blt_Bg_BorderColor(penPtr->fillBg));
+            Blt_Ps_Append(ps, "gsave fill grestore\n");
         }
-        if ((penPtr->fillBg != NULL) && (penPtr->borderWidth > 0) && 
-            (penPtr->relief != TK_RELIEF_FLAT)) {
+        if (penPtr->stipple != None) {
+            Blt_Ps_XSetForeground(ps, penPtr->stippleColor);
+            Blt_Ps_StippleFill(ps, graphPtr->display, penPtr->stipple);
+        }
+        if ((penPtr->borderWidth > 0) && (penPtr->relief != TK_RELIEF_FLAT)) {
             Blt_Ps_Draw3DRectangle(ps, Blt_Bg_Border(penPtr->fillBg), 
-                (double)r->x, (double)r->y, (int)r->width, (int)r->height,
+                (double)r->x, (double)r->y, (double)r->width, (double)r->height,
                 penPtr->borderWidth, penPtr->relief);
         }
     }
@@ -2483,6 +2660,493 @@ NormalToPostScriptProc(Graph *graphPtr, Blt_Ps ps, Element *basePtr)
     }
 }
 
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * SymbolToPdfProc --
+ *
+ *      Print a symbol centered at the given x,y window coordinate based
+ *      upon the element symbol type and size.
+ *
+ *  bg  fg  color stipple
+ *  no  no  yes   no      Solid color bar.
+ *  yes no  yes   no      bg background, color outline.
+ *  no  yes yes   no      color background, fg outline.
+ *  yes yes yes   no      bg background, fg outline.
+ *  no  no  yes   yes     Solid color bar. Stipple is ignored.
+ *  yes no  yes   no      bg background, color outline, color stipple.
+ *  no  yes yes   no      color background, fg outline, fg stipple.
+ *  yes yes yes   no      bg background, fg outline, fg stipple.
+ *  
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static void
+SymbolToPdfProc(Blt_Pdf pdf, double x, double y, Pen *basePenPtr, int size)
+{
+    BarPen *penPtr = (BarPen *)basePenPtr;
+    double s;
+
+    s = (double)size;
+    x -= s * 0.5;
+    y -= s * 0.5;
+
+    if (penPtr->fillBg != NULL) {
+        /* Solid background of symbol. */
+        Blt_Pdf_SetFillColor(pdf, Blt_Bg_BorderColor(penPtr->fillBg));
+        Blt_Pdf_Rectangle(pdf, x, y, s, s);
+        Blt_Pdf_Append(pdf, "  f\n");
+    }
+    if (penPtr->stipple != None) {
+        Graph *graphPtr;
+        
+        graphPtr = Blt_Pdf_GetClientData(pdf);
+        Blt_Pdf_SetStipple(pdf, graphPtr->display, penPtr->stipple,
+                           penPtr->stippleColor);
+        Blt_Pdf_Rectangle(pdf, x, y, s, s);
+        Blt_Pdf_Append(pdf, "  f\n");
+    } 
+    if (penPtr->borderWidth > 0) {
+        Blt_Pdf_Format(pdf, "%% x=%g y=%g size=%g, bw=%d\n",
+                       x, y, s, penPtr->borderWidth);
+        Blt_Pdf_Draw3DRectangle(pdf, penPtr->outline, x, y, s, s,
+                penPtr->borderWidth, penPtr->relief);
+    }
+}
+
+static void
+SegmentsToPdf(Graph *graphPtr, Blt_Pdf pdf, BarPen *penPtr, 
+              XRectangle *bars, int numBars)
+{
+    int i;
+    
+    for (i = 0; i < numBars; i++) {
+        XRectangle *r;
+        
+        r = bars + i;
+        if ((r->width < 1) || (r->height < 1)) {
+            continue;
+        }
+        if (penPtr->fillBg != NULL) {
+            Blt_Pdf_SetFillColor(pdf, Blt_Bg_BorderColor(penPtr->fillBg));
+            Blt_Pdf_Rectangle(pdf, (double)r->x, (double)r->y,
+                              (double)r->width-1, (double)r->height-1);
+            Blt_Pdf_Append(pdf, "  f\n");
+        }
+        if (penPtr->stipple != None) {
+            Blt_Pdf_SetStipple(pdf, graphPtr->display, penPtr->stipple,
+                penPtr->stippleColor);
+            Blt_Pdf_Rectangle(pdf, (double)r->x, (double)r->y,
+                              (double)r->width-1, (double)r->height-1);
+            Blt_Pdf_Append(pdf, "  f\n");
+        }
+        if ((penPtr->borderWidth > 0) && (penPtr->relief != TK_RELIEF_FLAT)) {
+            Blt_Pdf_Draw3DRectangle(pdf, Blt_Bg_Border(penPtr->fillBg), 
+                (double)r->x, (double)r->y, (double)r->width, (double)r->height,
+                penPtr->borderWidth, penPtr->relief);
+        }
+    }
+}
+
+static void
+ValuesToPdf(Graph *graphPtr, Blt_Pdf pdf, BarElement *elemPtr, BarPen *penPtr,
+            XRectangle *bars, int numBars, int *barToData)
+{
+    XRectangle *rp, *rend;
+    int count;
+    const char *fmt;
+    
+    count = 0;
+    fmt = penPtr->valueFormat;
+    if (fmt == NULL) {
+        fmt = "%g";
+    }
+    for (rp = bars, rend = rp + numBars; rp < rend; rp++) {
+        double x, y;
+        Point2d anchorPos;
+        char string[TCL_DOUBLE_SPACE * 2 + 2];
+
+        x = elemPtr->x.values[barToData[count]];
+        y = elemPtr->y.values[barToData[count]];
+        count++;
+        if (penPtr->valueShow == SHOW_X) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, x); 
+        } else if (penPtr->valueShow == SHOW_Y) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, y); 
+        } else if (penPtr->valueShow == SHOW_BOTH) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, x);
+            strcat(string, ",");
+            Blt_FmtString(string + strlen(string), TCL_DOUBLE_SPACE, fmt, y);
+        }
+        if (graphPtr->flags & INVERTED) {
+            anchorPos.y = rp->y + rp->height * 0.5;
+            anchorPos.x = rp->x + rp->width;
+            if (x < graphPtr->baseline) {
+                anchorPos.x -= rp->width;
+            } 
+        } else {
+            anchorPos.x = rp->x + rp->width * 0.5;
+            anchorPos.y = rp->y;
+            if (y < graphPtr->baseline) {                       
+                anchorPos.y += rp->height;
+            }
+        }
+        Blt_Pdf_DrawText(pdf, string, &penPtr->valueStyle, anchorPos.x, 
+                anchorPos.y);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ActiveToPdfProc --
+ *
+ *      Similar to the NormalToPostScript procedure, generates PostScript
+ *      commands to display the bars representing the active bar segments
+ *      of the element.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      PostScript pen width, dashes, and color settings are changed.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static void
+ActiveToPdfProc(Graph *graphPtr, Blt_Pdf pdf, Element *basePtr)
+{
+    BarElement *elemPtr = (BarElement *)basePtr;
+
+    if (elemPtr->activePenPtr != NULL) {
+        BarPen *penPtr = elemPtr->activePenPtr;
+        
+        if (elemPtr->numActiveIndices > 0) {
+            if (elemPtr->flags & ACTIVE_PENDING) {
+                MapActive(elemPtr);
+            }
+            SegmentsToPdf(graphPtr, pdf, penPtr, elemPtr->activeRects,
+                elemPtr->numActive);
+            if (penPtr->valueShow != SHOW_NONE) {
+                ValuesToPdf(graphPtr, pdf, elemPtr, penPtr, 
+                        elemPtr->activeRects, elemPtr->numActive, 
+                        elemPtr->activeToData);
+            }
+        } else if (elemPtr->numActiveIndices < 0) {
+            SegmentsToPdf(graphPtr, pdf, penPtr, elemPtr->bars, 
+                elemPtr->numBars);
+            if (penPtr->valueShow != SHOW_NONE) {
+                ValuesToPdf(graphPtr, pdf, elemPtr, penPtr, 
+                   elemPtr->bars, elemPtr->numBars, elemPtr->barToData);
+            }
+        }
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * NormalToPdfProc --
+ *
+ *      Generates PostScript commands to form the bars representing the
+ *      segments of the bar element.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      PostScript pen width, dashes, and color settings are changed.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static void
+NormalToPdfProc(Graph *graphPtr, Blt_Pdf pdf, Element *basePtr)
+{
+    BarElement *elemPtr = (BarElement *)basePtr;
+    Blt_ChainLink link;
+    int count;
+
+    count = 0;
+    for (link = Blt_Chain_FirstLink(elemPtr->styles); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        BarStyle *stylePtr;
+        BarPen *penPtr;
+        XColor *colorPtr;
+
+        stylePtr = Blt_Chain_GetValue(link);
+        penPtr = stylePtr->penPtr;
+        if (stylePtr->numBars > 0) {
+            SegmentsToPdf(graphPtr, pdf, penPtr, stylePtr->bars,
+                          stylePtr->numBars);
+        }
+        colorPtr = penPtr->errorBarColor;
+        if ((stylePtr->xeb.length > 0) && (penPtr->errorBarShow & SHOW_X)) {
+            Blt_Pdf_XSetLineAttributes(pdf, colorPtr, penPtr->errorBarLineWidth, 
+                NULL, CapButt, JoinMiter);
+            Blt_Pdf_DrawSegments2d(pdf, stylePtr->xeb.length, 
+                stylePtr->xeb.segments);
+        }
+        if ((stylePtr->yeb.length > 0) && (penPtr->errorBarShow & SHOW_Y)) {
+            Blt_Pdf_XSetLineAttributes(pdf, colorPtr, penPtr->errorBarLineWidth,
+                NULL, CapButt, JoinMiter);
+            Blt_Pdf_DrawSegments2d(pdf, stylePtr->yeb.length, 
+                                   stylePtr->yeb.segments);
+        }
+        if (penPtr->valueShow != SHOW_NONE) {
+            ValuesToPdf(graphPtr, pdf, elemPtr, penPtr, stylePtr->bars, 
+                        stylePtr->numBars, elemPtr->barToData + count);
+        }
+        count += stylePtr->numBars;
+    }
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * SymbolToSvgProc --
+ *
+ *      Print a symbol centered at the given x,y window coordinate based
+ *      upon the element symbol type and size.
+ *
+ *  bg  fg  color stipple
+ *  no  no  yes   no      Solid color bar.
+ *  yes no  yes   no      bg background, color outline.
+ *  no  yes yes   no      color background, fg outline.
+ *  yes yes yes   no      bg background, fg outline.
+ *  no  no  yes   yes     Solid color bar. Stipple is ignored.
+ *  yes no  yes   no      bg background, color outline, color stipple.
+ *  no  yes yes   no      color background, fg outline, fg stipple.
+ *  yes yes yes   no      bg background, fg outline, fg stipple.
+ *  
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static void
+SymbolToSvgProc(Blt_Svg svg, double x, double y, Pen *basePenPtr, int size)
+{
+    BarPen *penPtr = (BarPen *)basePenPtr;
+    double s;
+
+    s = (double)size;
+    x -= s * 0.5;
+    y -= s * 0.5;
+
+    Blt_Svg_Format(svg,
+                   "<!-- Symbol for barchart (x=%g,y=%g,s=%g) -->\n",
+                   x, y, s);
+    if (penPtr->fillBg != NULL) {
+        /* Solid background of symbol. */
+        Blt_Svg_SetFillColor(svg, Blt_Bg_BorderColor(penPtr->fillBg));
+        Blt_Svg_Rectangle(svg, x, y, s, s);
+    }
+    if (penPtr->stipple != None) {
+        Graph *graphPtr;
+        
+        graphPtr = Blt_Svg_GetClientData(svg);
+        Blt_Svg_SetFillColor(svg, penPtr->stippleColor);
+        Blt_Svg_SetStipple(svg, graphPtr->display, penPtr->stipple,
+                           x, y, s, s);
+        Blt_Svg_Rectangle(svg, x, y, s, s);
+    } 
+    if (penPtr->borderWidth > 0) {
+        Blt_Svg_Format(svg, "<!-- x=%g y=%g size=%g, bw=%d -->\n",
+                       x, y, s, penPtr->borderWidth);
+        Blt_Svg_Draw3DRectangle(svg, penPtr->outline, x, y, s, s,
+                               penPtr->borderWidth, penPtr->relief);
+    }
+}
+
+static void
+SegmentsToSvg(Graph *graphPtr, Blt_Svg svg, BarPen *penPtr, 
+              XRectangle *bars, int numBars)
+{
+    int i;
+
+    for (i = 0; i < numBars; i++) {
+        XRectangle *r;
+        
+        r = bars + i;
+        if ((r->width < 1) || (r->height < 1)) {
+            continue;
+        }
+        if (penPtr->fillBg != NULL) {
+            Blt_Svg_SetFillColor(svg, Blt_Bg_BorderColor(penPtr->fillBg));
+            Blt_Svg_Rectangle(svg, (double)r->x, (double)r->y,
+                              (double)r->width-1, (double)r->height-1);
+        }
+        if (penPtr->stipple != None) {
+            Blt_Svg_SetStipple(svg, graphPtr->display, penPtr->stipple,
+                (double)r->x, (double)r->y,
+                (double)r->width-1, (double)r->height-1);
+            Blt_Svg_Rectangle(svg, (double)r->x, (double)r->y,
+                (double)r->width-1, (double)r->height-1);
+        }
+        if ((penPtr->borderWidth > 0) && (penPtr->relief != TK_RELIEF_FLAT)) {
+            Blt_Svg_Draw3DRectangle(svg, Blt_Bg_Border(penPtr->fillBg), 
+                (double)r->x, (double)r->y, (double)r->width, (double)r->height,
+                penPtr->borderWidth, penPtr->relief);
+        }
+    }
+}
+
+static void
+ValuesToSvg(Graph *graphPtr, Blt_Svg svg, BarElement *elemPtr, BarPen *penPtr,
+            XRectangle *bars, int numBars, int *barToData)
+{
+    XRectangle *rp, *rend;
+    int count;
+    const char *fmt;
+    
+    count = 0;
+    fmt = penPtr->valueFormat;
+    if (fmt == NULL) {
+        fmt = "%g";
+    }
+    for (rp = bars, rend = rp + numBars; rp < rend; rp++) {
+        double x, y;
+        Point2d anchorPos;
+        char string[TCL_DOUBLE_SPACE * 2 + 2];
+
+        x = elemPtr->x.values[barToData[count]];
+        y = elemPtr->y.values[barToData[count]];
+        count++;
+        if (penPtr->valueShow == SHOW_X) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, x); 
+        } else if (penPtr->valueShow == SHOW_Y) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, y); 
+        } else if (penPtr->valueShow == SHOW_BOTH) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, x);
+            strcat(string, ",");
+            Blt_FmtString(string + strlen(string), TCL_DOUBLE_SPACE, fmt, y);
+        }
+        if (graphPtr->flags & INVERTED) {
+            anchorPos.y = rp->y + rp->height * 0.5;
+            anchorPos.x = rp->x + rp->width;
+            if (x < graphPtr->baseline) {
+                anchorPos.x -= rp->width;
+            } 
+        } else {
+            anchorPos.x = rp->x + rp->width * 0.5;
+            anchorPos.y = rp->y;
+            if (y < graphPtr->baseline) {                       
+                anchorPos.y += rp->height;
+            }
+        }
+        Blt_Svg_DrawText(svg, string, &penPtr->valueStyle, anchorPos.x, 
+                anchorPos.y);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ActiveToSvgProc --
+ *
+ *      Similar to the NormalToPostScript procedure, generates PostScript
+ *      commands to display the bars representing the active bar segments
+ *      of the element.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      PostScript pen width, dashes, and color settings are changed.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static void
+ActiveToSvgProc(Graph *graphPtr, Blt_Svg svg, Element *basePtr)
+{
+    BarElement *elemPtr = (BarElement *)basePtr;
+
+    if (elemPtr->activePenPtr != NULL) {
+        BarPen *penPtr = elemPtr->activePenPtr;
+        
+        if (elemPtr->numActiveIndices > 0) {
+            if (elemPtr->flags & ACTIVE_PENDING) {
+                MapActive(elemPtr);
+            }
+            SegmentsToSvg(graphPtr, svg, penPtr, elemPtr->activeRects,
+                elemPtr->numActive);
+            if (penPtr->valueShow != SHOW_NONE) {
+                ValuesToSvg(graphPtr, svg, elemPtr, penPtr, 
+                        elemPtr->activeRects, elemPtr->numActive, 
+                        elemPtr->activeToData);
+            }
+        } else if (elemPtr->numActiveIndices < 0) {
+            SegmentsToSvg(graphPtr, svg, penPtr, elemPtr->bars, 
+                elemPtr->numBars);
+            if (penPtr->valueShow != SHOW_NONE) {
+                ValuesToSvg(graphPtr, svg, elemPtr, penPtr, 
+                   elemPtr->bars, elemPtr->numBars, elemPtr->barToData);
+            }
+        }
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * NormalToSvgProc --
+ *
+ *      Generates PostScript commands to form the bars representing the
+ *      segments of the bar element.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      PostScript pen width, dashes, and color settings are changed.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static void
+NormalToSvgProc(Graph *graphPtr, Blt_Svg svg, Element *basePtr)
+{
+    BarElement *elemPtr = (BarElement *)basePtr;
+    Blt_ChainLink link;
+    int count;
+
+    count = 0;
+    for (link = Blt_Chain_FirstLink(elemPtr->styles); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        BarStyle *stylePtr;
+        BarPen *penPtr;
+        XColor *colorPtr;
+
+        stylePtr = Blt_Chain_GetValue(link);
+        penPtr = stylePtr->penPtr;
+        if (stylePtr->numBars > 0) {
+            SegmentsToSvg(graphPtr, svg, penPtr, stylePtr->bars,
+                          stylePtr->numBars);
+        }
+        colorPtr = penPtr->errorBarColor;
+        if ((stylePtr->xeb.length > 0) && (penPtr->errorBarShow & SHOW_X)) {
+            Blt_Svg_XSetLineAttributes(svg, colorPtr, penPtr->errorBarLineWidth, 
+                NULL, CapButt, JoinMiter);
+            Blt_Svg_DrawSegments2d(svg, stylePtr->xeb.length, 
+                stylePtr->xeb.segments);
+        }
+        if ((stylePtr->yeb.length > 0) && (penPtr->errorBarShow & SHOW_Y)) {
+            Blt_Svg_XSetLineAttributes(svg, colorPtr, penPtr->errorBarLineWidth,
+                NULL, CapButt, JoinMiter);
+            Blt_Svg_DrawSegments2d(svg, stylePtr->yeb.length, 
+                                   stylePtr->yeb.segments);
+        }
+        if (penPtr->valueShow != SHOW_NONE) {
+            ValuesToSvg(graphPtr, svg, elemPtr, penPtr, stylePtr->bars, 
+                        stylePtr->numBars, elemPtr->barToData + count);
+        }
+        count += stylePtr->numBars;
+    }
+}
+
 /*
  *---------------------------------------------------------------------------
  *
@@ -2506,11 +3170,11 @@ DestroyProc(Graph *graphPtr, Element *basePtr)
 
     DestroyPen(graphPtr, elemPtr->builtinPenPtr);
     if (elemPtr->activePenPtr != NULL) {
-        Blt_FreePen((Pen *)elemPtr->activePenPtr);
+        Blt_Graph_FreePen((Pen *)elemPtr->activePenPtr);
     }
     ResetElement(elemPtr);
     if (elemPtr->styles != NULL) {
-        Blt_FreeStyles(elemPtr->styles);
+        Blt_Graph_FreeStyles(elemPtr->styles);
         Blt_Chain_Destroy(elemPtr->styles);
     }
 }
@@ -2531,7 +3195,6 @@ DestroyProc(Graph *graphPtr, Element *basePtr)
  *---------------------------------------------------------------------------
  */
 static ElementProcs barProcs = {
-    NearestProc,
     ConfigureProc,
     DestroyProc,
     DrawActiveProc,
@@ -2540,23 +3203,30 @@ static ElementProcs barProcs = {
     ExtentsProc,
     NULL,                               /* Find the points within the
                                          * search radius. */
+    MapProc,
+    NearestProc,
+
     ActiveToPostScriptProc,
     NormalToPostScriptProc,
     SymbolToPostScriptProc,
-    MapProc,
+    ActiveToPdfProc,
+    NormalToPdfProc,
+    SymbolToPdfProc,
+    ActiveToSvgProc,
+    NormalToSvgProc,
+    SymbolToSvgProc,
 };
 
 
 Element *
-Blt_BarElement(Graph *graphPtr, Blt_HashEntry *hPtr)
+Blt_Graph_BarElement(Graph *graphPtr, Blt_HashEntry *hPtr)
 {
     BarElement *elemPtr;
 
     elemPtr = Blt_AssertCalloc(1, sizeof(BarElement));
     elemPtr->procsPtr = &barProcs;
     elemPtr->configSpecs = barElemConfigSpecs;
-    elemPtr->legendRelief = TK_RELIEF_FLAT;
-    Blt_GraphSetObjectClass(&elemPtr->obj, CID_ELEM_BAR);
+    Blt_Graph_SetObjectClass(&elemPtr->obj, CID_ELEM_BAR);
     elemPtr->obj.name = Blt_GetHashKey(&graphPtr->elements.nameTable, hPtr);
     elemPtr->obj.graphPtr = graphPtr;
     /* By default, an element's name and label are the same. */
@@ -2573,7 +3243,7 @@ Blt_BarElement(Graph *graphPtr, Blt_HashEntry *hPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_InitBarGroups --
+ * Blt_Graph_InitBarGroups --
  *
  *      Generate a table of abscissa frequencies.  Duplicate x-coordinates
  *      (depending upon the bar drawing mode) indicate that something
@@ -2590,7 +3260,7 @@ Blt_BarElement(Graph *graphPtr, Blt_HashEntry *hPtr)
  *---------------------------------------------------------------------------
  */
 void
-Blt_InitBarGroups(Graph *graphPtr)
+Blt_Graph_InitBarGroups(Graph *graphPtr)
 {
     Blt_ChainLink link;
     int numGroups, numMembers;
@@ -2599,7 +3269,7 @@ Blt_InitBarGroups(Graph *graphPtr)
      * Free resources associated with a previous group table. This includes
      * the array of group information and the table itself.
      */
-    Blt_DestroyBarGroups(graphPtr);
+    Blt_Graph_DestroyBarGroups(graphPtr);
     if (graphPtr->mode == BARS_INFRONT) {
         return;                         /* No set table is needed for
                                          * "infront" mode */
@@ -2668,7 +3338,7 @@ Blt_InitBarGroups(Graph *graphPtr)
 }
 
 void
-Blt_ResetBarGroups(Graph *graphPtr)
+Blt_Graph_ResetBarGroups(Graph *graphPtr)
 {
     Blt_HashSearch iter;
     Blt_HashEntry *hPtr;
@@ -2684,7 +3354,7 @@ Blt_ResetBarGroups(Graph *graphPtr)
 }
 
 void
-Blt_DestroyBarGroups(Graph *graphPtr)
+Blt_Graph_DestroyBarGroups(Graph *graphPtr)
 {
     Blt_HashSearch iter;
     Blt_HashEntry *hPtr;

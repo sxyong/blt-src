@@ -40,8 +40,8 @@
 
 #include "bltInt.h"
 
-extern const char *Blt_InitTkStubs(Tcl_Interp *interp, const char *version,
-        int wantExact);
+extern const char *Blt_InitTkPackageStubs(Tcl_Interp *interp,
+        const char *version, int wantExact);
 
 BltTkProcs *bltTkProcsPtr = NULL;
 BltTkIntProcs *bltTkIntProcsPtr = NULL;
@@ -55,14 +55,14 @@ IsDigit(const int c)
     return (c >= '0' && c <= '9');
 }
 
-#ifdef Blt_InitTkStubs
-  #undef Blt_InitTkStubs
+#ifdef Blt_InitTkPackageStubs
+  #undef Blt_InitTkPackageStubs
 #endif
 
 /*
  *----------------------------------------------------------------------
  *
- * Blt_InitTkStubs --
+ * Blt_InitTkPackageStubs --
  *
  *      Checks that the correct version of BLT is loaded and that it
  *      supports stubs. It then initialises the stub table pointers.
@@ -77,12 +77,14 @@ IsDigit(const int c)
  *----------------------------------------------------------------------
  */
 const char *
-Blt_InitTkStubs(Tcl_Interp *interp, const char *version, int wantExact)
+Blt_InitTkPackageStubs(Tcl_Interp *interp, const char *version, int wantExact)
 {
     const char *actual;
-    ClientData clientData;
-
-    actual = Tcl_PkgRequireEx(interp, "blt_tk", version, PKG_ANY, &clientData);
+    BltTkProcs **bltTkProcsPtrPtr;
+    
+    bltTkProcsPtrPtr = &bltTkProcsPtr;
+    actual = Tcl_PkgRequireEx(interp, "blt_tk", version, PKG_ANY,
+                              (ClientData *)bltTkProcsPtrPtr);
     if (actual == NULL) {
         return NULL;
     }
@@ -118,12 +120,18 @@ Blt_InitTkStubs(Tcl_Interp *interp, const char *version, int wantExact)
         }
     }
 
-    if (clientData == NULL) {
+    if (bltTkProcsPtr == NULL) {
         Tcl_AppendResult(interp, "This implementation of the BLT Tk ",
                 "module does not support stubs", (char *)NULL);
         return NULL;
     }
-    bltTkProcsPtr = clientData;
+#ifndef notdef
+    if (bltTkProcsPtr->magic != TCL_STUB_MAGIC) {
+        Tcl_AppendResult(interp, "Bogus stubs table found for BLT Tk ",
+               (char *)NULL);
+        return NULL;
+    }        
+#endif
     bltTkIntProcsPtr = bltTkProcsPtr->hooks->bltTkIntProcs;
     return actual;
 }

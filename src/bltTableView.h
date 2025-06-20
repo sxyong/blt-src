@@ -666,7 +666,9 @@ typedef struct {
                                          * selections is preserved. */
 #define SELECT_COLUMNS       (SELECT_SINGLE_COLUMN|SELECT_MULTIPLE_COLUMNS)
 
-#define SELECT_CELLS         (1<<4)     /* Individual cells can be selected
+#define SELECT_SINGLE_CELL (1<<4)       /* Only one column at a time can be
+                                         * selected. */
+#define SELECT_MULTIPLE_CELLS (1<<5)    /* Individual cells can be selected
                                          * by sweeping out a rectangle with
                                          * the mouse. The order of the
                                          * selections is not preserved.  */

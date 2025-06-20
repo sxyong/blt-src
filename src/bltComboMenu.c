@@ -164,8 +164,9 @@ static const char emptyString[] = "";
 #define ITEM_CHECKBUTTON  (1<<11)       /* Item is checkbutton. */
 #define ITEM_CASCADE      (1<<12)       /* Item is cascade. */
 #define ITEM_SEPARATOR    (1<<13)       /* Item is separator. */
+#define ITEM_LABEL        (1<<14)       /* Item is label. */
 #define ITEM_TYPE_MASK    ((ITEM_BUTTON)|(ITEM_RADIOBUTTON)|(ITEM_CHECKBUTTON)|\
-                           (ITEM_CASCADE)|(ITEM_SEPARATOR))
+                           (ITEM_CASCADE)|(ITEM_SEPARATOR)|(ITEM_LABEL))
 
 #define DISABLED_BACKGROUND     RGB_WHITE
 #define DISABLED_FOREGROUND     RGB_GREY70
@@ -219,7 +220,7 @@ static const char emptyString[] = "";
 #define DEF_ITEM_VARIABLE               ((char *)NULL)
 #define DEF_STYLE_ACCEL_ACTIVE_FG       RGB_WHITE
 #define DEF_STYLE_ACCEL_FG              RGB_BLACK
-#define DEF_STYLE_ACCEL_FONT            STD_FONT_SMALL
+#define DEF_STYLE_ACCEL_FONT            STD_FONT_TINY
 #define DEF_STYLE_ACTIVE_BG             RGB_SKYBLUE4
 #define DEF_STYLE_ACTIVE_FG             RGB_WHITE
 #define DEF_STYLE_ACTIVE_RELIEF         "flat"
@@ -229,7 +230,7 @@ static const char emptyString[] = "";
 #define DEF_STYLE_DISABLED_BG           DISABLED_BACKGROUND
 #define DEF_STYLE_DISABLED_FG           DISABLED_FOREGROUND
 #define DEF_STYLE_FG                    RGB_BLACK
-#define DEF_STYLE_FONT                  STD_FONT_NORMAL
+#define DEF_STYLE_FONT                  STD_FONT_SMALL
 #define DEF_STYLE_RELIEF                "flat"
 
 static const char *sortTypeStrings[] = {
@@ -461,6 +462,7 @@ typedef struct {
  * right indicator:     cascade item only.
  */
 typedef struct  {
+    int id;
     ComboMenu *comboPtr;                /* Combomenu containing this
                                          * item. */
     long index;                         /* Index of the item (numbered from
@@ -488,7 +490,7 @@ typedef struct  {
                                          * item is clicked. */
     Tcl_Obj *dataObjPtr;                /* User-data associated with this
                                          * item. */
-    Tcl_Obj *varNameObjPtr;             /* Name of TCL variable.  If
+    Tcl_Obj *valueVarObjPtr;            /* Name of TCL variable.  If
                                          * non-NULL, this variable will be
                                          * set to the value string of the
                                          * selected item. */
@@ -548,7 +550,7 @@ static Blt_ConfigSpec itemConfigSpecs[] =
     {BLT_CONFIG_OBJ, "-value", (char *)NULL, (char *)NULL, DEF_ITEM_VALUE, 
          Blt_Offset(Item, valueObjPtr), 0},
     {BLT_CONFIG_CUSTOM, "-variable", (char *)NULL, (char *)NULL, 
-        DEF_ITEM_VARIABLE, Blt_Offset(Item, varNameObjPtr), BLT_CONFIG_NULL_OK,
+        DEF_ITEM_VARIABLE, Blt_Offset(Item, valueVarObjPtr), BLT_CONFIG_NULL_OK,
         &traceVarOption},
     {BLT_CONFIG_END, (char *)NULL, (char *)NULL, (char *)NULL, (char *)NULL, 
         0, 0}
@@ -589,21 +591,26 @@ struct _ComboMenu {
                                          * widget.  Used to delete widget
                                          * command. */
     Tcl_Command cmdToken;               /* Token for widget's command. */
+
     Tcl_Obj *cmdObjPtr;                 /* If non-NULL, command to be
                                          * executed when this menu item is
                                          * selected. */
+    unsigned int flags;
+    
     Tcl_Obj *postCmdObjPtr;             /* If non-NULL, command to be
                                          * executed when this menu is
                                          * posted. */
     Tcl_Obj *unpostCmdObjPtr;           /* If non-NULL, command to be
                                          * executed when this menu is
                                          * posted. */
-    unsigned int flags;
     Tcl_Obj *iconVarObjPtr;             /* Name of TCL variable.  If
                                          * non-NULL, this variable will be
                                          * set to the name of the Tk image
                                          * representing the icon of the
                                          * selected item.  */
+    const char *menuName;               /* Textual description of menu to
+                                         * use for menubar. Malloc-ed, may
+                                         * be NULL. */
     Tcl_Obj *textVarObjPtr;             /* Name of TCL variable.  If
                                          * non-NULL, this variable will be
                                          * set to the text string of the
@@ -615,9 +622,6 @@ struct _ComboMenu {
     Tcl_Obj *takeFocusObjPtr;           /* Value of -takefocus option; not
                                          * used in the C code, but used by
                                          * keyboard * traversal scripts. */
-    const char *menuName;               /* Textual description of menu to
-                                         * use for menubar. Malloc-ed, may
-                                         * be NULL. */
     Tk_Cursor cursor;                   /* Current cursor for window or
                                          * None. */
 
@@ -646,6 +650,8 @@ struct _ComboMenu {
     Blt_HashTable iconTable;            /* Table of icons. */
 
     Blt_Chain chain;
+    Item *firstPtr, *lastPtr;           /* Defines the range of visible
+                                         * menu items. */
     Item *activePtr;                    /* If non-NULL, menu item that is
                                          * currently active.  If a cascade
                                          * item, a submenu may be
@@ -653,11 +659,9 @@ struct _ComboMenu {
     Item *postedPtr;                    /* If non-NULL, menu item that has
                                          * currently has a cascade menu
                                          * posted. */
-    Tk_Window menuWin;                  /* Cascade menu window. */
     Item *selectPtr;                    /* Last item selected. If NULL, no
                                          * item is selected */
-    Item *firstPtr, *lastPtr;           /* Defines the range of visible
-                                         * menu items. */
+    Tk_Window menuWin;                  /* Cascade menu window. */
     int xOffset, yOffset;               /* Scroll offsets of viewport in
                                          * world. */ 
     int worldWidth, worldHeight;        /* Dimension of entire menu. */
@@ -1130,11 +1134,9 @@ EventuallyRedraw(ComboMenu *comboPtr)
  *---------------------------------------------------------------------------
  */
 static void
-EventuallyRedrawItem(Item *itemPtr) 
+EventuallyRedrawItem(ComboMenu *comboPtr, Item *itemPtr) 
 {
-    ComboMenu *comboPtr;
-
-    comboPtr = itemPtr->comboPtr;
+    assert(itemPtr->id == 123);
     if ((comboPtr->tkwin != NULL) && 
         ((comboPtr->flags & REDRAW_PENDING) == 0) &&
         ((itemPtr->flags & ITEM_REDRAW) == 0)) {
@@ -1203,6 +1205,7 @@ NewItem(ComboMenu *comboPtr)
 
     link = Blt_Chain_AllocLink(sizeof(Item));
     itemPtr = Blt_Chain_GetValue(link);
+    itemPtr->id = 123;
     itemPtr->comboPtr = comboPtr;
     itemPtr->flags |= (ITEM_BUTTON | ITEM_NORMAL | ITEM_GEOMETRY);
     itemPtr->link = link;
@@ -1392,7 +1395,7 @@ NextItem(Item *itemPtr)
         Blt_ChainLink link;
         unsigned int hateFlags;
 
-        hateFlags = (ITEM_SEPARATOR|ITEM_DISABLED|ITEM_HIDDEN);
+        hateFlags = (ITEM_LABEL|ITEM_SEPARATOR|ITEM_DISABLED|ITEM_HIDDEN);
         for (link = Blt_Chain_NextLink(itemPtr->link); link != NULL; 
              link = Blt_Chain_NextLink(link)) {
             itemPtr = Blt_Chain_GetValue(link);
@@ -1411,7 +1414,7 @@ PrevItem(Item *itemPtr)
         Blt_ChainLink link;
         unsigned int hateFlags;
 
-        hateFlags = (ITEM_SEPARATOR|ITEM_DISABLED|ITEM_HIDDEN);
+        hateFlags = (ITEM_LABEL|ITEM_SEPARATOR|ITEM_DISABLED|ITEM_HIDDEN);
         for (link = Blt_Chain_PrevLink(itemPtr->link); link != NULL; 
              link = Blt_Chain_PrevLink(link)) {
             itemPtr = Blt_Chain_GetValue(link);
@@ -1458,7 +1461,7 @@ UpdateTextAndIconVars(Tcl_Interp *interp, ComboMenu *comboPtr)
 
     itemPtr = comboPtr->selectPtr;
     if (itemPtr != NULL) {
-        if (itemPtr->flags & (ITEM_CASCADE|ITEM_SEPARATOR)) {
+        if (itemPtr->flags & (ITEM_CASCADE|ITEM_LABEL|ITEM_SEPARATOR)) {
             return TCL_OK;
         }
     }
@@ -1509,7 +1512,7 @@ SelectItem(Tcl_Interp *interp, ComboMenu *comboPtr, Item *itemPtr)
 {
     comboPtr->selectPtr = itemPtr;
     if (itemPtr != NULL) {
-        if (itemPtr->flags & (ITEM_CASCADE|ITEM_SEPARATOR)) {
+        if (itemPtr->flags & (ITEM_CASCADE|ITEM_LABEL|ITEM_SEPARATOR)) {
             return TCL_OK;
         }
     }
@@ -1532,7 +1535,7 @@ SelectItem(Tcl_Interp *interp, ComboMenu *comboPtr, Item *itemPtr)
             return TCL_ERROR;
         }
     }
-    if ((itemPtr != NULL) && (itemPtr->varNameObjPtr != NULL)) {
+    if ((itemPtr != NULL) && (itemPtr->valueVarObjPtr != NULL)) {
         Tcl_Obj *objPtr;
         Tcl_Obj *resultObjPtr;
         
@@ -1550,7 +1553,7 @@ SelectItem(Tcl_Interp *interp, ComboMenu *comboPtr, Item *itemPtr)
             objPtr = Tcl_NewStringObj("", -1);
         }
         Tcl_IncrRefCount(objPtr);
-        resultObjPtr = Tcl_ObjSetVar2(interp, itemPtr->varNameObjPtr, NULL,
+        resultObjPtr = Tcl_ObjSetVar2(interp, itemPtr->valueVarObjPtr, NULL,
                  objPtr, TCL_GLOBAL_ONLY|TCL_LEAVE_ERR_MSG);
         Tcl_DecrRefCount(objPtr);
         if (resultObjPtr == NULL) {
@@ -1723,11 +1726,11 @@ ActivateItem(ComboMenu *comboPtr, Item *itemPtr)
         return;         /* Item is already active. */
     }
     if (comboPtr->activePtr != NULL) {
-        EventuallyRedrawItem(comboPtr->activePtr);
+        EventuallyRedrawItem(comboPtr, comboPtr->activePtr);
     }
     comboPtr->activePtr = itemPtr;
     if (itemPtr != NULL) {
-        EventuallyRedrawItem(itemPtr);
+        EventuallyRedrawItem(comboPtr, itemPtr);
     }
 }
 
@@ -1904,6 +1907,19 @@ ComputeItemGeometry(ComboMenu *comboPtr, Item *itemPtr)
             itemPtr->textWidth = tw;
             itemPtr->textHeight = th;
         }
+    } else if (itemPtr->flags & ITEM_LABEL) {
+        if (itemPtr->image != NULL) {
+            itemPtr->textWidth = IconWidth(itemPtr->image);
+            itemPtr->textHeight = IconHeight(itemPtr->image);
+        } else if (itemPtr->text != emptyString) {
+            unsigned int tw, th;
+            
+            Blt_GetTextExtents(stylePtr->textFont, 0, itemPtr->text, -1,
+                        &tw, &th);
+            itemPtr->textWidth = tw;
+            itemPtr->textHeight = th;
+        }
+        itemPtr->height = itemPtr->textHeight;
     } else {
         if (itemPtr->flags & (ITEM_RADIOBUTTON | ITEM_CHECKBUTTON)) {
             Blt_FontMetrics fm;
@@ -1951,7 +1967,7 @@ ComputeItemGeometry(ComboMenu *comboPtr, Item *itemPtr)
             
             Blt_GetTextExtents(stylePtr->accelFont, 0, itemPtr->accel, -1,
                 &tw, &th);
-            itemPtr->rightIndWidth = tw;
+            itemPtr->rightIndWidth = tw + 4 * ITEM_PADX;
             itemPtr->rightIndHeight = th;
         }
     }
@@ -2004,8 +2020,8 @@ ComputeVisibleItems(ComboMenu *comboPtr)
     Item *itemPtr;
     int cavityWidth, cavityHeight;
 
+    comboPtr->firstPtr = comboPtr->lastPtr = NULL;
     if (Blt_Chain_GetLength(comboPtr->chain) == 0) {
-        comboPtr->firstPtr = comboPtr->lastPtr = NULL;
         return;
     }
     cavityWidth = Tk_Width(comboPtr->tkwin);
@@ -2339,7 +2355,7 @@ PostCascade(
         if (result != TCL_OK) {
             return result;
         }
-        EventuallyRedrawItem(itemPtr);
+        EventuallyRedrawItem(comboPtr, itemPtr);
     }
     comboPtr->postedPtr = itemPtr;
     return TCL_OK;
@@ -2410,7 +2426,7 @@ ComputeComboGeometry(ComboMenu *comboPtr)
         }
         labelWidth = itemPtr->iconWidth + itemPtr->textWidth;
         if (comboPtr->iconWidth > 0) {
-            labelWidth += ITEM_PADX;
+            labelWidth += 2 * ITEM_PADX;
         }
         if (maxLabelWidth < labelWidth) {
             maxLabelWidth = labelWidth;
@@ -2427,10 +2443,13 @@ ComputeComboGeometry(ComboMenu *comboPtr)
         if (h < itemPtr->rightIndHeight) {
             h = itemPtr->rightIndHeight;
         }
-        itemPtr->height = h + 2 * ITEM_PADY;
         if (itemPtr->flags & ITEM_SEPARATOR) {
             itemPtr->height = ITEM_SEP_HEIGHT;
-        }
+        } else if (itemPtr->flags & ITEM_LABEL) {
+            itemPtr->height = h + ITEM_PADY;
+        } else {
+            itemPtr->height = h + 2 * ITEM_PADY;
+        }            
         if (itemPtr->underline >= 0) {
             itemPtr->height += 2;
         }
@@ -2913,35 +2932,38 @@ static int
 GetTypeFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr, int *typePtr)
 {
     char *string;
-    int length, flag;
+    int length, type;
     char c;
 
     string = Tcl_GetStringFromObj(objPtr, &length);
     c = string[0];
     if ((c == 'r') && (length > 1) && 
         (strncmp(string, "radiobutton", length) == 0)) {
-        flag = ITEM_RADIOBUTTON;
+        type = ITEM_RADIOBUTTON;
     } else if ((c == 'c') && (length > 1) && 
         (strncmp(string, "command", length) == 0)) {
-        flag = ITEM_BUTTON;
+        type = ITEM_BUTTON;
     } else if ((c == 'c') && (length > 1) && 
         (strncmp(string, "cascade", length) == 0)) {
-        flag = ITEM_CASCADE;
+        type = ITEM_CASCADE;
     } else if ((c == 'c') && (length > 1) && 
         (strncmp(string, "checkbutton", length) == 0)) {
-        flag = ITEM_CHECKBUTTON;
+        type = ITEM_CHECKBUTTON;
     } else if ((c == 's') && (length > 1) && 
         (strncmp(string, "separator", length) == 0)) {
-        flag = ITEM_SEPARATOR;
+        type = ITEM_SEPARATOR;
+    } else if ((c == 'l') && (length > 1) && 
+        (strncmp(string, "label", length) == 0)) {
+        type = ITEM_LABEL;
     } else {
         if (interp != NULL) {
             Tcl_AppendResult(interp, "unknown item type \"", string, 
                              "\": should be command, checkbutton, cascade, ",
-                             "radiobutton, or separator", (char *)NULL);
+                             "label, radiobutton, or separator", (char *)NULL);
         }
         return TCL_ERROR;
     }
-    *typePtr = flag;
+    *typePtr = type;
     return TCL_OK;
 }
 
@@ -2963,6 +2985,9 @@ NameOfType(unsigned int flags)
     }
     if (flags & ITEM_SEPARATOR) {
         return "separator";
+    }
+    if (flags & ITEM_LABEL) {
+        return "label";
     }
     return "???";
 }       
@@ -3392,7 +3417,7 @@ CheckItemVariable(Tcl_Interp *interp, Item *itemPtr)
      * Use the value of the variable to update the selected status of the
      * item.
      */
-    objPtr = Tcl_ObjGetVar2(interp, itemPtr->varNameObjPtr, NULL, 
+    objPtr = Tcl_ObjGetVar2(interp, itemPtr->valueVarObjPtr, NULL,
                             TCL_GLOBAL_ONLY);
     if (objPtr == NULL) {
         return FALSE;                   /* Can't get value of variable. */
@@ -3446,7 +3471,7 @@ ConfigureItem(Tcl_Interp *interp, Item *itemPtr, int objc,
         objc, objv, (char *)itemPtr, flags) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (itemPtr->varNameObjPtr != NULL) {
+    if (itemPtr->valueVarObjPtr != NULL) {
         if (Blt_ConfigModified(itemConfigSpecs, "-variable", "-*value", 
                                (char *)NULL)) {
             CheckItemVariable(interp, itemPtr);
@@ -3829,7 +3854,7 @@ ItemVarTraceProc(ClientData clientData, Tcl_Interp *interp, const char *name1,
 {
     Item *itemPtr = clientData;
 
-    assert(itemPtr->varNameObjPtr != NULL);
+    assert(itemPtr->valueVarObjPtr != NULL);
     if (flags & TCL_INTERP_DESTROYED) {
         return NULL;                    /* Interpreter is going away. */
 
@@ -3840,9 +3865,10 @@ ItemVarTraceProc(ClientData clientData, Tcl_Interp *interp, const char *name1,
     if (flags & TCL_TRACE_UNSETS) {
         itemPtr->flags &= ~ITEM_INDICATOR_ON;
         if (flags & TCL_TRACE_DESTROYED) {
-            char *varName;
+            const char *varName;
 
-            varName = Tcl_GetString(itemPtr->varNameObjPtr);
+            varName = Tcl_GetString(itemPtr->valueVarObjPtr);
+            /* Do I need to set the variable here? */
             Tcl_TraceVar(interp, varName, VAR_FLAGS, ItemVarTraceProc, 
                 clientData);
         }
@@ -3871,16 +3897,16 @@ FreeTraceVarProc(ClientData clientData, Display *display, char *widgRec,
 {
     Item *itemPtr = (Item *)(widgRec);
 
-    if (itemPtr->varNameObjPtr != NULL) {
+    if (itemPtr->valueVarObjPtr != NULL) {
         const char *varName;
         ComboMenu *comboPtr;
 
         comboPtr = itemPtr->comboPtr;
-        varName = Tcl_GetString(itemPtr->varNameObjPtr);
+        varName = Tcl_GetString(itemPtr->valueVarObjPtr);
         Tcl_UntraceVar(comboPtr->interp, varName, VAR_FLAGS, ItemVarTraceProc, 
                 itemPtr);
-        Tcl_DecrRefCount(itemPtr->varNameObjPtr);
-        itemPtr->varNameObjPtr = NULL;
+        Tcl_DecrRefCount(itemPtr->valueVarObjPtr);
+        itemPtr->valueVarObjPtr = NULL;
     }
 }
 
@@ -3906,17 +3932,17 @@ ObjToTraceVar(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     const char *varName;
 
     /* Remove the current trace on the variable. */
-    if (itemPtr->varNameObjPtr != NULL) {
-        varName = Tcl_GetString(itemPtr->varNameObjPtr);
+    if (itemPtr->valueVarObjPtr != NULL) {
+        varName = Tcl_GetString(itemPtr->valueVarObjPtr);
         Tcl_UntraceVar(interp, varName, VAR_FLAGS, ItemVarTraceProc, itemPtr);
-        Tcl_DecrRefCount(itemPtr->varNameObjPtr);
-        itemPtr->varNameObjPtr = NULL;
+        Tcl_DecrRefCount(itemPtr->valueVarObjPtr);
+        itemPtr->valueVarObjPtr = NULL;
     }
     varName = Tcl_GetString(objPtr);
     if ((varName[0] == '\0') && (flags & BLT_CONFIG_NULL_OK)) {
         return TCL_OK;
     }
-    itemPtr->varNameObjPtr = objPtr;
+    itemPtr->valueVarObjPtr = objPtr;
     Tcl_IncrRefCount(objPtr);
     Tcl_TraceVar(interp, varName, VAR_FLAGS, ItemVarTraceProc, itemPtr);
     return TCL_OK;
@@ -3942,10 +3968,10 @@ TraceVarToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     Item *itemPtr = (Item *)(widgRec);
     Tcl_Obj *objPtr;
 
-    if (itemPtr->varNameObjPtr == NULL) {
+    if (itemPtr->valueVarObjPtr == NULL) {
         objPtr = Tcl_NewStringObj("", -1);
     } else {
-        objPtr = itemPtr->varNameObjPtr;
+        objPtr = itemPtr->valueVarObjPtr;
     }
     return objPtr;
 }
@@ -4636,7 +4662,7 @@ GetAlignFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr, int *alignPtr)
  */
 /*ARGSUSED*/
 static int
-GetBoxFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr, Box2d *boxPtr)
+GetBoxFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr, Box2i *boxPtr)
 {
     int elc;
     Tcl_Obj **elv;
@@ -4821,7 +4847,7 @@ PostBoxSwitchProc(ClientData clientData, Tcl_Interp *interp,
                   int offset, int flags)
 {
     ComboMenu *comboPtr = (ComboMenu *)record;
-    Box2d box;
+    Box2i box;
     
     if (GetBoxFromObj(interp, objPtr, &box) != TCL_OK) {
         return TCL_ERROR;
@@ -4924,7 +4950,6 @@ ActivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
     }
     /* Deactivate any active item. */
     ActivateItem(comboPtr, NULL);
-    comboPtr->activePtr = NULL;
     if ((itemPtr != NULL) &&
         ((itemPtr->flags & (ITEM_DISABLED|ITEM_HIDDEN)) == 0)) {
         ActivateItem(comboPtr, itemPtr);
@@ -5153,7 +5178,6 @@ DeactivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
         }
         /* Deactivate any active item. */
         ActivateItem(comboPtr, NULL);
-        EventuallyRedrawItem(itemPtr);
     }
     return TCL_OK;
 }
@@ -5261,6 +5285,7 @@ FindOp(ClientData clientData, Tcl_Interp *interp, int objc,
     itemSwitch.clientData = comboPtr;
 
     switches.fromPtr = comboPtr->activePtr;
+    /* Active can be NULL */
     if (Blt_ParseSwitches(interp, findSwitches, objc - 3, objv + 3, &switches,
         BLT_SWITCH_DEFAULTS) < 0) {
         return TCL_ERROR;
@@ -5481,6 +5506,7 @@ InvokeOp(ClientData clientData, Tcl_Interp *interp, int objc,
             (itemPtr->cmdObjPtr != NULL)) {
             result = Tcl_EvalObjEx(interp, itemPtr->cmdObjPtr, TCL_EVAL_GLOBAL);
         }
+        EventuallyRedraw(itemPtr->comboPtr);
     }
     Tcl_Release(itemPtr);
     return result;
@@ -5906,14 +5932,19 @@ PostOp(ClientData clientData, Tcl_Interp *interp, int objc,
 {
     ComboMenu *comboPtr = clientData;
     int x, y;
+    PostInfo *postPtr;
 
-    memset(&comboPtr->post, 0, sizeof(PostInfo));
-    comboPtr->post.tkwin = Tk_Parent(comboPtr->tkwin);
-    comboPtr->post.parentWidth = comboPtr->menuWidth;
+    postPtr = &comboPtr->post;
+    memset(postPtr, 0, sizeof(PostInfo));
+    postPtr->tkwin = Tk_Parent(comboPtr->tkwin);
+    postPtr->parentWidth = comboPtr->menuWidth;
     /* Process switches  */
     if (Blt_ParseSwitches(interp, postSwitches, objc - 2, objv + 2, comboPtr,
         BLT_SWITCH_DEFAULTS) < 0) {
         return TCL_ERROR;
+    }
+    if (Blt_Chain_GetLength(comboPtr->chain) == 0) {
+        return TCL_OK;
     }
     comboPtr->flags |= DROPDOWN;
     switch (comboPtr->post.mode) {
@@ -5924,7 +5955,7 @@ PostOp(ClientData clientData, Tcl_Interp *interp, int objc,
             int x, y, w, h;
             int rootX, rootY;
             
-            tkwin = comboPtr->post.tkwin;
+            tkwin = postPtr->tkwin;
             parent = Tk_Parent(tkwin);
             w = Tk_Width(tkwin);
             h = Tk_Height(tkwin);
@@ -5934,10 +5965,10 @@ PostOp(ClientData clientData, Tcl_Interp *interp, int objc,
             Tk_GetRootCoords(parent, &rootX, &rootY);
             x += rootX;
             y += rootY;
-            comboPtr->post.x1 = x;
-            comboPtr->post.y1 = y;
-            comboPtr->post.x2 = x + w;
-            comboPtr->post.y2 = y + h;
+            postPtr->x1 = x;
+            postPtr->y1 = y;
+            postPtr->x2 = x + w;
+            postPtr->y2 = y + h;
         }
         break;
     case POST_REGION:
@@ -5947,32 +5978,32 @@ PostOp(ClientData clientData, Tcl_Interp *interp, int objc,
         comboPtr->flags &= ~DROPDOWN;
         break;
     }
-    comboPtr->post.parentWidth = comboPtr->post.x2 - comboPtr->post.x1;
-    comboPtr->post.parentHeight = comboPtr->post.y2 - comboPtr->post.y1;
-    if ((comboPtr->post.parentWidth != comboPtr->post.lastParentWidth) ||
+    postPtr->parentWidth = postPtr->x2 - postPtr->x1;
+    postPtr->parentHeight = postPtr->y2 - postPtr->y1;
+    if ((postPtr->parentWidth != postPtr->lastParentWidth) ||
         (comboPtr->flags & LAYOUT_PENDING)) {
         ComputeComboGeometry(comboPtr);
     }
-    comboPtr->post.lastParentWidth = comboPtr->post.parentWidth;
+    postPtr->lastParentWidth = postPtr->parentWidth;
     x = 0;                              /* Suppress compiler warning; */
     y = comboPtr->post.y2;
-    switch (comboPtr->post.align) {
+    switch (postPtr->align) {
     case ALIGN_LEFT:
-        x = comboPtr->post.x1;
+        x = postPtr->x1;
         break;
     case ALIGN_CENTER:
         {
             int w;
 
-            w = comboPtr->post.x2 - comboPtr->post.x1;
-            x = comboPtr->post.x1 + (w - comboPtr->menuWidth) / 2; 
+            w = postPtr->x2 - postPtr->x1;
+            x = postPtr->x1 + (w - comboPtr->menuWidth) / 2; 
         }
         break;
     case ALIGN_RIGHT:
-        if (comboPtr->post.parentWidth > comboPtr->menuWidth) {
-            x = comboPtr->post.x2 - comboPtr->post.parentWidth;
+        if (postPtr->parentWidth > comboPtr->menuWidth) {
+            x = postPtr->x2 - postPtr->parentWidth;
         } else {
-            x = comboPtr->post.x2 - comboPtr->menuWidth;
+            x = postPtr->x2 - comboPtr->menuWidth;
         }
         break;
     }
@@ -6055,7 +6086,8 @@ PostOp(ClientData clientData, Tcl_Interp *interp, int objc,
         TkWmRestackToplevel(comboPtr->tkwin, Above, NULL);
 #endif
     }
-    if (comboPtr->activePtr == NULL) {
+    if ((comboPtr->activePtr == NULL) && (comboPtr->firstPtr != NULL)) {
+        ComputeVisibleItems(comboPtr);
         ActivateItem(comboPtr, comboPtr->firstPtr);
     }
     comboPtr->flags |= POSTED;
@@ -6182,7 +6214,6 @@ ResetOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if ((itemPtr != NULL) &&
         ((itemPtr->flags & (ITEM_DISABLED|ITEM_HIDDEN)) == 0)) {
         ActivateItem(comboPtr, itemPtr);
-        comboPtr->activePtr = itemPtr;
     }
     EventuallyRedraw(comboPtr);
     return TCL_OK;
@@ -6225,10 +6256,10 @@ ScanOp(ClientData clientData, Tcl_Interp *interp, int objc,
             return TCL_ERROR;
         }
     }
-    if ((Blt_GetPixelsFromObj(interp, comboPtr->tkwin, objv[3], PIXELS_ANY, &x) 
-         != TCL_OK) ||
-        (Blt_GetPixelsFromObj(interp, comboPtr->tkwin, objv[4], PIXELS_ANY, &y) 
-         != TCL_OK)) {
+    if ((Blt_GetIntegerPixelsFromObj(interp, comboPtr->tkwin, objv[3],
+        PIXELS_ANY, &x) != TCL_OK) ||
+        (Blt_GetIntegerPixelsFromObj(interp, comboPtr->tkwin, objv[4],
+        PIXELS_ANY, &y) != TCL_OK)) {
         return TCL_ERROR;
     }
     if (oper == SCAN_MARK) {
@@ -6731,6 +6762,539 @@ StyleOp(ClientData clientData, Tcl_Interp *interp, int objc,
     return result;
 }
 
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TagAddOp --
+ *
+ *      pathName tag add tagName ?itemName ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+TagAddOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+         Tcl_Obj *const *objv)
+{
+    ComboMenu *comboPtr = clientData;
+    const char *string;
+    char c;
+    
+    string = Tcl_GetString(objv[3]);
+    c = string[0];
+    if ((isdigit(c)) && (Blt_ObjIsInteger(objv[3]))) {
+        Tcl_AppendResult(interp, "bad tag \"", string, 
+                 "\": can't be a number", (char *)NULL);
+        return TCL_ERROR;
+    }
+    if ((c == 'a') && (strcmp(string, "all") == 0)) {
+        Tcl_AppendResult(interp, "can't add reserved tag \"", string, "\"", 
+                         (char *)NULL);
+        return TCL_ERROR;
+    }
+    if (objc == 4) {
+        /* No items specified.  Just add the tag. */
+        Blt_Tags_AddTag(&comboPtr->tags, string);
+    } else {
+        int i;
+
+        for (i = 4; i < objc; i++) {
+            Item *itemPtr;
+            ItemIterator iter;
+            
+            if (GetItemIterator(interp, comboPtr, objv[i], &iter) != TCL_OK) {
+                return TCL_ERROR;
+            }
+            for (itemPtr = FirstTaggedItem(&iter); itemPtr != NULL; 
+                 itemPtr = NextTaggedItem(&iter)) {
+                Blt_Tags_AddItemToTag(&comboPtr->tags, string, itemPtr);
+            }
+        }
+    }
+    return TCL_OK;
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TagDeleteOp --
+ *
+ *      pathName tag delete tagName ?itemName ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+TagDeleteOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+            Tcl_Obj *const *objv)
+{
+    ComboMenu *comboPtr = clientData;
+    const char *string;
+    char c;
+    int i;
+
+    string = Tcl_GetString(objv[3]);
+    c = string[0];
+    if ((isdigit(c)) && (Blt_ObjIsInteger(objv[3]))) {
+        Tcl_AppendResult(interp, "bad tag \"", string, 
+                 "\": can't be a number", (char *)NULL);
+        return TCL_ERROR;
+    }
+    if ((c == 'a') && (strcmp(string, "all") == 0)) {
+        Tcl_AppendResult(interp, "can't delete reserved tag \"", string, "\"", 
+                         (char *)NULL);
+        return TCL_ERROR;
+    }
+    for (i = 4; i < objc; i++) {
+        Item *itemPtr;
+        ItemIterator iter;
+        
+        if (GetItemIterator(interp, comboPtr, objv[i], &iter) != TCL_OK) {
+            return TCL_ERROR;
+        }
+        for (itemPtr = FirstTaggedItem(&iter); itemPtr != NULL; 
+             itemPtr = NextTaggedItem(&iter)) {
+            Blt_Tags_RemoveItemFromTag(&comboPtr->tags, string, itemPtr);
+        }
+    }
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TagExistsOp --
+ *
+ *      Returns the existence of the one or more tags in the given node.  If
+ *      the node has any the tags, true is return in the interpreter.
+ *
+ *      pathName tag exists itemName ?tag ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+TagExistsOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+            Tcl_Obj *const *objv)
+{
+    ComboMenu *comboPtr = clientData;
+    int i;
+    ItemIterator iter;
+
+    if (GetItemIterator(interp, comboPtr, objv[3], &iter) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    for (i = 4; i < objc; i++) {
+        const char *tag;
+        Item *itemPtr;
+
+        tag = Tcl_GetString(objv[i]);
+        for (itemPtr = FirstTaggedItem(&iter); itemPtr != NULL; 
+             itemPtr = NextTaggedItem(&iter)) {
+            if (Blt_Tags_ItemHasTag(&comboPtr->tags, itemPtr, tag)) {
+                Tcl_SetBooleanObj(Tcl_GetObjResult(interp), TRUE);
+                return TCL_OK;
+            }
+        }
+    }
+    Tcl_SetBooleanObj(Tcl_GetObjResult(interp), FALSE);
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TagForgetOp --
+ *
+ *      Removes the given tags from all items.
+ *
+ *      pathName tag forget ?tag ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+TagForgetOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+            Tcl_Obj *const *objv)
+{
+    ComboMenu *comboPtr = clientData;
+    int i;
+
+    for (i = 3; i < objc; i++) {
+        const char *string;
+
+        string = Tcl_GetString(objv[i]);
+        if ((isdigit(string[0])) && (Blt_ObjIsInteger(objv[i]))) {
+            Tcl_AppendResult(interp, "bad tag \"", string, 
+                             "\": can't be a number", (char *)NULL);
+            return TCL_ERROR;
+        }
+        Blt_Tags_ForgetTag(&comboPtr->tags, string);
+    }
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TagGetOp --
+ *
+ *      Returns tag names for a given node.  If one of more pattern
+ *      arguments are provided, then only those matching tags are returned.
+ *
+ *      pathName tag get itemName ?pattern ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+TagGetOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+         Tcl_Obj *const *objv)
+{
+    ComboMenu *comboPtr = clientData;
+    Item *itemPtr; 
+    ItemIterator iter;
+    Tcl_Obj *listObjPtr;
+
+    if (GetItemIterator(interp, comboPtr, objv[3], &iter) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **) NULL);
+    for (itemPtr = FirstTaggedItem(&iter); itemPtr != NULL; 
+         itemPtr = NextTaggedItem(&iter)) {
+        if (objc == 4) {
+            Blt_Tags_AppendTagsToObj(&comboPtr->tags, itemPtr, listObjPtr);
+            Tcl_ListObjAppendElement(interp, listObjPtr, 
+                        Tcl_NewStringObj("all", 3));
+        } else {
+            int i;
+            
+            /* Check if we need to add the special tags "all" */
+            for (i = 4; i < objc; i++) {
+                const char *pattern;
+
+                pattern = Tcl_GetString(objv[i]);
+                if (Tcl_StringMatch("all", pattern)) {
+                    Tcl_Obj *objPtr;
+
+                    objPtr = Tcl_NewStringObj("all", 3);
+                    Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+                    break;
+                }
+            }
+            /* Now process any standard tags. */
+            for (i = 4; i < objc; i++) {
+                Blt_ChainLink link;
+                const char *pattern;
+                Blt_Chain chain;
+
+                chain = Blt_Chain_Create();
+                Blt_Tags_AppendTagsToChain(&comboPtr->tags, itemPtr, chain);
+                pattern = Tcl_GetString(objv[i]);
+                for (link = Blt_Chain_FirstLink(chain); link != NULL; 
+                     link = Blt_Chain_NextLink(link)) {
+                    const char *tag;
+                    Tcl_Obj *objPtr;
+
+                    tag = (const char *)Blt_Chain_GetValue(link);
+                    if (!Tcl_StringMatch(tag, pattern)) {
+                        continue;
+                    }
+                    objPtr = Tcl_NewStringObj(tag, -1);
+                    Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+                }
+                Blt_Chain_Destroy(chain);
+            }
+        }    
+    }
+    Tcl_SetObjResult(interp, listObjPtr);
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TagNamesOp --
+ *
+ *      Returns the names of all the tags in the menu.  If one of more
+ *      item arguments are provided, then only the tags found in those
+ *      items are returned.
+ *
+ *      pathName tag names ?itemName ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+TagNamesOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+           Tcl_Obj *const *objv)
+{
+    ComboMenu *comboPtr = clientData;
+    Tcl_Obj *listObjPtr, *objPtr;
+
+    listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **) NULL);
+    objPtr = Tcl_NewStringObj("all", -1);
+    Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+    if (objc == 3) {
+        Blt_Tags_AppendAllTagsToObj(&comboPtr->tags, listObjPtr);
+    } else {
+        Blt_HashTable uniqTable;
+        int i;
+
+        Blt_InitHashTable(&uniqTable, BLT_STRING_KEYS);
+        for (i = 3; i < objc; i++) {
+            ItemIterator iter;
+            Item *itemPtr;
+
+            if (GetItemIterator(interp, comboPtr, objPtr, &iter) != TCL_OK) {
+                goto error;
+            }
+            for (itemPtr = FirstTaggedItem(&iter); itemPtr != NULL; 
+                 itemPtr = NextTaggedItem(&iter)) {
+                Blt_ChainLink link;
+                Blt_Chain chain;
+
+                chain = Blt_Chain_Create();
+                Blt_Tags_AppendTagsToChain(&comboPtr->tags, itemPtr, chain);
+                for (link = Blt_Chain_FirstLink(chain); link != NULL; 
+                     link = Blt_Chain_NextLink(link)) {
+                    const char *tag;
+                    int isNew;
+
+                    tag = Blt_Chain_GetValue(link);
+                    Blt_CreateHashEntry(&uniqTable, tag, &isNew);
+                }
+                Blt_Chain_Destroy(chain);
+            }
+        }
+        {
+            Blt_HashEntry *hPtr;
+            Blt_HashSearch hiter;
+
+            for (hPtr = Blt_FirstHashEntry(&uniqTable, &hiter); hPtr != NULL;
+                 hPtr = Blt_NextHashEntry(&hiter)) {
+                objPtr = Tcl_NewStringObj(Blt_GetHashKey(&uniqTable, hPtr), -1);
+                Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+            }
+        }
+        Blt_DeleteHashTable(&uniqTable);
+    }
+    Tcl_SetObjResult(interp, listObjPtr);
+    return TCL_OK;
+ error:
+    Tcl_DecrRefCount(listObjPtr);
+    return TCL_ERROR;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TagIndicesOp --
+ *
+ *      Returns the indices associated with the given tags.  The indices
+ *      returned will represent the union of items for all the given tags.
+ *
+ *      pathName tag indices ?tag ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+TagIndicesOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+             Tcl_Obj *const *objv)
+{
+    ComboMenu *comboPtr = clientData;
+    Blt_HashTable itemTable;
+    int i;
+        
+    Blt_InitHashTable(&itemTable, BLT_ONE_WORD_KEYS);
+    for (i = 3; i < objc; i++) {
+        const char *string;
+        char c;
+        
+        string = Tcl_GetString(objv[i]);
+        c = string[0];
+        if ((isdigit(c)) && (Blt_ObjIsInteger(objv[i]))) {
+            Tcl_AppendResult(interp, "bad tag \"", string, 
+                             "\": can't be a number", (char *)NULL);
+            goto error;
+        }
+        if ((c == 'a') && (strcmp(string, "all") == 0)) {
+            break;
+        } else {
+            Blt_Chain chain;
+
+            chain = Blt_Tags_GetItemList(&comboPtr->tags, string);
+            if (chain != NULL) {
+                Blt_ChainLink link;
+
+                for (link = Blt_Chain_FirstLink(chain); link != NULL; 
+                     link = Blt_Chain_NextLink(link)) {
+                    Item *itemPtr;
+                    int isNew;
+                    
+                    itemPtr = Blt_Chain_GetValue(link);
+                    Blt_CreateHashEntry(&itemTable, (char *)itemPtr, &isNew);
+                }
+            }
+            continue;
+        }
+        Tcl_AppendResult(interp, "can't find a tag \"", string, "\"",
+                         (char *)NULL);
+        goto error;
+    }
+    {
+        Blt_HashEntry *hPtr;
+        Blt_HashSearch iter;
+        Tcl_Obj *listObjPtr;
+
+        listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **) NULL);
+        for (hPtr = Blt_FirstHashEntry(&itemTable, &iter); hPtr != NULL; 
+             hPtr = Blt_NextHashEntry(&iter)) {
+            Item *itemPtr;
+            Tcl_Obj *objPtr;
+
+            itemPtr = (Item *)Blt_GetHashKey(&itemTable, hPtr);
+            objPtr = Tcl_NewLongObj(itemPtr->index);
+            Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+        }
+        Tcl_SetObjResult(interp, listObjPtr);
+    }
+    Blt_DeleteHashTable(&itemTable);
+    return TCL_OK;
+
+ error:
+    Blt_DeleteHashTable(&itemTable);
+    return TCL_ERROR;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TagSetOp --
+ *
+ *      Sets one or more tags for a given item.  Tag names can't start with a
+ *      digit (to distinquish them from node ids) and can't be a reserved tag
+ *      ("all").
+ *
+ *      pathName tag set itemName ?tag ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+TagSetOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+         Tcl_Obj *const *objv)
+{
+    ComboMenu *comboPtr = clientData;
+    int i;
+    ItemIterator iter;
+
+    if (GetItemIterator(interp, comboPtr, objv[3], &iter) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    for (i = 4; i < objc; i++) {
+        const char *string;
+        char c;
+        Item *itemPtr;
+
+        string = Tcl_GetString(objv[i]);
+        c = string[0];
+        if ((isdigit(c)) && (Blt_ObjIsInteger(objv[i]))) {
+            Tcl_AppendResult(interp, "bad tag \"", string, 
+                             "\": can't be a number", (char *)NULL);
+            return TCL_ERROR;
+        }
+        if ((c == 'a') && (strcmp(string, "all") == 0)) {
+            Tcl_AppendResult(interp, "can't add reserved tag \"", string, "\"",
+                             (char *)NULL);     
+            return TCL_ERROR;
+        }
+        for (itemPtr = FirstTaggedItem(&iter); itemPtr != NULL; 
+             itemPtr = NextTaggedItem(&iter)) {
+            Blt_Tags_AddItemToTag(&comboPtr->tags, string, itemPtr);
+        }    
+    }
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TagUnsetOp --
+ *
+ *      Removes one or more tags from a given item. If a tag doesn't exist
+ *      or is a reserved tag ("all"), nothing will be done and no error
+ *      message will be returned.
+ *
+ *      pathName tag unset itemName ?tag ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+TagUnsetOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+           Tcl_Obj *const *objv)
+{
+    ComboMenu *comboPtr = clientData;
+    Item *itemPtr;
+    ItemIterator iter;
+
+    if (GetItemIterator(interp, comboPtr, objv[3], &iter) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    for (itemPtr = FirstTaggedItem(&iter); itemPtr != NULL; 
+         itemPtr = NextTaggedItem(&iter)) {
+        int i;
+        for (i = 4; i < objc; i++) {
+            const char *tag;
+
+            tag = Tcl_GetString(objv[i]);
+            Blt_Tags_RemoveItemFromTag(&comboPtr->tags, tag, itemPtr);
+        }    
+    }
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TagOp --
+ *
+ *      This procedure is invoked to process tag operations.
+ *
+ * Results:
+ *      A standard TCL result.
+ *
+ * Side Effects:
+ *      See the user documentation.
+ *
+ *---------------------------------------------------------------------------
+ */
+static Blt_OpSpec tagOps[] =
+{
+    {"add",     1, TagAddOp,      2, 0, "?itemName? ?option value ...?",},
+    {"delete",  1, TagDeleteOp,   2, 0, "?itemName ...?",},
+    {"exists",  1, TagExistsOp,   4, 0, "itemName ?tag ...?",},
+    {"forget",  1, TagForgetOp,   3, 0, "?tag ...?",},
+    {"get",     1, TagGetOp,      4, 0, "itemName ?pattern ...?",},
+    {"indices", 1, TagIndicesOp,  3, 0, "?tag...?",},
+    {"names",   1, TagNamesOp,    3, 0, "?itemName ...?",},
+    {"set",     1, TagSetOp,      4, 0, "itemName ?tag ...?",},
+    {"unset",   1, TagUnsetOp,    4, 0, "itemName ?tag ...?",},
+};
+
+static int numTagOps = sizeof(tagOps) / sizeof(Blt_OpSpec);
+
+static int
+TagOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
+{
+    Tcl_ObjCmdProc *proc;
+    int result;
+
+    proc = Blt_GetOpFromObj(interp, numTagOps, tagOps, BLT_OP_ARG2,
+        objc, objv, 0);
+    if (proc == NULL) {
+        return TCL_ERROR;
+    }
+    result = (*proc)(clientData, interp, objc, objv);
+    return result;
+}
+
 static int
 TypeOp(ClientData clientData, Tcl_Interp *interp, int objc,
        Tcl_Obj *const *objv)
@@ -7096,7 +7660,8 @@ static Blt_OpSpec menuOps[] =
     {"size",        2, SizeOp,        2, 2, "",},
     {"sort",        2, SortOp,        2, 0, "args",},
     {"style",       2, StyleOp,       2, 0, "op ?args ...?",},
-    {"type",        1, TypeOp,        3, 3, "itemName",},
+    {"tag",         2, TagOp,         2, 0, "op ?args ...?",},
+    {"type",        2, TypeOp,        3, 3, "itemName",},
     {"unpost",      1, UnpostOp,      2, 2, "",},
     {"value",       1, ValueOp,       3, 3, "itemName",},
     {"withdraw",    1, WithdrawOp,    2, 2, "",},
@@ -7341,7 +7906,7 @@ DrawItemBackground(Item *itemPtr, Drawable drawable, int x, int y)
     stylePtr = itemPtr->stylePtr;
     comboPtr = itemPtr->comboPtr;
     relief = itemPtr->relief;
-    if (itemPtr->flags & ITEM_SEPARATOR) {
+    if (itemPtr->flags & (ITEM_LABEL|ITEM_SEPARATOR)) {
         bg = stylePtr->normalBg;
     } else if (itemPtr->flags & ITEM_DISABLED) {
         bg = stylePtr->disabledBg;
@@ -7380,6 +7945,49 @@ DrawSeparator(Item *itemPtr, Drawable drawable, int x, int y, int w, int h)
     points[1].y = points[0].y;
     Tk_Draw3DPolygon(comboPtr->tkwin, drawable, border, points, 2, 1, 
                      TK_RELIEF_SUNKEN);
+}
+
+static void
+DrawLabelItem(Item *itemPtr, Drawable drawable, int x, int y, int w, int h)
+{
+    ComboMenu *comboPtr;    
+    Style *stylePtr;
+
+    comboPtr = itemPtr->comboPtr;
+    stylePtr = itemPtr->stylePtr;
+    /* Image or text. */
+    if (itemPtr->image != NULL) {
+        int dx, dy, ix, iy, iw, ih;
+        
+        ix = iy = 0;
+        iw = IconWidth(itemPtr->image);
+        ih = IconHeight(itemPtr->image);
+        dx = x + (w - iw) / 2;
+        dy = y;
+        /*  */
+#ifdef notdef
+        fprintf(stderr, "image=%s ix=%d iy=%d iw=%d ih=%d dx=%d dy=%d x=%d y=%d w=%d h=%d\n",
+                IconName(itemPtr->image), ix, iy, iw, ih, dx, dy, x, y, w, h);
+#endif
+        Tk_RedrawImage(IconImage(itemPtr->image), ix, iy, iw, ih, 
+                       drawable, dx, dy);
+    } else if (itemPtr->text != emptyString) {
+        TextStyle ts;
+        XColor *fg;
+        int tx, ty;
+        
+        tx = x + (w - itemPtr->textWidth) / 2;
+        ty = y + ITEM_PADY;
+        fg = stylePtr->normalTextFg;
+
+        Blt_Ts_InitStyle(ts);
+        Blt_Ts_SetFont(ts, stylePtr->textFont);
+        Blt_Ts_SetForeground(ts, fg);
+        Blt_Ts_SetAnchor(ts, TK_ANCHOR_NW);
+        Blt_Ts_SetJustify(ts, TK_JUSTIFY_LEFT);
+        Blt_DrawText(comboPtr->tkwin, drawable, (char *)itemPtr->text, &ts,
+                     tx, ty);
+    }
 }
 
 static void
@@ -7440,7 +8048,7 @@ DrawRadioButton(Item *itemPtr, Drawable drawable, int x, int y, int w, int h)
     comboPtr = itemPtr->comboPtr;
     stylePtr = itemPtr->stylePtr;
 
-    if ((itemPtr->flags & (ITEM_DISABLED|ITEM_SEPARATOR)) == ITEM_DISABLED) {
+    if (itemPtr->flags & ITEM_DISABLED) {
         bg = stylePtr->disabledBg;
     } else if (comboPtr->activePtr == itemPtr) {
         bg = stylePtr->activeBg;
@@ -7515,6 +8123,9 @@ DrawItem(Item *itemPtr, Drawable drawable, int x, int y)
     if (itemPtr->flags & ITEM_SEPARATOR) {
         DrawSeparator(itemPtr, drawable, x, y, w, h);
         y += ITEM_SEP_HEIGHT;
+    } else if (itemPtr->flags & ITEM_LABEL) {
+        DrawLabelItem(itemPtr, drawable, x, y, w, h);
+        y += itemPtr->height;
     } else {        
         int ww;
         int ix, iy;
@@ -7621,9 +8232,9 @@ DrawItem(Item *itemPtr, Drawable drawable, int x, int y)
         x += comboPtr->textWidth;
         ww += comboPtr->textWidth;
         if ((ww > 0) && (comboPtr->rightIndWidth > 0)) {
-            x += ITEM_PADX;
+            x += 2 * ITEM_PADX;
         }
-        x = x0 + MAX(comboPtr->worldWidth, VPORTWIDTH(comboPtr)) - ITEM_PADX;
+        x = x0 + MAX(comboPtr->worldWidth, VPORTWIDTH(comboPtr));
         /* Accelerator or submenu arrow. */
         if (itemPtr->flags & ITEM_CASCADE) {
             XColor *color;
@@ -7765,8 +8376,15 @@ DisplayItem(ClientData clientData)
      * Create a pixmap the size of the item for double buffering.
      */
     comboPtr = itemPtr->comboPtr;
+    assert(comboPtr != NULL);
     h = itemPtr->height;
     w = VPORTWIDTH(comboPtr);
+    if ((w <= 0) || (h <= 0)) {
+        if (itemPtr->text != NULL) {
+            fprintf(stderr, "nothing to display for item (%s)\n", itemPtr->text);
+        }
+        return;                         /* Nothing to display */
+    }
     drawable = Blt_GetPixmap(comboPtr->display, Tk_WindowId(comboPtr->tkwin),
         w, h, Tk_Depth(comboPtr->tkwin));
 #ifdef WIN32
@@ -7896,6 +8514,56 @@ DisplayProc(ClientData clientData)
     Tk_FreePixmap(comboPtr->display, drawable);
 }
 
+static ComboMenu *
+GetComboMenu(Tcl_Interp *interp, Tcl_Obj *menuObjPtr)
+{
+    const char *menuName;
+    Tcl_CmdInfo cmdInfo;
+
+    menuName = Tcl_GetString(menuObjPtr);
+    if (!Tcl_GetCommandInfo(interp, menuName, &cmdInfo)) {
+        return NULL;
+    }
+    return (ComboMenu *)cmdInfo.objClientData;
+}
+
+int
+Blt_ComboMenu_FindItem(Tcl_Interp *interp, Tcl_Obj *menuObjPtr,
+                       Tcl_Obj *valueObjPtr, const char **textPtr,
+                       const char **iconPtr)
+{
+    const char *string;
+    Item *itemPtr;
+    char c;
+    ComboMenu *comboPtr;
+    
+    comboPtr = GetComboMenu(interp, menuObjPtr);
+    if (comboPtr == NULL) {
+        return TCL_ERROR;
+    }
+    string = Tcl_GetString(valueObjPtr);
+    c = string[0];
+    for (itemPtr = FirstItem(comboPtr); itemPtr != NULL; 
+         itemPtr = NextItem(itemPtr)) {
+        const char *value;
+        
+        if (itemPtr->valueObjPtr == NULL) {
+            value = itemPtr->text;
+        } else {
+            value = Tcl_GetString(itemPtr->valueObjPtr);
+        }
+        if ((c == value[0]) && (strcmp(value, string) == 0)) {
+            break;
+        }
+    }
+    if (itemPtr != NULL) {
+        *iconPtr = (itemPtr->icon != NULL) ? IconName(itemPtr->icon) : NULL;
+        *textPtr = itemPtr->text;
+        return TCL_OK;
+    }
+    return TCL_ERROR;
+}                               
+                               
 int
 Blt_ComboMenuInitProc(Tcl_Interp *interp)
 {

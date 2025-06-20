@@ -116,6 +116,8 @@
                                          * entry have been modified. */
 #define TRACE_VAR_FLAGS (TCL_GLOBAL_ONLY|TCL_TRACE_WRITES|TCL_TRACE_UNSETS)
 
+#define DESTROYED       (1<<20)
+
 
 #define DEF_HINT                ((char *)NULL)
 #define DEF_HINT_NORMAL_FG      RGB_GREY40
@@ -135,6 +137,8 @@
 #define DEF_ARROW_RELIEF        "raised"
 #define DEF_ARROW_WIDTH         "0"
 #define DEF_BORDERWIDTH         "0"
+#define DEF_OUTER_BORDERWIDTH   "0"
+#define DEF_OUTER_RELIEF        "flat"
 #define DEF_XBUTTON             "0"
 #define DEF_CMD                 ((char *)NULL)
 #define DEF_HIDE_ARROW          "0"
@@ -349,8 +353,8 @@ typedef struct  {
     Tk_Cursor cursor;                   /* Current cursor for window or
                                          * None. */
     int reqWidth, reqHeight;     
-    int relief;
-    int borderWidth;
+    int relief, outerRelief;
+    int borderWidth, outerBorderWidth;
 
     Blt_Bg inFocusBg;
     Blt_Bg outFocusBg;
@@ -663,6 +667,13 @@ static Blt_ConfigSpec configSpecs[] =
     {BLT_CONFIG_OBJ, "-menu", "menu", "Menu", DEF_MENU, 
         Blt_Offset(ComboEntry, menuObjPtr), 
         BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_PIXELS_NNEG, "-outerborderwidth", "outerBorderWidth",
+       "OuterBorderWidth", DEF_OUTER_BORDERWIDTH,
+        Blt_Offset(ComboEntry, outerBorderWidth), 
+        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_RELIEF, "-outerrelief", "outerRelief", "Relief",
+        DEF_OUTER_RELIEF, Blt_Offset(ComboEntry, relief),
+        BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_OBJ, "-postcommand", "postCommand", "PostCommand", 
         DEF_CMD, Blt_Offset(ComboEntry, postCmdObjPtr), 
         BLT_CONFIG_NULL_OK},
@@ -673,7 +684,7 @@ static Blt_ConfigSpec configSpecs[] =
         "PostedArrowForeground", DEF_ARROW_POSTED_FG, 
         Blt_Offset(ComboEntry, arrowPostedFgColor), 0},
     {BLT_CONFIG_RELIEF, "-relief", "relief", "Relief", DEF_RELIEF, 
-        Blt_Offset(ComboEntry, relief), 0},
+        Blt_Offset(ComboEntry, relief), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_BACKGROUND, "-selectbackground", "selectBackground", 
         "Foreground", DEF_SELECT_BG, Blt_Offset(ComboEntry, selectBg), 0},
     {BLT_CONFIG_PIXELS_NNEG, "-selectborderwidth", "selectBorderWidth", 
@@ -877,7 +888,8 @@ UpdateTextVariable(Tcl_Interp *interp, ComboEntry *comboPtr)
 
     objPtr = Tcl_NewStringObj(comboPtr->text, comboPtr->numBytes);
     varName = Tcl_GetString(comboPtr->textVarObjPtr); 
-    Tcl_UntraceVar(interp, varName, TRACE_VAR_FLAGS, TextVarTraceProc,comboPtr);
+    Tcl_UntraceVar(interp, varName, TRACE_VAR_FLAGS, TextVarTraceProc,
+                   comboPtr);
     Tcl_IncrRefCount(objPtr);
     resultObjPtr = Tcl_ObjSetVar2(interp, comboPtr->textVarObjPtr, NULL, 
         objPtr, TCL_GLOBAL_ONLY | TCL_LEAVE_ERR_MSG);
@@ -1691,10 +1703,13 @@ TextVarTraceProc(
      * If the variable is being unset, then re-establish the trace.
      */
     if (flags & TCL_TRACE_UNSETS) {
+        const char *varName;
+        
+        varName = Tcl_GetString(comboPtr->textVarObjPtr);
         if (flags & TCL_TRACE_DESTROYED) {
-            Tcl_SetVar(interp, name1, comboPtr->text, TCL_GLOBAL_ONLY);
-            Tcl_TraceVar(interp, name1, TRACE_VAR_FLAGS, TextVarTraceProc, 
-                clientData);
+            Tcl_SetVar(interp, varName, comboPtr->text, TCL_GLOBAL_ONLY);
+            Tcl_TraceVar(interp, varName, TRACE_VAR_FLAGS, TextVarTraceProc,
+                         clientData);
         }
         return NULL;
     }
@@ -1762,9 +1777,13 @@ IconVarTraceProc(
      */
     if (flags & TCL_TRACE_UNSETS) {
         if (flags & TCL_TRACE_DESTROYED) {
-            Tcl_SetVar(interp, name1, IconName(comboPtr->icon),TCL_GLOBAL_ONLY);
-            Tcl_TraceVar(interp, name1, TRACE_VAR_FLAGS, IconVarTraceProc, 
-                clientData);
+            const char *varName;
+
+            varName = Tcl_GetString(comboPtr->iconVarObjPtr);
+            Tcl_SetVar(interp, varName, IconName(comboPtr->icon),
+                       TCL_GLOBAL_ONLY);
+            Tcl_TraceVar(interp, varName, TRACE_VAR_FLAGS, IconVarTraceProc,
+                         clientData);
         }
         return NULL;
     }
@@ -3389,8 +3408,8 @@ ScanOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if (comboPtr->flags & DISABLED) {
         return TCL_OK;          /* Widget is currently disabled. */
     }
-    if (Blt_GetPixelsFromObj(interp, comboPtr->tkwin, objv[3], PIXELS_ANY, &x) 
-         != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, comboPtr->tkwin, objv[3],
+                PIXELS_ANY, &x) != TCL_OK) {
         return TCL_ERROR;
     }
     if (oper == SCAN_MARK) {
@@ -3907,6 +3926,7 @@ FreeComboEntryProc(DestroyData dataPtr) /* Pointer to the widget record. */
     ComboEntry *comboPtr = (ComboEntry *)dataPtr;
 
     iconOption.clientData = comboPtr;
+    comboPtr->flags |= DESTROYED;
     Blt_FreeOptions(configSpecs, (char *)comboPtr, comboPtr->display, 0);
     if (comboPtr->textInFocusGC != NULL) {
         Tk_FreeGC(comboPtr->display, comboPtr->textInFocusGC);
@@ -3980,10 +4000,11 @@ NewComboEntry(Tcl_Interp *interp, Tk_Window tkwin)
     
     comboPtr = Blt_AssertCalloc(1, sizeof(ComboEntry));
 
-    comboPtr->arrowActiveRelief = TK_RELIEF_SUNKEN;
+    comboPtr->relief = comboPtr->arrowActiveRelief = TK_RELIEF_SUNKEN;
+    comboPtr->outerRelief = TK_RELIEF_FLAT;
     comboPtr->arrowBorderWidth = 2;
     comboPtr->arrowRelief = TK_RELIEF_RAISED;
-    comboPtr->borderWidth = 2;
+    comboPtr->borderWidth = comboPtr->outerBorderWidth = 2;
     comboPtr->display = Tk_Display(tkwin);
     comboPtr->flags |= (LAYOUT_PENDING|SCROLL_PENDING|EXPORT_SELECTION);
     comboPtr->highlightWidth = 2;
@@ -4696,8 +4717,9 @@ DisplayProc(ClientData clientData)
 #ifdef WIN32
         assert(drawable != None);
 #endif
+        /* Huh? */
         Blt_Bg_FillRectangle(comboPtr->tkwin, drawable, comboPtr->normalBg,
-                                 0, 0, w, h, 1, TK_RELIEF_RAISED);
+             0, 0, w, h, comboPtr->outerBorderWidth, comboPtr->outerRelief);
         bg = (comboPtr->flags & FOCUS) ? comboPtr->inFocusBg :
             comboPtr->outFocusBg;
         Blt_Bg_FillRectangle(comboPtr->tkwin, drawable, bg,

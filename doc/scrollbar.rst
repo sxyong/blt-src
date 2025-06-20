@@ -172,7 +172,6 @@ The following operations are available for scrollbar widgets:
     scrollbar does not have the input focus.  *BgName* may be a color name
     or the name of a background object created by the **blt::background**
     command.  The default is "grey85".
-    FIXME
     
   **-highlightcolor** *bgName*
     Specifies the color of the traversal highlight region when *pathName*

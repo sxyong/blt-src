@@ -845,6 +845,9 @@ GetCksumFromObj(Tcl_Obj *objPtr, uint32_t *crcPtr)
     for (bp = buffer, bend = bp + numBytes; bp < bend; bp++) {
         crc = ETHER_CRC32(crc, *bp);
     }
+    for (/*empty*/; numBytes; numBytes >>= 8) {
+        crc = ETHER_CRC32(crc, numBytes);
+    }
     crc = ~crc & 0xFFFFFFFF;
     *crcPtr = crc;
     return TCL_OK;
@@ -911,7 +914,7 @@ GetCksumFromFile(Tcl_Interp *interp, Tcl_Obj *objPtr, uint32_t *crcPtr)
     if (closeChannel) {
         Tcl_Close(interp, channel);
     }
-    for (; totalBytes; totalBytes >>= 8) {
+    for (/*empty*/; totalBytes; totalBytes >>= 8) {
         crc = (crc << 8) ^ ether_crctab[((crc >> 24) ^ totalBytes) & 0xFF];
     }
     crc = ~crc & 0xFFFFFFFF;

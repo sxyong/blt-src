@@ -147,6 +147,7 @@ typedef struct {
     unsigned short int numTokens;
     unsigned short int nextFreeToken;
     unsigned int flags;                 /* Flags: see below. */
+    int millennia;
 } TimeStampParser;
 
 #define PARSE_DATE      (1<<0)
@@ -253,6 +254,26 @@ static Blt_SwitchSpec formatSwitches[] =
         Blt_Offset(FormatSwitches, tzObjPtr), 0},
     {BLT_SWITCH_CUSTOM,  "-units",    "s|ms|us",     (char *)NULL,
          Blt_Offset(FormatSwitches, units),  0, 0, &unitsSwitch},
+    {BLT_SWITCH_END}
+};
+
+typedef struct {
+    int millennia;
+    unsigned int flags;
+} ScanSwitches;
+
+#define SCAN_DAYMONTHYEAR       (1<<1)
+#define SCAN_MONTHDAYYEAR       (1<<2)
+#define SCAN_YEARMONTHDAY       (1<<2)
+
+static Blt_SwitchSpec scanSwitches[] = 
+{
+    {BLT_SWITCH_INT_POS, "-millennia", "year",  (char *)NULL,
+        Blt_Offset(ScanSwitches, millennia), 0},
+    {BLT_SWITCH_BITS_NOARG, "-daymonthyear", "",  (char *)NULL,
+        Blt_Offset(ScanSwitches, flags), 0, SCAN_DAYMONTHYEAR},
+    {BLT_SWITCH_BITS_NOARG, "-monthdayyear", "",  (char *)NULL,
+        Blt_Offset(ScanSwitches, flags), SCAN_MONTHDAYYEAR},
     {BLT_SWITCH_END}
 };
 
@@ -498,6 +519,7 @@ InitParser(Tcl_Interp *interp, TimeStampParser *parserPtr, const char *string)
     /* Default date is the EPOCH which is 0 seconds. */
     parserPtr->date.year = EPOCH;
     parserPtr->date.mday = 1;
+    parserPtr->millennia = 1900;
 }
 
 /* 
@@ -1452,7 +1474,7 @@ ExtractYear(TimeStampParser *parserPtr)
         parserPtr->date.year = tokenPtr->lvalue;
         if (tokenPtr->length == 2) {
             
-            parserPtr->date.year += 1900;
+            parserPtr->date.year += parserPtr->millennia;
         }
         DeleteToken(parserPtr, tokenPtr);
     }
@@ -1843,7 +1865,7 @@ ExtractDate(Tcl_Interp *interp, TimeStampParser *parserPtr)
         case _YEAR:                    /* 0000-9999 or 00-99 */
             parserPtr->date.year = tokenPtr->lvalue;
             if (tokenPtr->length == 2) {
-                parserPtr->date.year += 1900;
+                parserPtr->date.year += parserPtr->millennia;
             }
             break;
         case _WEEK:                    /* 1-53 converted to 0-52 */
@@ -2629,11 +2651,11 @@ ComputeTime(Tcl_Interp *interp, TimeStampParser *parserPtr, double *secondsPtr)
  *      epoch.  The date string can be in one of many formats accepted.
  *
  *      We're trying to parse somewhat standard timestamps, not validate
- *      arbitrary timestamp.  This is an easier requirement.  Our purpose here is
- *      to parse known formats quickly. For example this might be used to
- *      process measurement data where there may be hundreds of thousands
- *      of timestamps.  If there exist invalid patterns that are also
- *      accepted, that's OK.  We won't see them in normal use.
+ *      arbitrary timestamp.  This is an easier requirement.  Our purpose
+ *      here is to parse known formats quickly. For example this might be
+ *      used to process measurement data where there may be hundreds of
+ *      thousands of timestamps.  If there exist invalid patterns that are
+ *      also accepted, that's OK.  We won't see them in normal use.
  *
  *      The idea here is to remove the unambiguous parts first and then
  *      attack the harder patterns.  We can remove the time separator, DST,
@@ -2652,35 +2674,32 @@ ComputeTime(Tcl_Interp *interp, TimeStampParser *parserPtr, double *secondsPtr)
  *-----------------------------------------------------------------------------
  */
 static int
-ParseTimeStamp(Tcl_Interp *interp, const char *string, double *secondsPtr)
+ParseTimeStamp(Tcl_Interp *interp, TimeStampParser *parserPtr,
+               const char *string, double *secondsPtr)
 {
-    TimeStampParser parser;
     int result;
     
-    InitParser(interp, &parser, string);
-
     /* Create list of tokens from date string. */
-    result = ProcessTokens(interp, &parser);
+    result = ProcessTokens(interp, parserPtr);
     if (result == TCL_OK) {
         /* Remove the time/date 'T' separator if one exists. */
-        ExtractDateTimeSeparator(&parser);
+        ExtractDateTimeSeparator(parserPtr);
         /* Remove the DST indicator if one exists. */
-        if (parser.flags & PARSE_DST) {
-            ExtractDST(&parser);
+        if (parserPtr->flags & PARSE_DST) {
+            ExtractDST(parserPtr);
         }
         /* Now parse out the timezone, time, and date. */
-        result = ExtractTimeZonesAndOffset(interp, &parser);
+        result = ExtractTimeZonesAndOffset(interp, parserPtr);
     }
     if (result == TCL_OK) {
-        result = ExtractTime(interp, &parser);
+        result = ExtractTime(interp, parserPtr);
     }
     if (result == TCL_OK) {
-        result = ExtractDate(interp, &parser);
+        result = ExtractDate(interp, parserPtr);
     }
     if (result == TCL_OK) {
-        result = ComputeTime(interp, &parser, secondsPtr);
+        result = ComputeTime(interp, parserPtr, secondsPtr);
     }
-    FreeParser(&parser);
     return result;
 }
 
@@ -2726,9 +2745,18 @@ ParseOp(ClientData clientData, Tcl_Interp *interp, int objc,
 {
     int result;
     TimeStampParser parser;
-
+    ScanSwitches switches;
+    
     InitParser(interp, &parser, Tcl_GetString(objv[2]));
-
+    /* Process switches  */
+    memset(&switches, 0, sizeof(switches));
+    if (Blt_ParseSwitches(interp, scanSwitches, objc - 3, objv + 3,
+                &switches, BLT_SWITCH_DEFAULTS) < 0) {
+        return TCL_ERROR;
+    }
+    if (switches.millennia > 0)  {
+        parser.millennia = switches.millennia;
+    }
     /* Create list of tokens from date string. */
     result = ProcessTokens(interp, &parser);
     if (result == TCL_OK) {
@@ -2760,12 +2788,27 @@ ScanOp(ClientData clientData, Tcl_Interp *interp, int objc,
        Tcl_Obj *const *objv)
 {
     double seconds;
-
-    if (Blt_GetTimeFromObj(interp, objv[2], &seconds) != TCL_OK) {
+    ScanSwitches switches;
+    TimeStampParser parser;
+    const char *string;
+    int result;
+    
+    string = Tcl_GetString(objv[2]);
+    InitParser(interp, &parser, string);
+    memset(&switches, 0, sizeof(switches));
+    if (Blt_ParseSwitches(interp, scanSwitches, objc - 3, objv + 3,
+                &switches, BLT_SWITCH_DEFAULTS) < 0) {
         return TCL_ERROR;
     }
-    Tcl_SetDoubleObj(Tcl_GetObjResult(interp), seconds);
-    return TCL_OK;
+    if (switches.millennia > 0)  {
+        parser.millennia = switches.millennia;
+    }
+    result = ParseTimeStamp(interp, &parser, string, &seconds);
+    FreeParser(&parser);
+    if (result == TCL_OK) {
+        Tcl_SetDoubleObj(Tcl_GetObjResult(interp), seconds);
+    }
+    return result;
 }
 
 /*
@@ -2778,8 +2821,8 @@ ScanOp(ClientData clientData, Tcl_Interp *interp, int objc,
 static Blt_OpSpec timeStampCmdOps[] =
 {
     {"format",  1, FormatOp,      3, 0, "seconds ?switches ...?",},
-    {"parse",   1, ParseOp,       3, 3, "timeStamp",},
-    {"scan",    1, ScanOp,        3, 3, "timeStamp",},
+    {"parse",   1, ParseOp,       3, 0, "timeStamp ?switches ...?",},
+    {"scan",    1, ScanOp,        3, 0, "timeStamp ?switches ...?",},
 };
 
 static int numCmdOps = sizeof(timeStampCmdOps) / sizeof(Blt_OpSpec);
@@ -2992,10 +3035,13 @@ fprintf(stderr, "seconds=%.17g floorSecs=%.17g fs=%.17g frac=%.5g %5g\n", second
 int
 Blt_GetTime(Tcl_Interp *interp, const char *string, double *secondsPtr)
 {
-    if (ParseTimeStamp(interp, string, secondsPtr) == TCL_OK) {
-        return TCL_OK;
-    }
-    return TCL_ERROR;
+    int result;
+    TimeStampParser parser;
+    
+    InitParser(interp, &parser, string);
+    result = ParseTimeStamp(interp, &parser, string, secondsPtr);
+    FreeParser(&parser);
+    return result;
 }
 
 /* 
@@ -3011,10 +3057,15 @@ Blt_GetTime(Tcl_Interp *interp, const char *string, double *secondsPtr)
 int
 Blt_GetTimeFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr, double *secondsPtr)
 {
-    if (ParseTimeStamp(interp, Tcl_GetString(objPtr), secondsPtr) == TCL_OK) {
-        return TCL_OK;
-    }
-    return TCL_ERROR;
+    int result;
+    TimeStampParser parser;
+    const char *string;
+
+    string = Tcl_GetString(objPtr);
+    InitParser(interp, &parser, string);
+    result = ParseTimeStamp(interp, &parser, string, secondsPtr);
+    FreeParser(&parser);
+    return result;
 }
 
 /*
@@ -3317,7 +3368,7 @@ Blt_FormatDate(Blt_DateTime *datePtr, const char *fmt, Tcl_DString *resultPtr)
 #if defined(__MINGW32__) || defined(__MINGW64__) || defined(__CYGWIN__)
             numBytes = sprintf(bp, "%I64d", (int64_t)(seconds * 1e9));
 #else 
-            numBytes = sprintf(bp, "%lld", (int64_t)(seconds * 1e9));
+            numBytes = sprintf(bp, "%I64d", (int64_t)(seconds * 1e9));
 #endif  /* MINGW32 || CYGWIN */
 #else
             numBytes = sprintf(bp, "%ld", (int64_t)(seconds * 1e9));

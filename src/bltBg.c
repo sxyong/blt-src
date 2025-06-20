@@ -1518,45 +1518,6 @@ GetOffsets(Tk_Window tkwin, BackgroundObject *corePtr, int x, int y,
     *yOffsetPtr = -y;
 }
 
-
-static void
-GetPolygonBBox(XPoint *points, int n, int *leftPtr, int *rightPtr, int *topPtr, 
-               int *bottomPtr)
-{
-    XPoint *p, *pend;
-    int left, right, bottom, top;
-
-    /* Determine the bounding box of the polygon. */
-    left = right = points[0].x;
-    top = bottom = points[0].y;
-    for (p = points, pend = p + n; p < pend; p++) {
-        if (p->x < left) {
-            left = p->x;
-        } 
-        if (p->x > right) {
-            right = p->x;
-        }
-        if (p->y < top) {
-            top = p->y;
-        } 
-        if (p->y > bottom) {
-            bottom = p->y;
-        }
-    }
-    if (leftPtr != NULL) {
-        *leftPtr = left;
-    }
-    if (rightPtr != NULL) {
-        *rightPtr = right;
-    }
-    if (topPtr != NULL) {
-        *topPtr = top;
-    }
-    if (bottomPtr != NULL) {
-        *bottomPtr = bottom;
-    }
-}
-
 /* 
  * The following routines are directly from tk3d.c.  
  *
@@ -2300,7 +2261,7 @@ DrawBackgroundPolygon(Tk_Window tkwin, Drawable drawable, Bg *bgPtr,
                                          * region. */
 
         /* Grab the rectangular background that contains the polygon. */
-        GetPolygonBBox(points, numPoints, &x1, &x2, &y1, &y2);
+        Blt_GetPolygonBBox(points, numPoints, &x1, &x2, &y1, &y2);
         GetOffsets(tkwin, corePtr, x1, y1, &xOffset, &yOffset);
         instPtr = GetBgInstance(tkwin, rw, rh, corePtr);
         if (instPtr == NULL) {
@@ -2441,6 +2402,7 @@ DestroyBackground(Bg *bgPtr)
     Blt_Chain_DeleteLink(corePtr->chain, bgPtr->link);
     if (Blt_Chain_GetLength(corePtr->chain) == 0) {
         DestroyBackgroundObject(corePtr);
+        bgPtr->corePtr = NULL;
     }
     Blt_Free(bgPtr);
 }
@@ -2536,6 +2498,7 @@ CreateOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if (bgPtr == NULL) {
         Tcl_AppendResult(interp, "can't allocate background", (char *)NULL);
         DestroyBackgroundObject(corePtr);
+        bgPtr->corePtr = NULL;
         return TCL_ERROR;
     }
     /* Add the container to the background object's list of clients. */
@@ -2547,7 +2510,7 @@ CreateOp(ClientData clientData, Tcl_Interp *interp, int objc,
 }    
 
 /*
- * background cget bgName option
+ * blt::background cget bgName option
  */
 static int
 CgetOp(ClientData clientData, Tcl_Interp *interp, int objc, 
@@ -2563,7 +2526,7 @@ CgetOp(ClientData clientData, Tcl_Interp *interp, int objc,
 }
 
 /*
- * background configure bgName ?option value ...?
+ * blt::background configure bgName ?option value ...?
  */
 static int
 ConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc, 
@@ -2592,10 +2555,10 @@ ConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
 }
 
 /*
- * background delete bgName ... 
+ * blt::background destroy bgName ... 
  */
 static int
-DeleteOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+DestroyOp(ClientData clientData, Tcl_Interp *interp, int objc, 
          Tcl_Obj *const *objv)
 {
     BackgroundInterpData *dataPtr = clientData;
@@ -2604,13 +2567,13 @@ DeleteOp(ClientData clientData, Tcl_Interp *interp, int objc,
     for (i = 2; i < objc; i++) {
         Blt_HashEntry *hPtr;
         BackgroundObject *corePtr;
-        const char *name;
+        const char *bgName;
 
-        name = Tcl_GetString(objv[i]);
-        hPtr = Blt_FindHashEntry(&dataPtr->instTable, name);
+        bgName = Tcl_GetString(objv[i]);
+        hPtr = Blt_FindHashEntry(&dataPtr->instTable, bgName);
         if (hPtr == NULL) {
             Tcl_AppendResult(interp, "can't find background \"",
-                             name, "\"", (char *)NULL);
+                             bgName, "\"", (char *)NULL);
             return TCL_ERROR;
         }
         corePtr = Blt_GetHashValue(hPtr);
@@ -2739,7 +2702,7 @@ static Blt_OpSpec backgroundOps[] =
     {"cget",      2, CgetOp,      4, 4, "bgName option",},
     {"configure", 2, ConfigureOp, 3, 0, "bgName ?option value ...?",},
     {"create",    2, CreateOp,    3, 0, "type ?bgName? ?option value ...?",},
-    {"delete",    1, DeleteOp,    2, 0, "?bgName ...?",},
+    {"destroy",   1, DestroyOp,   2, 0, "?bgName ...?",},
     {"exists",    1, ExistsOp,    3, 3, "bgName",},
     {"names",     1, NamesOp,     2, 3, "?pattern?",},
     {"type",      1, TypeOp,      3, 3, "bgName",},

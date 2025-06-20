@@ -29,7 +29,7 @@ for { set i 0 } { $i < 10 } { incr i } {
 }
 
 set img [image create picture hobbes]
-$img import xbm  -file bitmaps/hobbes.xbm -maskfile bitmaps/hobbes_mask.xbm 
+$img import xbm  -file $_app(bitmaps)/hobbes.xbm -maskfile $_app(bitmaps)/hobbes_mask.xbm 
 
 set attributes {
     none	"None"		red	red4		y0

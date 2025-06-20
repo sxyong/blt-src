@@ -938,7 +938,7 @@ TgaGetImageData(Tga *tgaPtr)
             for (dp = destRowPtr, dend = dp + tgaPtr->width; dp < dend; dp++) {
                 dp->u32 = (*proc)(tgaPtr);
                 if (dp->Alpha == 0x00) {
-                    destPtr->flags |= BLT_PIC_MASK;
+                    destPtr->flags |= BLT_PIC_MASKED;
                 } else if (dp->Alpha != 0xFF) {
                     destPtr->flags |= BLT_PIC_COMPOSITE;
                 }
@@ -956,7 +956,7 @@ TgaGetImageData(Tga *tgaPtr)
                  dp >= dend; dp--) {
                 dp->u32 = (*proc)(tgaPtr);
                 if (dp->Alpha == 0x00) {
-                    destPtr->flags |= BLT_PIC_MASK;
+                    destPtr->flags |= BLT_PIC_MASKED;
                 } else if (dp->Alpha != 0xFF) {
                     destPtr->flags |= BLT_PIC_COMPOSITE;
                 }
@@ -972,7 +972,7 @@ TgaGetImageData(Tga *tgaPtr)
             for (dp = destRowPtr, dend = dp + tgaPtr->width; dp < dend; dp++) {
                 dp->u32 = (*proc)(tgaPtr);
                 if (dp->Alpha == 0x00) {
-                    destPtr->flags |= BLT_PIC_MASK;
+                    destPtr->flags |= BLT_PIC_MASKED;
                 } else if (dp->Alpha != 0xFF) {
                     destPtr->flags |= BLT_PIC_COMPOSITE;
                 }
@@ -989,7 +989,7 @@ TgaGetImageData(Tga *tgaPtr)
                  dp >= dend; dp--) {
                 dp->u32 = (*proc)(tgaPtr);
                 if (dp->Alpha == 0x00) {
-                    destPtr->flags |= BLT_PIC_MASK;
+                    destPtr->flags |= BLT_PIC_MASKED;
                 } else if (dp->Alpha != 0xFF) {
                     destPtr->flags |= BLT_PIC_COMPOSITE;
                 }
@@ -1169,7 +1169,7 @@ TgaToPicture(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer,
     if ((tga.width > 0) && (tga.height > 0)) {
         picture = TgaGetImageData(&tga);
         if ((tga.bitsPerPixel == 16) || (tga.bitsPerPixel == 32) ||
-            (Blt_Picture_Flags(picture) & BLT_PIC_MASK)) {
+            (Blt_Picture_Flags(picture) & BLT_PIC_MASKED)) {
             Blt_PremultiplyColors(picture);
         }
         /* Set associated colors flag.  */
@@ -1539,7 +1539,7 @@ PictureToTga(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
     Blt_ClassifyPicture(srcPtr);
     numColors = Blt_QueryColors(srcPtr, &tga.colorTable); 
     if ((writerPtr->flags & EXPORT_ALPHA) && 
-        (srcPtr->flags & (BLT_PIC_COMPOSITE|BLT_PIC_MASK))) {
+        (srcPtr->flags & (BLT_PIC_COMPOSITE|BLT_PIC_MASKED))) {
         /* Want transparency and have transparency. */
         if (srcPtr->flags & BLT_PIC_PREMULT_COLORS) {
             Blt_Picture unassoc;
@@ -1688,23 +1688,17 @@ ReadTga(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer)
     return TgaToPicture(interp, fileName, dbuffer, &reader);
 }
 
-static Tcl_Obj *
-WriteTga(Tcl_Interp *interp, Blt_Picture picture)
+static int
+WriteTga(Tcl_Interp *interp, Blt_Picture picture, Blt_DBuffer dbuffer,
+         unsigned int flags)
 {
-    Blt_DBuffer dbuffer;
     TgaWriter writer;
-    Tcl_Obj *objPtr;
 
     /* Default export switch settings. */
     memset(&writer, 0, sizeof(writer));
     writer.bg.u32 = 0xFFFFFFFF;         /* Default background is white. */
-
-    dbuffer = Blt_DBuffer_Create();
-    objPtr = NULL;
-    if (PictureToTga(interp, picture, dbuffer, &writer) == TCL_OK) {
-        objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
-    }
-    return objPtr;
+    writer.flags = flags;
+    return PictureToTga(interp, picture, dbuffer, &writer);
 }
 
 static Blt_Chain
@@ -1737,7 +1731,7 @@ ImportTga(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
         bytes = Tcl_GetByteArrayFromObj(reader.dataObjPtr, &numBytes);
         string = (const char *)bytes;
         if (Blt_IsBase64(string, numBytes)) {
-            dbuffer = Blt_DecodeBase64ToBuffer(interp, string, numBytes);
+            dbuffer = Blt_Base64_DecodeToBuffer(interp, string, numBytes);
             if (dbuffer == NULL) {
                 goto error;
             }
@@ -1751,7 +1745,7 @@ ImportTga(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
         string = Tcl_GetString(reader.fileObjPtr);
         *fileNamePtr = string;
         dbuffer = Blt_DBuffer_Create();
-        if (Blt_DBuffer_LoadFile(interp, string, dbuffer) != TCL_OK) {
+        if (Blt_DBuffer_ReadFile(interp, dbuffer, string) != TCL_OK) {
             goto error;
         }
     } else {
@@ -1810,7 +1804,7 @@ ExportTga(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
 
         /* Write the image into the designated file. */
         fileName = Tcl_GetString(writer.fileObjPtr);
-        result = Blt_DBuffer_SaveFile(interp, fileName, dbuffer);
+        result = Blt_DBuffer_WriteFile(interp, dbuffer, fileName);
     } else if (writer.dataObjPtr != NULL) {
         Tcl_Obj *objPtr;
 
@@ -1823,7 +1817,7 @@ ExportTga(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
 
         /* Return the image as a base64 string in the interpreter result. */
         result = TCL_ERROR;
-        objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
+        objPtr = Blt_DBuffer_EncodeBase64ToObj(dbuffer);
         if (objPtr != NULL) {
             Tcl_SetObjResult(interp, objPtr);
             result = TCL_OK;
@@ -1844,10 +1838,10 @@ Blt_PictureTgaInit(Tcl_Interp *interp)
     };
 #endif
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
-    if (Blt_InitTkStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTkPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
 #else 

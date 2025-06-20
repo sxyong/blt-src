@@ -68,102 +68,102 @@ OPERATIONS
 
 The following operations are available for the **blt::busy** command:
 
-**blt::busy hold** *windowName* ?\ *option* *value* ... ?
-  Makes the widget *windowName* (and its descendants in the Tk window
-  hierarchy) busy.  *windowName* must be a valid path name of a Tk widget.
-  The busy window is mapped the next time idle tasks are processed, and the
-  widget and its descendants will be blocked from user interactions. All
-  events in the widget window and its descendants are ignored.  Normally
-  **update** should be called immediately afterward to insure that the
-  **hold** operation is in effect *before* the application starts its
-  processing. The following configuration options are valid:
+  **blt::busy hold** *windowName* ?\ *option* *value* ... ?
+    Makes the widget *windowName* (and its descendants in the Tk window
+    hierarchy) busy.  *windowName* must be a valid path name of a Tk widget.
+    The busy window is mapped the next time idle tasks are processed, and the
+    widget and its descendants will be blocked from user interactions. All
+    events in the widget window and its descendants are ignored.  Normally
+    **update** should be called immediately afterward to insure that the
+    **hold** operation is in effect *before* the application starts its
+    processing. The following configuration options are valid:
 
-  **-cursor** *cursorName*
-    Specifies the cursor to be displayed when the widget is made busy.
-    *CursorName* can be in any form accepted by **Tk_GetCursor**.  The
-    default cursor is "watch".
+      **-cursor** *cursorName*
+	Specifies the cursor to be displayed when the widget is made busy.
+	*CursorName* can be in any form accepted by **Tk_GetCursor**.  The
+	default cursor is "watch".
 
-  **-color** *colorName*
-    Specifies the color of the busy window.  The option only has effect if
-    **-opacity** is greater than "0.0".  The default is "black".
+      **-color** *colorName*
+	Specifies the color of the busy window.  The option only has effect if
+	**-opacity** is greater than "0.0".  The default is "black".
 
-  **-image** *imageName*
-    Draws *imageName* centered over the busy window.  The option only has
-    effect if **-opacity** is greater than "0.0".
+      **-image** *imageName*
+	Draws *imageName* centered over the busy window.  The option only has
+	effect if **-opacity** is greater than "0.0".
 
-  **-opacity** *percent*
-    Specifices the percentage of opacity of the busy window.  For example
-    if *percent* is "100.0" the busy window is a solid color, specified by
-    the **-color** option.  If *percent* is "0.0", the busy window is
-    completely transparent. The default is "0.0".
+      **-opacity** *percent*
+	Specifices the percentage of opacity of the busy window.  For example
+	if *percent* is "100.0" the busy window is a solid color, specified by
+	the **-color** option.  If *percent* is "0.0", the busy window is
+	completely transparent. The default is "0.0".
 
-**blt::busy configure** *windowName* ?\ *option* *value* ... ?
-  Queries or modifies the **blt::busy** command configuration options for
-  *windowName*. *WindowName* must be the path name of a widget previously
-  made busy by the **hold** operation.  If no options are specified, a list
-  describing all of the available options for *windowName* (see
-  **Tk_ConfigureInfo** for information on the format of this list) is
-  returned.  If *option* is specified with no *value*, then the command
-  returns a list describing the one named option (this list will be
-  identical to the corresponding sublist of the value returned if no
-  *option* is specified).  If one or more *option*\ -*value* pairs are
-  specified, then the command modifies the given widget option(s) to have
-  the given value(s); in this case the command returns the empty string.
-  *Option* may have any of the values accepted by the **hold** operation.
+  **blt::busy configure** *windowName* ?\ *option* *value* ... ?
+    Queries or modifies the **blt::busy** command configuration options for
+    *windowName*. *WindowName* must be the path name of a widget previously
+    made busy by the **hold** operation.  If no options are specified, a list
+    describing all of the available options for *windowName* (see
+    **Tk_ConfigureInfo** for information on the format of this list) is
+    returned.  If *option* is specified with no *value*, then the command
+    returns a list describing the one named option (this list will be
+    identical to the corresponding sublist of the value returned if no
+    *option* is specified).  If one or more *option*\ -*value* pairs are
+    specified, then the command modifies the given widget option(s) to have
+    the given value(s); in this case the command returns the empty string.
+    *Option* may have any of the values accepted by the **hold** operation.
 
-  Please note that the option database is referenced through *windowName*.
-  For example, if the widget ".frame" is to be made busy, the busy cursor
-  can be specified for it by either **option** command:
+    Please note that the option database is referenced through *windowName*.
+    For example, if the widget ".frame" is to be made busy, the busy cursor
+    can be specified for it by either **option** command:
 
-  ::
+    ::
 
-        "option add *frame.busyCursor gumby"
-        "option add *Frame.BusyCursor gumby"
+	  "option add *frame.busyCursor gumby"
+	  "option add *Frame.BusyCursor gumby"
 
-**blt::busy active**  ?\ *pattern* ... ?
-  Returns the pathnames of all widgets that are currently busy (active).
-  If a *pattern* is given, the path names of busy widgets matching
-  *pattern* are returned.  This differs from the **names** operation in
-  that **active** only returns the names of windows where the busy window
-  is currently active (**names** returns all busy windows).
+  **blt::busy active**  ?\ *pattern* ... ?
+    Returns the pathnames of all widgets that are currently busy (active).
+    If a *pattern* is given, the path names of busy widgets matching
+    *pattern* are returned.  This differs from the **names** operation in
+    that **active** only returns the names of windows where the busy window
+    is currently active (**names** returns all busy windows).
 
-**blt::busy forget** ?\ *windowName* ... ?
-  Releases resources allocated by the busy command for *windowName*,
-  including the busy window.  User events will again be received again by
-  *windowName*.  Resources are also released when *windowName* is
-  destroyed. *WindowName* must be the name of a widget specified in the
-  **hold** operation, otherwise an error is reported.
+  **blt::busy forget** ?\ *windowName* ... ?
+    Releases resources allocated by the busy command for *windowName*,
+    including the busy window.  User events will again be received again by
+    *windowName*.  Resources are also released when *windowName* is
+    destroyed. *WindowName* must be the name of a widget specified in the
+    **hold** operation, otherwise an error is reported.
 
-**blt::busy check** *windowName*
-  Checks if *windowName* or any of its ancestors are currently busy.  If
-  *windowName* is presently busy (it can not receive user interactions) "1"
-  is returned, otherwise "0".
+  **blt::busy check** *windowName*
+    Checks if *windowName* or any of its ancestors are currently busy.  If
+    *windowName* is presently busy (it can not receive user interactions) "1"
+    is returned, otherwise "0".
 
-**blt::busy isbusy** *windowName*
-  Indicates whether *windowName* is currently busy.  *WindowName* is the
-  name of a Tk widget. Returns "1" the window is busy and "0" otherwise.
-  If *windowName* doesn't exist, then "0" is returned.
+  **blt::busy isbusy** *windowName*
+    Indicates whether *windowName* is currently busy.  *WindowName* is the
+    name of a Tk widget. Returns "1" the window is busy and "0" otherwise.
+    If *windowName* doesn't exist, then "0" is returned.
 
-**blt::busy names** ?\ *pattern* ... ?
-  Returns the pathnames of all widgets that have previously been made busy
-  (i.e. a busy window is allocated and associated with the widget).  It
-  makes no difference if the window is currently busy or not.  If one or
-  more *pattern* arguments are present, then the pathname of any busy window
-  matching *pattern* will be returned. *Pattern* is a **glob**\-style pattern.
+  **blt::busy names** ?\ *pattern* ... ?
+    Returns the pathnames of all widgets that have previously been made busy
+    (i.e. a busy window is allocated and associated with the widget).  It
+    makes no difference if the window is currently busy or not.  If one or
+    more *pattern* arguments are present, then the pathname of any busy window
+    matching *pattern* will be returned. *Pattern* is a **glob**\-style pattern.
 
-**blt::busy release** ?\ *windowName* ... ?
-  Makes *windowName* un-busy. Restores user interactions to the widget
-  *windowName* again.  This differs from the **forget** operation in that
-  the busy window is not destroyed, but simply unmapped.  *WindowName* must
-  be the name of a widget specified in a **hold** operation, otherwise an
-  error is reported.
+  **blt::busy release** ?\ *windowName* ... ?
+    Makes *windowName* un-busy. Restores user interactions to the widget
+    *windowName* again.  This differs from the **forget** operation in that
+    the busy window is not destroyed, but simply unmapped.  *WindowName* must
+    be the name of a widget specified in a **hold** operation, otherwise an
+    error is reported.
 
-**blt::busy status** *windowName*
-  Indicates the busy status of *windowName*.  If *windowName* has a busy
-  window and the busy window is currently active (user interactions are
-  blocked), "active" is returned.  If *windowName* has a busy window, but
-  is not active, then "inactive" is returned.  Otherwise "none" is
-  returned.
+  **blt::busy status** *windowName*
+    Indicates the busy status of *windowName*.  If *windowName* has a busy
+    window and the busy window is currently active (user interactions are
+    blocked), "active" is returned.  If *windowName* has a busy window, but
+    is not active, then "inactive" is returned.  Otherwise "none" is
+    returned.
 
 BINDINGS
 --------
@@ -238,12 +238,12 @@ an example.
 OPAQUE BUSY WINDOWS
 -------------------
 
-If the busy window is semi-opaque (see the **-opacity** option), the
-window should not be resized while the window is busy.  A snapshot of the
-contents of the reference window is taken when the window becomes busy.  If
-the window is resized, the snapshot won't fit the reference window.  You
-can use the **wm resizable** command to prevent the reference window from
-being resized while it is busy.
+If the busy window is semi-opaque (see the **-opacity** option), the window
+should not be resized while the window is busy.  A snapshot of the contents
+of the reference window is taken when the window becomes busy.  If the
+window is resized, the snapshot won't fit the reference window.  You can
+use the **wm resizable** command to prevent the reference window from being
+resized while it is busy.
 
 If the reference window is partially off-screen, only the portion of the
 window that's on-screen will be snapped.  If the reference window is

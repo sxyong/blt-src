@@ -1,6 +1,6 @@
 /* -*- mode: c; c-basic-offset: 4; indent-tabs-mode: nil -*- */
 /*
- * bltPictPdf.c --
+ * bltPictPdf2.c --
  *
  * This module implements Portable Document Format (PDF) file conversion
  * routines for the picture image type in the BLT toolkit.
@@ -36,6 +36,18 @@
  *   OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
  *   IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *
+ */
+
+/* 
+ * This module imports/exports BLT pictures to/from a PDF file.
+ * Import:
+ *      Requires ghostscript to do the heavy lifting of converting
+ *      the input PDF into 1 or more PBM images. This routine then
+ *      converts the PBM images and stores them into a single BLT
+ *      picture.
+ * Export: 
+ *      Currently exports only 1 picture image into PDF file.  The
+ *      output PDF file is not linearized or encrypted.
  */
 
 /* TODO:
@@ -78,7 +90,7 @@
 #include <bltSwitch.h>
 #include <bltChain.h>
 #include "bltPictFmts.h"
-#include "bltPs.h"
+#include "bltPdf.h"
 #include "bltWait.h"
 
 extern Tcl_AppInitProc Blt_PicturePdfInit;
@@ -104,12 +116,22 @@ enum PbmVersions {
     PPM_RAW                             /* 24/48 bits per pixel */
 };
     
-typedef struct {
-    unsigned int *xref;                 /* Array of object numbers. */
-    int numObjects;                     /* # of slots in above array. */
-    Blt_DBuffer dbuffer;                /* Holds output (PDF file). */
-} Pdf;
-    
+enum PdfObjects {
+    OBJ_NULL,                           /* 0 */
+    OBJ_CATALOG,                        /* 1 */
+    OBJ_INFO,                           /* 2 */
+    OBJ_PAGES,                          /* 3 */
+    OBJ_PAGE,                           /* 4 */
+    OBJ_RESOURCES,                      /* 5 */
+    OBJ_CONTENT,                        /* 6 */
+    OBJ_CONTENT_LENGTH,                 /* 7 */
+    OBJ_IMAGE,                          /* 8 */
+    OBJ_IMAGE_LENGTH,                   /* 9 */
+    OBJ_SOFTMASK,                       /* 10 */
+    OBJ_SOFTMASK_LENGTH,                /* 11 */
+};
+
+#define MAX_NUM_OBJS    OBJ_SOFTMASK_LENGTH
 #ifdef notdef
 static const char *pbmFormat[] = {
     "???", 
@@ -126,8 +148,8 @@ typedef struct {
     Tcl_Obj *dataObjPtr;
     Tcl_Obj *fileObjPtr;
     int flags;                          /* Flag. */
-    Blt_Pixel bg;
-    PageSetup setup;
+    Blt_Pixel fg, bg;
+    Page psPage;
     int index;
 } PdfExportSwitches;
 
@@ -156,7 +178,6 @@ static Blt_SwitchCustom colorSwitch = {
     ColorSwitchProc, NULL, NULL, (ClientData)0
 };
 
-#ifdef notdef
 static Blt_SwitchParseProc PicaSwitchProc;
 static Blt_SwitchCustom picaSwitch = {
     PicaSwitchProc, NULL, NULL, (ClientData)0
@@ -166,23 +187,42 @@ static Blt_SwitchParseProc PadSwitchProc;
 static Blt_SwitchCustom padSwitch = {
     PadSwitchProc, NULL, NULL, (ClientData)0
 };
-#endif
 
 static Blt_SwitchSpec exportSwitches[] = 
 {
     {BLT_SWITCH_BITS_NOARG, "-alpha", "", (char *)NULL,
-        Blt_Offset(PdfExportSwitches, flags),   0, EXPORT_ALPHA},
+        Blt_Offset(PdfExportSwitches, psPage.flags),   0, PS_EXPORT_ALPHA},
     {BLT_SWITCH_CUSTOM,  "-background",         "color", (char *)NULL,
         Blt_Offset(PdfExportSwitches, bg),         0, 0, &colorSwitch},
+    {BLT_SWITCH_LISTOBJ, "-comments", "{key value...}", (char *)NULL,
+        Blt_Offset(PdfExportSwitches, psPage.cmtsObjPtr),
+        BLT_SWITCH_NULL_OK},
     {BLT_SWITCH_OBJ,     "-data",       "varName", (char *)NULL,
         Blt_Offset(PdfExportSwitches, dataObjPtr),  0},
     {BLT_SWITCH_OBJ,     "-file",       "fileName", (char *)NULL,
         Blt_Offset(PdfExportSwitches, fileObjPtr),  0},
-    {BLT_SWITCH_LISTOBJ, "-comments", "{key value...}", (char *)NULL,
-        Blt_Offset(PdfExportSwitches, setup.cmtsObjPtr),
-        BLT_SWITCH_NULL_OK},
+    {BLT_SWITCH_CUSTOM,  "-foreground",         "color", (char *)NULL,
+        Blt_Offset(PdfExportSwitches, fg),         0, 0, &colorSwitch},
+    {BLT_SWITCH_CUSTOM, "-height", "pica", (char *)NULL,
+        Blt_Offset(PdfExportSwitches, psPage.reqPsHeight), 0, 0, &picaSwitch},
     {BLT_SWITCH_INT_NNEG, "-index", "int", (char *)NULL,
         Blt_Offset(PdfExportSwitches, index), 0},
+    {BLT_SWITCH_BITS_NOARG, "-landscape",  "", (char *)NULL,
+        Blt_Offset(PdfExportSwitches, psPage.flags), 0, PS_LANDSCAPE},
+    {BLT_SWITCH_BITS_NOARG, "-maxpect", "maxpect", "Maxpect",
+        Blt_Offset(PdfExportSwitches, psPage.flags), 0, PS_MAXPECT},
+    {BLT_SWITCH_CUSTOM, "-width", "pica", (char *)NULL,
+        Blt_Offset(PdfExportSwitches, psPage.reqPsWidth), 0, 0, &picaSwitch},
+    {BLT_SWITCH_CUSTOM,  "-padx",       "pad", (char *)NULL,
+        Blt_Offset(PdfExportSwitches, psPage.padX),  0, 0, &padSwitch},
+    {BLT_SWITCH_CUSTOM,  "-pady",       "pad", (char *)NULL,
+        Blt_Offset(PdfExportSwitches, psPage.padY),  0, 0, &padSwitch},
+    {BLT_SWITCH_CUSTOM,  "-paperheight","pica", (char *)NULL,
+        Blt_Offset(PdfExportSwitches, psPage.reqPsPaperHeight), 0, 0,
+        &picaSwitch},
+    {BLT_SWITCH_CUSTOM,  "-paperwidth", "pica", (char *)NULL,
+        Blt_Offset(PdfExportSwitches, psPage.reqPsPaperWidth), 0, 0,
+        &picaSwitch},
     {BLT_SWITCH_END}
 };
 
@@ -296,8 +336,6 @@ ColorSwitchProc(ClientData clientData, Tcl_Interp *interp,
   #endif /* HAVE_SYS_TIME_H */
 #endif /* TIME_WITH_SYS_TIME */
 
-#ifdef notdef
-
 /*
  *--------------------------------------------------------------------------
  *
@@ -319,7 +357,7 @@ PicaSwitchProc(ClientData clientData, Tcl_Interp *interp,
 {
     int *picaPtr = (int *)(record + offset);
     
-    return Blt_Ps_GetPicaFromObj(interp, objPtr, picaPtr);
+    return Blt_GetPicaFromObj(interp, objPtr, picaPtr);
 }
 
 /*
@@ -342,9 +380,9 @@ PadSwitchProc(ClientData clientData, Tcl_Interp *interp, const char *switchName,
 {
     Blt_Pad *padPtr = (Blt_Pad *)(record + offset);
     
-    return Blt_Ps_GetPadFromObj(interp, objPtr, padPtr);
+    return Blt_GetPicaPadFromObj(interp, objPtr, padPtr);
 }
-#endif
+
 
 static char *
 PbmComment(char *bp) 
@@ -642,6 +680,7 @@ typedef struct {
     int lastError;
 } PdfWriter;
 
+
 /*
  *---------------------------------------------------------------------------
  *
@@ -724,7 +763,7 @@ ReadFromGhostscript(Tcl_Interp *interp, Pipe pipe, Blt_DBuffer dbuffer)
     HANDLE hFile = pipe;
     int result;
 
-    Blt_DBuffer_Free(dbuffer);
+    Blt_DBuffer_Reset(dbuffer);
     numBytes = 0;
     for (;;) {
         DWORD numRead;
@@ -792,7 +831,7 @@ ReadFromGhostscript(Tcl_Interp *interp, Pipe pipe, Blt_DBuffer dbuffer)
     int numBytes;
     int fd = pipe;
     
-    Blt_DBuffer_Free(dbuffer);
+    Blt_DBuffer_Reset(dbuffer);
     numBytes = 0;
     for (;;) {
         char *bp;
@@ -907,10 +946,9 @@ PdfToPbm(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer,
 #endif
     Tcl_ReapDetachedProcs();
 #ifdef notdef
-    Blt_DBuffer_SaveFile(interp, "junk.ppm", dbuffer);
+    Blt_DBuffer_WriteFile(interp, dbuffer, "junk.ppm");
 #endif
     if (result != TCL_OK) {
-        Blt_DBuffer_Free(dbuffer);
         return TCL_ERROR;
     }
     return TCL_OK;
@@ -940,405 +978,118 @@ PdfToPicture(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer,
     return chain;
 }
 
-enum PdfObjects {
-    OBJ_NULL,    
-    OBJ_CATALOG,
-    OBJ_INFO,
-    OBJ_PAGES,
-    OBJ_PAGE,
-    OBJ_RESOURCES,
-    OBJ_CONTENT,
-    OBJ_CONTENT_LENGTH,
-    OBJ_IMAGE,
-    OBJ_IMAGE_LENGTH,
-    OBJ_SOFTMASK,
-    OBJ_SOFTMASK_LENGTH,
-};
-
-#define MAX_NUM_OBJS    OBJ_SOFTMASK_LENGTH
-
-static Pdf *
-NewPdf(void)
+static const char *
+PixelToPdf(Blt_Pixel color)
 {
-    Pdf *pdfPtr;
+    static char buf[200];
 
-    pdfPtr = Blt_AssertCalloc(1, sizeof(Pdf));
-    pdfPtr->xref = Blt_AssertCalloc(MAX_NUM_OBJS, sizeof(int));
-    pdfPtr->numObjects = OBJ_IMAGE_LENGTH;
-    pdfPtr->dbuffer = Blt_DBuffer_Create();
-    return pdfPtr;
-}
-
-static void
-FreePdf(Pdf *pdfPtr)
-{
-    Blt_Free(pdfPtr->xref);
-    Blt_DBuffer_Destroy(pdfPtr->dbuffer);
-    Blt_Free(pdfPtr);
-}
-
-static void
-AddComments(Pdf *pdfPtr, Tcl_Obj *objPtr)
-{
-    Tcl_Obj **objv;
-    int objc;
-    int i;
-    
-    Tcl_ListObjGetElements(NULL, objPtr, &objc, &objv);
-    for (i = 0; i < objc; i += 2) {
-        if ((i+1) == objc) {
-            break;
-        }
-        Blt_DBuffer_Format(pdfPtr->dbuffer, "%% %s: %s\n",
-                Tcl_GetString(objv[i]), Tcl_GetString(objv[i+1]));
-    }
+    sprintf(buf, "%g %g %g",
+            ((double)(color.Red) / 255.0),
+            ((double)(color.Green) / 255.0),
+            ((double)(color.Blue) / 255.0));
+    return buf;
 }
 
 /*
- * image object 0
- * LENGTH stream object 1
- * PAGE object 2
- * TRANS object 3 /Contents
- * PAGES        numObjects - 2
- * CATALOG      numObjects - 1
- * INFO         numObjects 
- * XREF         0
+ *---------------------------------------------------------------------------
+ *
+ * PictureToPdf --
+ *
+ *      Generates the PDF code representing the picture.  The picture
+ *      may be a bitmap, greyscale, color image.
+ *
+ * Results:
+ *      The return value is a standard TCL result.
+ *
+ * Side Effects:
+ *      The PDF code for the picture will be appended to the buffer.
+ *
+ *---------------------------------------------------------------------------
  */
-
-#define SetXRefOffset(p,id) \
-    ((p)->xref[(id) - 1] = Blt_DBuffer_Length((p)->dbuffer));
-
 static int 
-PictureToPdf(Tcl_Interp *interp, Blt_Picture original, Pdf *pdfPtr, 
+PictureToPdf(Tcl_Interp *interp, Picture *srcPtr, Blt_Pdf pdf, 
              PdfExportSwitches *exportPtr)
 {
-    PageSetup *setupPtr = &exportPtr->setup;
-    Picture *srcPtr;
-    char date[200];
-    const char *colorSpace, *version;
-    int i, numComponents;
-    size_t length, offset;
-    struct tm *tmPtr;
-    time_t ticks;
-    unsigned char *imgData;
-
-    srcPtr = original;
-    Blt_DBuffer_VarAppend(pdfPtr->dbuffer, 
-                          "%PDF-1.4\n",
-                          (char *)NULL);
-
-    if (setupPtr->cmtsObjPtr != NULL) {
-        AddComments(pdfPtr, setupPtr->cmtsObjPtr);
-    }
-
-    version = Tcl_GetVar(interp, "blt_version", TCL_GLOBAL_ONLY);
-    if (version == NULL) {
-        version = "???";
-    }
-    ticks = time((time_t *) NULL);
-    tmPtr = gmtime(&ticks);
-    strftime(date, 200, "D:%Y%m%d%H%M%SZ", tmPtr);
-
-    /* Catalog object */
-    SetXRefOffset(pdfPtr, OBJ_CATALOG);
-    Blt_DBuffer_Format(pdfPtr->dbuffer, 
-                       "%d 0 obj\n"
-                       "  <<\n"
-                       "    /Type /Catalog\n"
-                       "    /Pages %d 0 R\n"
-                       "  >>\n"
-                       "endobj\n", 
-                       OBJ_CATALOG, OBJ_PAGES);
-
-    /* Information object */
-    SetXRefOffset(pdfPtr, OBJ_INFO);
-    Blt_DBuffer_Format(pdfPtr->dbuffer,
-                       "%d 0 obj\n"
-                       "  <<\n"
-                       "    /CreationDate (%s)\n"
-                       "    /Producer (BLT %s Picture)\n"
-                       "  >>\n"
-                       "endobj\n", 
-                       OBJ_INFO, 
-                       date, 
-                       version);
-
-    /* Pages object */
-    SetXRefOffset(pdfPtr, OBJ_PAGES);
-    Blt_DBuffer_Format(pdfPtr->dbuffer, 
-                       "%d 0 obj\n"
-                       "  <<\n"
-                       "    /Type /Pages\n"
-                       "    /Kids [ %d 0 R ]\n"
-                       "    /Count 1\n"
-                       "  >>\n"
-                       "endobj\n", 
-                       OBJ_PAGES,
-                       OBJ_PAGE); 
-
-    Blt_Ps_ComputeBoundingBox(setupPtr, srcPtr->width, srcPtr->height);
-
-    SetXRefOffset(pdfPtr, OBJ_PAGE);
-    /* Page object. */
-    Blt_DBuffer_Format(pdfPtr->dbuffer, 
-                       "%d 0 obj\n" 
-                       "  <<\n" 
-                       "    /Type /Page\n"
-                       "    /Parent %d 0 R\n"
-                       "    /Resources %d 0 R\n"
-                       "    /MediaBox [ 0 0 %d %d ]\n"
-                       "    /Contents %d 0 R\n"
-                       "  >>\n"
-                       "endobj\n", 
-                       OBJ_PAGE, 
-                       OBJ_PAGES,
-                       OBJ_RESOURCES,
-                       setupPtr->right - setupPtr->left, 
-                       setupPtr->top - setupPtr->bottom,
-                       OBJ_CONTENT);
-
-    SetXRefOffset(pdfPtr, OBJ_RESOURCES);
-    /* Resource dictionary */
-    Blt_DBuffer_Format(pdfPtr->dbuffer, 
-                       "%d 0 obj\n" 
-                       "  <<\n" 
-                       "    /ProcSet [ /PDF /ImageC /ImageB ]\n"
-                       "    /XObject << /Im1 %d 0 R >>\n"
-                       "  >>\n"
-                       "endobj\n", 
-                       OBJ_RESOURCES,
-                       OBJ_IMAGE);
+    Page *pagePtr;
+    int id, imageId;
+    int w, h;
     
+    pagePtr = Blt_Pdf_GetPage(pdf);
+    Blt_Pdf_ComputePageLayout(pagePtr, Tk_MainWindow(interp),
+                               srcPtr->width, srcPtr->height);
+    Blt_Pdf_Start(pdf);
     /* Content object.  */
-    SetXRefOffset(pdfPtr, OBJ_CONTENT);
-    Blt_DBuffer_Format(pdfPtr->dbuffer, 
-                       "%d 0 obj\n"
-                       "  <<\n"
-                       "    /Length %d 0 R\n"
-                       "  >>\n"
-                       "stream\n",
-                       OBJ_CONTENT,
-                       OBJ_CONTENT_LENGTH);
-    length = Blt_DBuffer_Format(pdfPtr->dbuffer, 
-                                " q\n" 
-                                "   1 0 0 1 0 0 cm\n"  /* Translate */
-                                "   %d 0 0 %d 0 0 cm\n"  /* Scale */
-                                "   /Im1 Do\n"
-                                " Q\n", 
-                                setupPtr->right - setupPtr->left, 
-                                setupPtr->top - setupPtr->bottom);
-    Blt_DBuffer_VarAppend(pdfPtr->dbuffer, 
-                          "endstream\n"
-                          "endobj\n", (char *)NULL);
+    id = Blt_Pdf_NextObjectId(pdf);
+    Blt_Pdf_Format(pdf, 
+                   "%d 0 obj\n"
+                   "<<\n"
+                   "  /Length %d 0 R\n"
+                   ">>\n"
+                   "stream\n",
+                   id, id+1);
+    Blt_Pdf_SetStreamStart(pdf);
 
+#ifdef notdef
+    Blt_Pdf_Rectangle(pdf, pagePtr->psLeft, pagePtr->psBottom,
+                     pagePtr->psRight - pagePtr->psLeft,
+                     pagePtr->psTop - pagePtr->psBottom);
+#endif
+    Blt_Pdf_Format(pdf,
+                   "%% Set origin to lower-left of image\n"
+                   "1 0 0 1 %d %d cm\n",
+                   pagePtr->psLeft, pagePtr->psBottom);
+
+    h = pagePtr->psTop - pagePtr->psBottom; 
+    w = pagePtr->psRight - pagePtr->psLeft;
+
+    if (pagePtr->flags & PS_LANDSCAPE) {
+        int tmp;
+
+        Blt_Pdf_Format(pdf,
+                      "%% Landscape orientation\n"
+                      "1 0 0 1 %g %g cm\n"
+                      "0 -1 1 0 0 0 cm\n"
+                      "1 0 0 1 %g %g cm\n",
+                       w * 0.5, h * 0.5,
+                      -h * 0.5, -w * 0.5);
+        tmp = w, w = h, h = tmp;
+    }
+    imageId = Blt_Pdf_GetPicture(pdf, srcPtr);
+    if (srcPtr->flags & BLT_PIC_BITMASK) {
+    Blt_Pdf_Format(pdf, 
+                   "%d 0 0 %d 0 0 cm\n",  /* Scale */
+                   w,  h);
+        Blt_Pdf_Format(pdf, 
+                       "%s rg\n"
+                       "/Imm%d Do\n",
+                       PixelToPdf(exportPtr->bg), imageId);
+        Blt_Pdf_Format(pdf, 
+                       "%s rg\n"
+                       "/Im%d Do\n",
+                       PixelToPdf(exportPtr->fg), imageId);
+    } else {
+        Blt_Pdf_Format(pdf, 
+                       "%d 0 0 %d 0 0 cm\n",  /* Scale */
+                       w,  h);
+        Blt_Pdf_Format(pdf, 
+                       "%s rg\n"
+                       "/Im%d Do\n",
+                       PixelToPdf(exportPtr->fg), imageId);
+    }
+    Blt_Pdf_SetStreamFinish(pdf);
+    Blt_Pdf_Append(pdf, 
+                   "endstream\n"
+                   "endobj\n\n");
+    
     /* Length of content stream. */
-    SetXRefOffset(pdfPtr, OBJ_CONTENT_LENGTH);
-    Blt_DBuffer_Format(pdfPtr->dbuffer, 
-                       "%d 0 obj\n" 
-                       "  %ld\n"
-                       "endobj\n", 
-                       OBJ_CONTENT_LENGTH,
-                       length);
-
-    Blt_ClassifyPicture(srcPtr);
-    if ((!Blt_Picture_IsOpaque(srcPtr)) &&
-        ((exportPtr->flags & EXPORT_ALPHA) == 0)) {
-        Blt_Picture background;
-        
-        background = Blt_CreatePicture(srcPtr->width, srcPtr->height);
-        Blt_BlankPicture(background, exportPtr->bg.u32);
-        Blt_CompositePictures(background, srcPtr);
-        srcPtr = background;
-    }
-    if (srcPtr->flags & BLT_PIC_PREMULT_COLORS) {
-        Blt_Picture unassoc;
-        /* 
-         * The picture has alphas burned into its color components.
-         * Create a temporary copy removing pre-multiplied alphas.
-         */ 
-        unassoc = Blt_ClonePicture(srcPtr);
-        Blt_UnmultiplyColors(unassoc);
-        if (srcPtr != original) {
-            Blt_FreePicture(srcPtr);
-        }
-        srcPtr = unassoc;
-    }
-    if (Blt_Picture_IsGreyscale(srcPtr)) {
-        colorSpace = "DeviceGray";
-        numComponents = 1;
-    } else {
-        colorSpace = "DeviceRGB";
-        numComponents = 3;
-    }
-
-    /* Transfer image data to buffer. */
-    imgData = Blt_AssertMalloc(srcPtr->width * srcPtr->height * numComponents);
-    if (Blt_Picture_IsGreyscale(srcPtr)) {
-        Blt_Pixel *srcRowPtr;
-        int y;
-        unsigned char *dp;
-
-        srcRowPtr = srcPtr->bits;
-        dp = imgData;
-        for (y = 0; y < srcPtr->height; y++) {
-            Blt_Pixel *sp, *send;
-
-            for (sp = srcRowPtr, send = sp + srcPtr->width; sp < send; sp++) {
-                *dp++ = sp->Red;
-            }
-            srcRowPtr += srcPtr->pixelsPerRow;
-        }
-    } else {
-        Blt_Pixel *srcRowPtr;
-        unsigned char *dp;
-        int y;
-
-        srcRowPtr = srcPtr->bits;
-        dp = imgData;
-        for (y = 0; y < srcPtr->height; y++) {
-            Blt_Pixel *sp, *send;
-
-            for (sp = srcRowPtr, send = sp + srcPtr->width; sp < send; sp++) {
-                dp[0] = sp->Red;
-                dp[1] = sp->Green;
-                dp[2] = sp->Blue;
-                dp += 3;
-            }
-            srcRowPtr += srcPtr->pixelsPerRow;
-        }
-    }
-
-    /* Image object */
-    SetXRefOffset(pdfPtr, OBJ_IMAGE);
-    Blt_DBuffer_Format(pdfPtr->dbuffer, 
-                       "%d 0 obj\n"
-                       "  <<\n"
-                       "    /Type /XObject\n"
-                       "    /Subtype /Image\n"
-                       "    /Width %d\n"
-                       "    /Height %d\n"
-                       "    /ColorSpace /%s\n"
-                       "    /BitsPerComponent 8\n"
-                       "    /Filter /ASCII85Decode\n",
-                       OBJ_IMAGE, 
-                       srcPtr->width, srcPtr->height, colorSpace);
+    id = Blt_Pdf_NextObjectId(pdf);
+    Blt_Pdf_Format(pdf, 
+                   "%d 0 obj\n" 
+                   "  %ld\n"
+                   "endobj\n\n", 
+                   id, Blt_Pdf_StreamLength(pdf));
     
-    if (!Blt_Picture_IsOpaque(srcPtr)) {
-        Blt_DBuffer_Format(pdfPtr->dbuffer, 
-                           "    /SMask %d 0 R\n",
-                           OBJ_SOFTMASK);
-    }
-    Blt_DBuffer_Format(pdfPtr->dbuffer, 
-                       "    /Name /Im1\n"
-                       "    /Length %d 0 R\n" 
-                       "  >>\n",
-                       OBJ_IMAGE_LENGTH);
-    
-    Blt_DBuffer_VarAppend(pdfPtr->dbuffer, "stream\n", (char *)NULL);
-    Blt_DBuffer_AppendBase85(pdfPtr->dbuffer, imgData, 
-        srcPtr->width * srcPtr->height * numComponents);
-    length = Blt_DBuffer_Length(pdfPtr->dbuffer);
-    Blt_DBuffer_VarAppend(pdfPtr->dbuffer, 
-                          "\n"
-                          "endstream\n", 
-                          "endobj\n", (char *)NULL);
-
-    /* Length of image stream object. */
-    SetXRefOffset(pdfPtr, OBJ_IMAGE_LENGTH);
-    Blt_DBuffer_Format(pdfPtr->dbuffer, 
-                       "%d 0 obj\n" 
-                       "  %ld\n"
-                       "endobj\n", 
-                       OBJ_IMAGE_LENGTH,
-                       length);
-    Blt_Free(imgData);
-
-    if ((!Blt_Picture_IsOpaque(srcPtr)) && (exportPtr->flags & EXPORT_ALPHA)) {
-        unsigned char *maskData, *dp;
-        Blt_Pixel *srcRowPtr;
-        int y;
-
-        maskData = Blt_AssertMalloc(srcPtr->width * srcPtr->height);
-        srcRowPtr = srcPtr->bits;
-        dp = maskData;
-        for (y = 0; y < srcPtr->height; y++) {
-            Blt_Pixel *sp, *send;
-
-            for (sp = srcRowPtr, send = sp + srcPtr->width; sp < send; sp++) {
-                *dp++ = sp->Alpha;
-            }
-            srcRowPtr += srcPtr->pixelsPerRow;
-        }
-        /* Softmask object */
-        SetXRefOffset(pdfPtr, OBJ_SOFTMASK);
-        Blt_DBuffer_Format(pdfPtr->dbuffer, 
-                           "%d 0 obj\n"
-                           "  <<\n"
-                           "    /Type /XObject\n"
-                           "    /Subtype /Image\n"
-                           "    /Width %d\n"
-                           "    /Height %d\n"
-                           "    /ColorSpace /DeviceGray\n"
-                           "    /BitsPerComponent 8\n"
-                           "    /Filter /ASCII85Decode\n"
-                           "    /Length %d 0 R\n" 
-                           "  >>\n",
-                           OBJ_SOFTMASK, 
-                           srcPtr->width, srcPtr->height, 
-                           OBJ_SOFTMASK_LENGTH);
-        Blt_DBuffer_VarAppend(pdfPtr->dbuffer, "stream\n", (char *)NULL);
-        Blt_DBuffer_AppendBase85(pdfPtr->dbuffer, maskData,
-                srcPtr->width * srcPtr->height);
-        length = Blt_DBuffer_Length(pdfPtr->dbuffer);
-        Blt_DBuffer_VarAppend(pdfPtr->dbuffer, 
-                              "\n"
-                              "endstream\n", 
-                              "endobj\n", (char *)NULL);
-
-        /* Length of softmask stream object. */
-        SetXRefOffset(pdfPtr, OBJ_SOFTMASK_LENGTH);
-        Blt_DBuffer_Format(pdfPtr->dbuffer, 
-                           "%d 0 obj\n" 
-                           "  %ld\n"
-                           "endobj\n", 
-                           OBJ_SOFTMASK_LENGTH,
-                           length);
-        Blt_Free(maskData);
-        pdfPtr->numObjects = OBJ_SOFTMASK_LENGTH;
-    }
-
-    /* Xref */
-    offset = Blt_DBuffer_Length(pdfPtr->dbuffer);
-    Blt_DBuffer_Format(pdfPtr->dbuffer,
-                       "xref\n"
-                       "0 %d\n"
-                       "0000000000 65535 f \n",
-                       pdfPtr->numObjects + 1);
-    for (i = 0; i < pdfPtr->numObjects; i++) {
-        Blt_DBuffer_Format(pdfPtr->dbuffer,
-                           "%010ld 00000 n \n", 
-                           pdfPtr->xref[i]);
-    }
-
-    /* Trailer */
-    Blt_DBuffer_Format(pdfPtr->dbuffer,
-                       "trailer\n"
-                       "  <<\n"
-                       "    /Size %d\n"
-                       "    /Root %d 0 R\n"
-                       "    /Info %d 0 R\n"
-                       "  >>\n"
-                       "startxref\n"
-                       "%ld\n"
-                       "%%%%EOF\n", 
-                       pdfPtr->numObjects + 1,
-                       OBJ_CATALOG, 
-                       OBJ_INFO,
-                       offset);
-
-    if (srcPtr != original) {
-        Blt_Free(srcPtr);
-    }
+    Blt_Pdf_Finish(pdf);
     return TCL_OK;
 }
 
@@ -1368,24 +1119,30 @@ ReadPdf(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer)
     return chain;
 }
 
-static Tcl_Obj *
-WritePdf(Tcl_Interp *interp, Blt_Picture picture)
+static int
+WritePdf(Tcl_Interp *interp, Blt_Picture picture, Blt_DBuffer dbuffer,
+         unsigned int flags)
 {
-    Pdf *pdfPtr;
+    Blt_Pdf pdf;
     PdfExportSwitches switches;
-    Tcl_Obj *objPtr;
-
+    int result;
+    
     /* Default export switch settings. */
     memset(&switches, 0, sizeof(switches));
-    switches.bg.u32 = 0xFFFFFFFF; /* Default bgcolor is white. */
-
-    objPtr = NULL;
-    pdfPtr = NewPdf();
-    if (PictureToPdf(interp, picture, pdfPtr, &switches) == TCL_OK) {
-        objPtr = Blt_DBuffer_Base64EncodeToObj(pdfPtr->dbuffer);
-    }
-    FreePdf(pdfPtr);
-    return objPtr;
+    switches.bg.u32 = 0xFFFFFFFF;           /* Default bgcolor is white. */
+    switches.fg.u32 = 0xFF000000;           /* Default fgcolor is black. */
+    switches.psPage.reqPsPaperHeight = 792; /* 11 inches */
+    switches.psPage.reqPsPaperWidth = 612;  /* 8.5 inches */
+    switches.psPage.padX.side1 = 72;
+    switches.psPage.padX.side2 = 72;
+    switches.psPage.padY.side1 = 72;
+    switches.psPage.padY.side2 = 72;
+    switches.psPage.flags = PS_CENTER;
+    switches.flags = flags;
+    pdf = Blt_Pdf_Create(interp, "Picture Writer", &switches.psPage, dbuffer);
+    result = PictureToPdf(interp, picture, pdf, &switches);
+    Blt_Pdf_Destroy(pdf);
+    return result;
 }
 
 static Blt_Chain
@@ -1419,7 +1176,7 @@ ImportPdf(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
         *fileNamePtr = NULL;
     } else if (switches.fileObjPtr != NULL) {
         string = Tcl_GetString(switches.fileObjPtr);
-        if (Blt_DBuffer_LoadFile(interp, string, dbuffer) != TCL_OK) {
+        if (Blt_DBuffer_ReadFile(interp, dbuffer, string) != TCL_OK) {
             Blt_DBuffer_Destroy(dbuffer);
             return NULL;
         }
@@ -1441,13 +1198,22 @@ ExportPdf(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
           Tcl_Obj *const *objv)
 {
     PdfExportSwitches switches;
-    Pdf *pdfPtr;
+    Blt_Pdf pdf;
     int result;
     Blt_Picture picture;
-
+    Blt_DBuffer dbuffer;
+    
     result = TCL_ERROR;
     memset(&switches, 0, sizeof(switches));
-    switches.bg.u32 = 0xFFFFFFFF; /* Default bgcolor is white. */
+    switches.bg.u32 = 0xFFFFFFFF;           /* Default bgcolor is white. */
+    switches.fg.u32 = 0xFF000000;           /* Default fgcolor is black. */
+    switches.psPage.reqPsPaperHeight = 792; /* 11 inches */
+    switches.psPage.reqPsPaperWidth = 612;  /* 8.5 inches */
+    switches.psPage.padX.side1 = 72;
+    switches.psPage.padX.side2 = 72;
+    switches.psPage.padY.side1 = 72;
+    switches.psPage.padY.side2 = 72;
+    switches.psPage.flags = PS_CENTER;
     if (Blt_ParseSwitches(interp, exportSwitches, objc - 3, objv + 3, 
         &switches, BLT_SWITCH_DEFAULTS) < 0) {
         Blt_FreeSwitches(exportSwitches, (char *)&switches, 0);
@@ -1460,8 +1226,9 @@ ExportPdf(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
         return TCL_ERROR;
     }
     picture = Blt_GetNthPicture(chain, switches.index);
-    pdfPtr = NewPdf();
-    if (PictureToPdf(interp, picture, pdfPtr, &switches) != TCL_OK) {
+    dbuffer = Blt_DBuffer_Create();
+    pdf = Blt_Pdf_Create(interp, "Picture Exporter", &switches.psPage, dbuffer);
+    if (PictureToPdf(interp, picture, pdf, &switches) != TCL_OK) {
         Tcl_AppendResult(interp, "can't convert \"", 
                 Tcl_GetString(objv[2]), "\"", (char *)NULL);
         goto error;
@@ -1470,12 +1237,11 @@ ExportPdf(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
         char *fileName;
 
         fileName = Tcl_GetString(switches.fileObjPtr);
-        fprintf(stderr, "writing out %s\n", fileName);
-        result = Blt_DBuffer_SaveFile(interp, fileName, pdfPtr->dbuffer);
+        result = Blt_DBuffer_WriteFile(interp, dbuffer, fileName);
     } else if (switches.dataObjPtr != NULL) {
         Tcl_Obj *objPtr;
 
-        objPtr = Blt_DBuffer_ByteArrayObj(pdfPtr->dbuffer);
+        objPtr = Blt_DBuffer_ByteArrayObj(dbuffer);
         result = (objPtr == NULL) ? TCL_ERROR : TCL_OK;
         if (objPtr != NULL) {
             Tcl_SetObjResult(interp, objPtr);
@@ -1483,7 +1249,7 @@ ExportPdf(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
     } else {
         Tcl_Obj *objPtr;
 
-        objPtr = Blt_DBuffer_Base64EncodeToObj(pdfPtr->dbuffer);
+        objPtr = Blt_DBuffer_EncodeBase64ToObj(dbuffer);
         result = (objPtr == NULL) ? TCL_ERROR : TCL_OK;
         if (objPtr != NULL) {
             Tcl_SetObjResult(interp, objPtr);
@@ -1491,7 +1257,8 @@ ExportPdf(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
     }  
  error:
     Blt_FreeSwitches(exportSwitches, (char *)&switches, 0);
-    FreePdf(pdfPtr);
+    Blt_Pdf_Destroy(pdf);
+    Blt_DBuffer_Destroy(dbuffer);
     return result;
 }
 
@@ -1503,11 +1270,16 @@ Blt_PicturePdfInit(Tcl_Interp *interp)
         return TCL_ERROR;
     };
 #endif
-#ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+#ifdef USE_TK_STUBS
+    if (Tk_InitStubs(interp, TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
         return TCL_ERROR;
     };
-    if (Blt_InitTkStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+#endif
+#ifdef USE_BLT_STUBS
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+        return TCL_ERROR;
+    };
+    if (Blt_InitTkPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
 #endif    

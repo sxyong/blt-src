@@ -88,6 +88,7 @@ typedef struct {
     Tcl_Obj *fileObjPtr;
     Blt_Pixel bg;
     int index;
+    unsigned int flags;                 /* For future use. */
 } XbmExportSwitches;
 
 static Blt_SwitchParseProc ColorSwitchProc;
@@ -393,9 +394,9 @@ XbmBitmapData(
         }
         destRowPtr += destPtr->pixelsPerRow;
     }
-   if (bg->Alpha == 0x00) {             /* Background is 100% transparent. */
+    if (bg->Alpha == 0x00) {             /* Background is 100% transparent. */
         if (fg->Alpha == 0xFF) {
-            destPtr->flags |= BLT_PIC_MASK;
+            destPtr->flags |= BLT_PIC_MASKED;
         } else {
             destPtr->flags |= BLT_PIC_COMPOSITE;
         }
@@ -403,7 +404,7 @@ XbmBitmapData(
         destPtr->flags |= BLT_PIC_COMPOSITE;
     } else if (fg->Alpha == 0x00) { 
         /* Background is 100% opaque and foreground is 100% transparent. */
-        destPtr->flags |= BLT_PIC_MASK;
+        destPtr->flags |= BLT_PIC_MASKED;
     }
     return TRUE;
 }
@@ -447,20 +448,20 @@ IsXbm(Blt_DBuffer data)
  */
 static Blt_Picture
 XbmToPicture(Tcl_Interp *interp, const char *fileName, 
-             Blt_DBuffer buffer, Blt_Pixel *fg, Blt_Pixel *bg)
+             Blt_DBuffer dbuffer, Blt_Pixel *fg, Blt_Pixel *bg)
 {
     Picture *destPtr;
     Xbm xbm;
 
     destPtr = NULL;
-    if (!XbmHeader(buffer, &xbm)) {
+    if (!XbmHeader(dbuffer, &xbm)) {
             Tcl_AppendResult(interp, "error reading \"", fileName, 
                 "\" invalid XBM header", (char *)NULL);
             goto error;
     }
     if ((xbm.width > 0) && (xbm.height > 0)) {
         destPtr = Blt_CreatePicture(xbm.width, xbm.height);
-        if (!XbmBitmapData(buffer, xbm.version, fg, bg, destPtr)) { 
+        if (!XbmBitmapData(dbuffer, xbm.version, fg, bg, destPtr)) { 
             Tcl_AppendResult(interp, "error reading \"", fileName, 
                 "\" invalid XBM data", (char *)NULL);
             goto error;
@@ -473,16 +474,15 @@ XbmToPicture(Tcl_Interp *interp, const char *fileName,
         goto error;
     }
 
-    Blt_DBuffer_Free(buffer);
     if (destPtr != NULL) {
         destPtr->flags &= ~BLT_PIC_UNINITIALIZED;
     }
+    destPtr->flags |= BLT_PIC_BITMAP;
     return destPtr;
  error:
     if (destPtr) {
         Blt_FreePicture(destPtr);
     }
-    Blt_DBuffer_Free(buffer);
     return NULL;
 }
 
@@ -607,15 +607,15 @@ PictureToXbm(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer buffer,
 }
 
 static Blt_Chain
-ReadXbm(Tcl_Interp *interp, const char *fileName, Blt_DBuffer buffer)
+ReadXbm(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer)
 {
     Blt_Picture picture;
     Blt_Chain chain;
     Blt_Pixel bg, fg;
 
-    bg.u32 = 0xFFFFFFFF;
-    fg.u32 = 0xFF000000;
-    picture = XbmToPicture(interp, fileName, buffer, &fg, &bg);
+    bg.u32 = 0xFFFFFFFF;                /* White */
+    fg.u32 = 0xFF000000;                /* Black */
+    picture = XbmToPicture(interp, fileName, dbuffer, &fg, &bg);
     if (picture == NULL) {
         return NULL;
     }
@@ -625,32 +625,24 @@ ReadXbm(Tcl_Interp *interp, const char *fileName, Blt_DBuffer buffer)
 }
 
 
-static Tcl_Obj *
-WriteXbm(Tcl_Interp *interp, Blt_Picture picture)
+static int
+WriteXbm(Tcl_Interp *interp, Blt_Picture picture, Blt_DBuffer dbuffer,
+         unsigned int flags)
 {
-    Tcl_Obj *objPtr;
-    Blt_DBuffer buffer;
     XbmExportSwitches switches;
 
     /* Default export switch settings. */
     memset(&switches, 0, sizeof(switches));
     switches.bg.u32 = 0xFFFFFFFF; /* white */
-
-    buffer = Blt_DBuffer_Create();
-    if (PictureToXbm(interp, picture, buffer, &switches) != TCL_OK) {
-        objPtr = NULL;
-    } else {
-        objPtr = Blt_DBuffer_StringObj(buffer);
-    }
-    Blt_DBuffer_Destroy(buffer);
-    return objPtr;
+    switches.flags = flags;
+    return PictureToXbm(interp, picture, dbuffer, &switches);
 }
 
 static Blt_Chain
 ImportXbm(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
           const char **fileNamePtr)
 {
-    Blt_DBuffer buffer;
+    Blt_DBuffer dbuffer;
     XbmImportSwitches switches;
     const char *string;
     Blt_Picture picture, mask;
@@ -677,17 +669,17 @@ ImportXbm(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
         Blt_FreeSwitches(importSwitches, (char *)&switches, 0);
         return NULL;
     }
-    buffer = Blt_DBuffer_Create();
+    dbuffer = Blt_DBuffer_Create();
     if (switches.dataObjPtr != NULL) {
         int numBytes;
 
         string = Tcl_GetStringFromObj(switches.dataObjPtr, &numBytes);
-        Blt_DBuffer_AppendString(buffer, string, numBytes);
+        Blt_DBuffer_AppendString(dbuffer, string, numBytes);
         string = "data buffer";
         *fileNamePtr = NULL;
     } else if (switches.fileObjPtr != NULL) {
         string = Tcl_GetString(switches.fileObjPtr);
-        if (Blt_DBuffer_LoadFile(interp, string, buffer) != TCL_OK) {
+        if (Blt_DBuffer_ReadFile(interp, dbuffer, string) != TCL_OK) {
             Blt_FreeSwitches(importSwitches, (char *)&switches, 0);
             return NULL;
         }
@@ -697,31 +689,31 @@ ImportXbm(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
                 (char *)NULL);
         goto error;
     }
-    picture = XbmToPicture(interp, string, buffer, &switches.fg, &switches.bg);
-    Blt_DBuffer_Destroy(buffer);
+    picture = XbmToPicture(interp, string, dbuffer, &switches.fg, &switches.bg);
+    Blt_DBuffer_Destroy(dbuffer);
     if (picture == NULL) {
         goto error;
     }
-    buffer = NULL;
+    dbuffer = NULL;
     if (switches.maskDataObjPtr != NULL) {
         int numBytes;
 
         string = Tcl_GetStringFromObj(switches.maskDataObjPtr, &numBytes);
-        buffer = Blt_DBuffer_Create();
-        Blt_DBuffer_AppendString(buffer, string, numBytes);
+        dbuffer = Blt_DBuffer_Create();
+        Blt_DBuffer_AppendString(dbuffer, string, numBytes);
     } else if (switches.maskFileObjPtr != NULL) {
         string = Tcl_GetString(switches.maskFileObjPtr);
-        buffer = Blt_DBuffer_Create();
-        if (Blt_DBuffer_LoadFile(interp, string, buffer) != TCL_OK) {
+        dbuffer = Blt_DBuffer_Create();
+        if (Blt_DBuffer_ReadFile(interp, dbuffer, string) != TCL_OK) {
             goto error;
         }
     }
-    if (buffer != NULL) {
+    if (dbuffer != NULL) {
         Blt_Pixel fg, bg;
 
         bg.u32 = 0x00000000;
         fg.u32 = 0xFFFFFFFF;
-        mask = XbmToPicture(interp, string, buffer, &fg, &bg);
+        mask = XbmToPicture(interp, string, dbuffer, &fg, &bg);
         if (mask != NULL) {
             Blt_ApplyPictureToPicture(picture, mask, 
                                       0, 0, 
@@ -731,8 +723,8 @@ ImportXbm(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
                                       PIC_ARITH_AND);
             Blt_FreePicture(mask);
         }
-        picture->flags |= BLT_PIC_COMPOSITE;
-        Blt_DBuffer_Destroy(buffer);
+        picture->flags |= BLT_PIC_BITMASK;
+        Blt_DBuffer_Destroy(dbuffer);
     }
     if (picture != NULL) {
         Blt_Chain chain;
@@ -754,7 +746,7 @@ ExportXbm(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
           Tcl_Obj *const *objv)
 {
     XbmExportSwitches switches;
-    Blt_DBuffer buffer;
+    Blt_DBuffer dbuffer;
     int result;
     Blt_Picture picture;
 
@@ -780,8 +772,8 @@ ExportXbm(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
         return TCL_ERROR;
     }
 
-    buffer = Blt_DBuffer_Create();
-    result = PictureToXbm(interp, picture, buffer, &switches);
+    dbuffer = Blt_DBuffer_Create();
+    result = PictureToXbm(interp, picture, dbuffer, &switches);
     if (result != TCL_OK) {
         Tcl_AppendResult(interp, "can't convert \"", 
                 Tcl_GetString(objv[2]), "\"", (char *)NULL);
@@ -791,19 +783,19 @@ ExportXbm(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
         char *fileName;
 
         fileName = Tcl_GetString(switches.fileObjPtr);
-        result = Blt_DBuffer_SaveFile(interp, fileName, buffer);
+        result = Blt_DBuffer_WriteFile(interp, dbuffer, fileName);
     } else if (switches.dataObjPtr != NULL) {
         Tcl_Obj *objPtr;
 
-        objPtr = Blt_DBuffer_StringObj(buffer);
+        objPtr = Blt_DBuffer_StringObj(dbuffer);
         objPtr = Tcl_ObjSetVar2(interp, switches.dataObjPtr, NULL, objPtr, 0);
         result = (objPtr == NULL) ? TCL_ERROR : TCL_OK;
     } else {
-        Tcl_SetObjResult(interp, Blt_DBuffer_StringObj(buffer));
+        Tcl_SetObjResult(interp, Blt_DBuffer_StringObj(dbuffer));
     }  
  error:
     Blt_FreeSwitches(exportSwitches, (char *)&switches, 0);
-    Blt_DBuffer_Destroy(buffer);
+    Blt_DBuffer_Destroy(dbuffer);
     return result;
 }
 
@@ -816,16 +808,17 @@ Blt_PictureXbmInit(Tcl_Interp *interp)
     };
 #endif
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
-    if (Blt_InitTkStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTkPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
-#endif    
+#else
     if (Tcl_PkgRequire(interp, "blt_tk", BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     }
+#endif
     if (Tcl_PkgProvide(interp, "blt_picture_xbm", BLT_VERSION) != TCL_OK) {
         return TCL_ERROR;
     }

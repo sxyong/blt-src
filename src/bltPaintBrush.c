@@ -2776,6 +2776,9 @@ PaintBrushCmdInterpDeleteProc(
         PaintBrushCmd *cmdPtr;
 
         cmdPtr = Blt_GetHashValue(hPtr);
+        if (cmdPtr->brush != NULL) {
+            Blt_Free(cmdPtr->brush);
+        }
         cmdPtr->hashPtr = NULL;
         Blt_Free(cmdPtr);
     }

@@ -1,4 +1,5 @@
 
+package require Tk
 package require BLT
 
 # Create a horizontal paneset (default orientation is horizontal).

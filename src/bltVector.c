@@ -1231,6 +1231,10 @@ Blt_VecObj_New(VectorCmdInterpData *dataPtr)
 void
 Blt_VecObj_Free(VectorObject *vecObjPtr)
 {
+    vecObjPtr->refCount--;
+    if (vecObjPtr->refCount > 0) {
+        return;
+    }
     if (vecObjPtr->notifyFlags & NOTIFY_PENDING) {
         vecObjPtr->notifyFlags &= ~NOTIFY_PENDING;
         Tcl_CancelIdleCall(Blt_VecObj_NotifyClients, (ClientData)vecObjPtr);
@@ -1247,7 +1251,10 @@ Blt_VecObj_Free(VectorObject *vecObjPtr)
     }
     vecObjPtr->length = 0;
 
+#ifdef notdef
+    /* Mesh may not have free vector yet. */
     assert(Blt_Chain_GetLength(vecObjPtr->chain) == 0);
+#endif
     Blt_Chain_Destroy(vecObjPtr->chain);
     if ((vecObjPtr->valueArr != NULL) && (vecObjPtr->freeProc != TCL_STATIC)) {
         if (vecObjPtr->freeProc == TCL_DYNAMIC) {
@@ -1257,6 +1264,14 @@ Blt_VecObj_Free(VectorObject *vecObjPtr)
         }
     }
     Blt_Free(vecObjPtr);
+}
+
+static void
+FreeVectorProc(ClientData clientData)
+{
+    VectorObject *vecObjPtr = clientData;
+
+    Blt_VecObj_Free(vecObjPtr);
 }
 
 /*
@@ -1277,8 +1292,10 @@ VectorInstDeleteProc(ClientData clientData)
 {
     VectorObject *vecObjPtr = clientData;
 
+    if (vecObjPtr->cmdToken != 0) {
+        Tcl_DoWhenIdle(FreeVectorProc, vecObjPtr);
+    }
     vecObjPtr->cmdToken = 0;
-    Blt_VecObj_Free(vecObjPtr);
 }
 
 /*
@@ -1839,7 +1856,6 @@ VectorCreateOp(ClientData clientData, Tcl_Interp *interp, int objc,
 
     vecObjPtr->cmdToken = Tcl_CreateObjCommand(interp, (char *)qualName, 
         Blt_VecObj_InstCmd, vecObjPtr, VectorInstDeleteProc);
-
     if (varName != NULL) {
         if (Blt_VecObj_MapVariable(interp, vecObjPtr, varName) != TCL_OK) {
             goto error;

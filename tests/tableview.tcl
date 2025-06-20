@@ -8,7 +8,10 @@ if [file exists ../library] {
     set blt_library ../library
 }
 
+package require Tk
+package require blt_tk
 #set VERBOSE 1
+set DIFF 1
 test tableview.1 {tableview no args} {
     list [catch {blt::tableview} msg] $msg
 } {1 {wrong # args: should be "blt::tableview pathName ?option value ...?"}}
@@ -322,9 +325,11 @@ test tableview.64 {.t column} {
   .t column index colName
   .t column insert colName pos ?option value ...?
   .t column invoke colName
+  .t column label colName
   .t column move destCol firstCol lastCol ?switches?
   .t column names ?colName ...?
   .t column nearest x ?switches ...?
+  .t column reorder colNameList
   .t column resize args
   .t column see colName
   .t column show ?colName ...?
@@ -348,9 +353,11 @@ test tableview.65 {.t column badOp} {
   .t column index colName
   .t column insert colName pos ?option value ...?
   .t column invoke colName
+  .t column label colName
   .t column move destCol firstCol lastCol ?switches?
   .t column names ?colName ...?
   .t column nearest x ?switches ...?
+  .t column reorder colNameList
   .t column resize args
   .t column see colName
   .t column show ?colName ...?

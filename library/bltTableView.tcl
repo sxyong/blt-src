@@ -54,10 +54,17 @@ namespace eval blt {
             scroll              0
             space               off
             textvariable        ""
+	    trace               0
             sortIncreasingIcon  blt::TableView::downarrow
             sortDecreasingIcon  blt::TableView::uparrow
             x                   0
             y                   0
+        }
+	proc trace { mesg } {
+	    variable _private 
+	    if { $_private(trace) } {
+		puts stderr $mesg
+	    }
         }
     }
 }
@@ -189,7 +196,9 @@ bind BltTableView <Control-KeyPress-d> {
 }
 
 bind BltTableView <KeyPress-space> {
-    if { [%W cget -selectmode] == "singlerow" } {
+    puts selectmode=[%W cget -selectmode] 
+    if { [%W cget -selectmode] == "singlerow" ||
+         [%W cget -selectmode] == "singlecell" } {
         if { [%W selection includes focus] } {
             %W selection clearall
         } else {
@@ -283,31 +292,50 @@ proc ::blt::TableView::Initialize { w } {
     #
     # ButtonRelease-1
 
+    if 0 {
     # Shift-ButtonPress-1
     #
     #   For "multiple" mode only.
     #
     $w bind all <Shift-ButtonPress-1> { 
-        if { [%W cget -selectmode] == "multiplerows" } {
-            if { [%W row index anchor] == -1 } {
-                %W selection anchor current
+        if { [%W cget -selectmode] == "rows" } {
+            set index [%W row index anchor]
+            if { $index == -1 } {
+                blt::TableView::trace "all selection anchor $index"
+                %W selection anchor $index
+                %W selection clearall
+                %W selection set $index current
             }
-            %W selection clearall
-            %W selection set current current
         } else {
+            blt::TableView::trace "Shift-ButtonPress-1"
             blt::TableView::SetSelectionAnchor %W current
         }
     }
+    # Shift-Double-ButtonPress-1
+    #   Prevent less specific bindings for triggering.
     $w bind all <Shift-Double-ButtonPress-1> {
         # do nothing
     }
+    # Shift-B1-Motion
+    #   Prevent less specific bindings for triggering.
     $w bind all <Shift-B1-Motion> { 
         # do nothing
     }
+    # Shift-ButtonRelease-1
+    #   Turn off autoscrolling.
     $w bind all <Shift-ButtonRelease-1> { 
         after cancel $blt::TableView::_private(afterId)
         set blt::TableView::_private(afterId) -1
         set blt::TableView::_private(scroll) 0
+        if { [%W cget -selectmode] == "rows" } {
+            #%W selection set anchor mark
+            set index [%W index current]
+            %W selection mark $index
+            set anchor [%W row index anchor]
+            set mark [%W row index mark]
+puts stderr "all 2.set index=$index anchor=$anchor mark=$mark"
+            #%W selection mark $index
+        }
     }
 
     #
@@ -317,11 +345,14 @@ proc ::blt::TableView::Initialize { w } {
     #
     $w bind all <Control-ButtonPress-1> { 
         switch -- [%W cget -selectmode] {
-            "multiplerows" {
+            "rows" {
                 %W selection toggle current current
+                set index [%W index current]
+            blt::TableView::trace "all Control-ButtonPress-1 selection anchor $index"
                 %W selection anchor current
             } 
             "singlerow" {
+                blt::TableView::trace "Control-Shift-ButtonPress-1"
                 blt::TableView::SetSelectionAnchor %W current
             }
         }
@@ -340,7 +371,8 @@ proc ::blt::TableView::Initialize { w } {
 
     $w bind all <Control-Shift-ButtonPress-1> { 
         switch [%W cget -selectmode] {
-            "multiplerows" {
+            "rows" {
+                blt::TableView::trace "all Control-Shift-ButtonPress-1"
                 if { [%W selection present] } {
                     if { [%W index anchor] == "" } {
                         %W selection anchor current
@@ -353,7 +385,7 @@ proc ::blt::TableView::Initialize { w } {
                     }
                 }
             }
-            "single" {
+            "singlerow" {
                 blt::TableView::SetSelectionAnchor %W current
             }
         }
@@ -364,6 +396,7 @@ proc ::blt::TableView::Initialize { w } {
     $w bind all <Control-Shift-B1-Motion> { 
         # do nothing
     }
+}
     # Column title 
     $w column bind all title <Enter> {
         %W column activate current
@@ -494,6 +527,7 @@ proc ::blt::TableView::Initialize { w } {
         %W deactivate 
     }
     $w bind TextBoxStyle <ButtonPress-1> {      
+        blt::TableView::trace "TextBox ButtonPress-1"
         blt::TableView::SetSelectionAnchor %W current
     }
     $w bind TextBoxStyle <B1-Motion> { 
@@ -505,6 +539,7 @@ proc ::blt::TableView::Initialize { w } {
             if { $blt::TableView::_private(activeSelection) } {
                 %W selection mark $cell
             } else {
+        blt::TableView::trace "TextBox B1-Motion"
                 blt::TableView::SetSelectionAnchor %W $cell
             }
         }
@@ -534,6 +569,50 @@ proc ::blt::TableView::Initialize { w } {
             break
         }
     }
+    $w bind TextBoxStyle <Shift-ButtonPress-1> { 
+        if { [%W cget -selectmode] == "rows" } {
+            set index [%W row index anchor]
+            if { $index == -1 } {
+ puts stderr "TextBox current=[%W index current]"
+            set index [%W index current]
+            blt::TableView::trace "TextBox Shift-ButtonPress-1 selection anchor $index"
+                %W selection anchor $index
+ puts stderr "TextBox anchor=[%W row index anchor]"
+                p%W selection clearall
+                %W selection set $index current
+            }
+        } else {
+            blt::TableView::trace "Shift-ButtonPress-1"
+            blt::TableView::SetSelectionAnchor %W current
+        }
+    }
+    # Shift-Double-ButtonPress-1
+    #   Prevent less specific bindings for triggering.
+    $w bind TextBoxStyle <Shift-Double-ButtonPress-1> {
+        # do nothing
+    }
+    # Shift-B1-Motion
+    #   Prevent less specific bindings for triggering.
+    $w bind TextBoxStyle <Shift-B1-Motion> { 
+        # do nothing
+    }
+    # Shift-ButtonRelease-1
+    #   Turn off autoscrolling.
+    $w bind TextBoxStyle <Shift-ButtonRelease-1> { 
+        after cancel $blt::TableView::_private(afterId)
+        set blt::TableView::_private(afterId) -1
+        set blt::TableView::_private(scroll) 0
+        if { [%W cget -selectmode] == "rows" } {
+            #%W selection set anchor mark
+            set index [%W index current]
+            %W selection mark $index
+            set anchor [%W row index anchor]
+            set mark [%W row index mark]
+puts stderr "TextBox 2.set index=$index anchor=$anchor mark=$mark"
+            #%W selection mark $index
+        }
+    }
+
     # CheckBoxStyle
     $w bind CheckBoxStyle <Enter> { 
         %W activate current 
@@ -546,6 +625,7 @@ proc ::blt::TableView::Initialize { w } {
             set blt::TableView::_private(activeSelection) 0
             blt::TableView::ToggleValue %W active
         } else {
+        blt::TableView::trace "CheckBox ButtonPress-1"
             blt::TableView::SetSelectionAnchor %W current
         }
     }
@@ -571,6 +651,7 @@ proc ::blt::TableView::Initialize { w } {
             set blt::TableView::_private(activeSelection) 0
             blt::TableView::PostComboBoxMenu %W current
         } else {
+        blt::TableView::trace "ComboBox ButtonPress-1"
             blt::TableView::SetSelectionAnchor %W current
         }
     }
@@ -584,6 +665,7 @@ proc ::blt::TableView::Initialize { w } {
                 if { $blt::TableView::_private(activeSelection) } {
                     %W selection mark $cell
                 } else {
+        blt::TableView::trace "ComboBox B1-Motion"
                     blt::TableView::SetSelectionAnchor %W $cell
                 }
             }
@@ -617,6 +699,7 @@ proc ::blt::TableView::Initialize { w } {
         %W cell deactivate 
     }
     $w bind ImageBoxStyle <ButtonPress-1> {     
+        blt::TableView::trace "ImageBox ButtonPress-1"
         blt::TableView::SetSelectionAnchor %W current
     }
     $w bind ImageBoxStyle <B1-Motion> { 
@@ -628,6 +711,7 @@ proc ::blt::TableView::Initialize { w } {
             if { $blt::TableView::_private(activeSelection) } {
                 %W selection mark $cell
             } else {
+        blt::TableView::trace "ImageBox B1-Motion"
                 blt::TableView::SetSelectionAnchor %W $cell
             }
         }
@@ -653,6 +737,7 @@ proc ::blt::TableView::Initialize { w } {
         %W cell deactivate 
     }
     $w bind PushButtonStyle <ButtonPress-1> {   
+        blt::TableView::trace "PushButton ButtonPress-1"
         #blt::TableView::SetSelectionAnchor %W current
     }
     $w bind PushButtonStyle <B1-Motion> { 
@@ -697,7 +782,7 @@ proc blt::TableView::InitColumnFilters { w } {
         # We'll migrate to the comboframe menu in the future.
         blt::combomenu $w._filter  \
             -restrictwidth min \
-            -height { 0 3i }  \
+            -height { 0 3.5i }  \
             -yscrollbar $w._filter.ybar \
             -xscrollbar $w._filter.xbar \
             -activebackground [$w filter cget -activebackground] \
@@ -1000,6 +1085,8 @@ proc blt::TableView::AutoScroll { w } {
 proc blt::TableView::SetSelectionAnchor { w cell } {
     variable _private
 
+    blt::TableView::trace "SetSelectionAnchor w=$w cell=$cell"
+
     set index [$w index $cell]
     if { $index == "" } {
         return
@@ -1008,19 +1095,27 @@ proc blt::TableView::SetSelectionAnchor { w cell } {
     $w focus $cell
     $w selection clearall
     switch -- [$w cget -selectmode] {
+        "singlecell" {
+            $w see $cell
+            $w selection clearall
+            $w selection anchor $cell
+        }
         "cells" {
             $w see $cell
             $w selection anchor $cell
             set _private(activeSelection) 1
-        } "singlerow" {
+        }
+        "singlerow" {
             set row [lindex $index 0]
             $w row see $row
             $w selection clearall
             $w selection set $cell $cell
-        } "multiplerows" {
+        }
+        "rows" {
             set row [lindex $index 0]
             $w row see $row
             $w selection anchor $cell
+ blt::TableView::trace "SetSelectionAnchor row=$row [$w row index anchor]"
             set _private(activeSelection) 1
         }
     }
@@ -1181,6 +1276,12 @@ proc blt::TableView::BuildFiltersMenu { w col } {
     if { ![$menu style exists mystyle] } {
         $menu style create mystyle -font "$font italic"
     }
+    set family [font actual $font -family]
+    if { ![$menu style exists title] } {
+        set size [font actual $font -size]
+        set size [expr {$size - 3}]
+        $menu style create title -font [list $family $size italic]
+    }
     $menu configure \
         -textvariable blt::TableView::_private(textvariable) \
         -iconvariable blt::TableView::_private(iconvariable) 
@@ -1224,6 +1325,10 @@ proc blt::TableView::BuildFiltersMenu { w col } {
     }
     # FIXME:  May be a comboframe someday.
     $menu delete all
+    $menu add -type label \
+        -text "[$w row numexposed] of [$table numrows] rows" \
+        -style title
+    $menu add -type separator
     $menu add -text "All" \
         -command [list blt::TableView::AllFilter $w] \
         -style mystyle \
@@ -1661,7 +1766,7 @@ proc blt::TableView::EqualsNumberSearch { w } {
         set col $_private(column)
         set index [$w column index $col]
         set list [list $list]
-        set expr " (\[info exists ${index}\] && \[blt::numberutils ismember \$${index} $list]) "
+        set expr " (\[info exists ${index}\] && \[blt::number ismember \$${index} $list]) "
         $w column configure $col -filterdata $expr
         ApplyFilters $w
     } else {
@@ -1715,7 +1820,7 @@ proc blt::TableView::NotEqualsNumberSearch { w } {
         set col $_private(column)
         set index [$w column index $col]
         set list [list $list]
-        set expr " (!\[info exists ${index}\] || !\[blt::numberutils ismember \$${index} $list]) "
+        set expr " (!\[info exists ${index}\] || !\[blt::number ismember \$${index} $list]) "
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w
@@ -1756,7 +1861,7 @@ proc blt::TableView::GreaterThanNumberSearch { w } {
     if { $result && [string is double -strict $value] } {
         set col $_private(column)
         set index [$w column index $col]
-        set expr " (\[info exists ${index}\] && \[blt::numberutils gt \$${index} $value]) "
+        set expr " (\[info exists ${index}\] && \[blt::number gt \$${index} $value]) "
         $w column configure $col -filterdata $expr
         ApplyFilters $w
     } else {
@@ -1796,7 +1901,7 @@ proc blt::TableView::GreaterThanOrEqualToNumberSearch { w } {
     if { $result && [string is double -strict $value] } {
         set col $_private(column)
         set index [$w column index $col]
-        set expr " (\[info exists ${index}\] && \[blt::numberutils ge \$${index} $value]) "
+        set expr " (\[info exists ${index}\] && \[blt::number ge \$${index} $value]) "
         $w column configure $col -filterdata $expr
         ApplyFilters $w
     } else {
@@ -1836,7 +1941,7 @@ proc blt::TableView::LessThanNumberSearch { w } {
     if { $result && [string is double -strict $value] } {
         set col $_private(column)
         set index [$w column index $col]
-        set expr " (\[info exists ${index}\] && \[blt::numberutils lt \$${index} $value]) "
+        set expr " (\[info exists ${index}\] && \[blt::number lt \$${index} $value]) "
         $w column configure $col -filterdata $expr
         ApplyFilters $w
     } else {
@@ -1876,7 +1981,7 @@ proc blt::TableView::LessThanOrEqualToNumberSearch { w } {
     if { $result && [string is double -strict $value] } {
         set col $_private(column)
         set index [$w column index $col]
-        set expr " (\[info exists ${index}\] && \[blt::numberutils le \$${index} $value]) "
+        set expr " (\[info exists ${index}\] && \[blt::number le \$${index} $value]) "
         $w column configure $col -filterdata $expr
         ApplyFilters $w
     } else {
@@ -1926,7 +2031,7 @@ proc blt::TableView::BetweenNumberSearch { w } {
          [string is double -strict $last] } {
         set col $_private(column)
         set index [$w column index $col]
-        set expr " (\[info exists ${index}\] && \[blt::numberutils isbetween \$${index} $first $last]) "
+        set expr " (\[info exists ${index}\] && \[blt::number isbetween \$${index} $first $last]) "
         $w column configure $col -filterdata $expr
         ApplyFilters $w
     } else {
@@ -1990,7 +2095,7 @@ proc blt::TableView::EqualsTextSearch { w } {
         set index [$w column index $col]
         #        set list [split $list]
         #        set list [list $list]
-        set expr " (\[info exists ${index}\] && \[blt::stringutils ismember \$${index} $list $flags]) "
+        set expr " (\[info exists ${index}\] && \[blt::string ismember \$${index} $list $flags]) "
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w
@@ -2055,7 +2160,7 @@ proc blt::TableView::NotEqualsTextSearch { w } {
         set index [$w column index $col]
         #        set list [split $list]
         #        set list [list $list]
-        set expr " (!\[info exists ${index}\] || !\[blt::stringutils ismember \$${index} $list $flags]) "
+        set expr " (!\[info exists ${index}\] || !\[blt::string ismember \$${index} $list $flags]) "
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w
@@ -2114,7 +2219,7 @@ proc blt::TableView::BeginsWithTextSearch { w } {
         set col $_private(column)
         set index [$w column index $col]
         set value [list $value]
-        set expr " (\[info exists ${index}\] && \[blt::stringutils begins \$${index} $value $flags]) "
+        set expr " (\[info exists ${index}\] && \[blt::string begins \$${index} $value $flags]) "
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w
@@ -2173,7 +2278,7 @@ proc blt::TableView::EndsWithTextSearch { w } {
         set col $_private(column)
         set index [$w column index $col]
         set value [list $value]
-        set expr " (\[info exists ${index}\] && \[blt::stringutils ends \$${index} $value $flags]) "
+        set expr " (\[info exists ${index}\] && \[blt::string ends \$${index} $value $flags]) "
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w
@@ -2225,7 +2330,7 @@ proc blt::TableView::ContainsTextSearch { w } {
         set col $_private(column)
         set index [$w column index $col]
         set value [list $value]
-        set expr " (\[info exists ${index}\] && \[blt::stringutils contains \$${index} $value $flags]) "
+        set expr " (\[info exists ${index}\] && \[blt::string contains \$${index} $value $flags]) "
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w
@@ -2276,7 +2381,7 @@ proc blt::TableView::NotContainsTextSearch { w } {
         set col $_private(column)
         set index [$w column index $col]
         set value [list $value]
-        set expr " (!\[info exists ${index}\] || !\[blt::stringutils contains \$${index} $value $flags]) "
+        set expr " (!\[info exists ${index}\] || !\[blt::string contains \$${index} $value $flags]) "
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w
@@ -2341,7 +2446,7 @@ proc blt::TableView::BetweenTextSearch { w } {
         set index [$w column index $col]
         set first [list $first]
         set last [list $last]
-        set expr " (\[info exists ${index}\] && \[blt::stringutils isbetween \$${index} $first $last $flags]) "
+        set expr " (\[info exists ${index}\] && \[blt::string isbetween \$${index} $first $last $flags]) "
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w

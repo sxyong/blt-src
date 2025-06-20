@@ -1928,10 +1928,6 @@ FillTree(Container *conPtr, Window window, Blt_Tree tree, Blt_TreeNode parent)
             } else {
                 child = Blt_Tree_CreateNode(tree, parent, string, NULL);
             }
-            if (w == 0x220001c) {
-                fprintf(stderr, "found xterm (%s) node=%ld\n", string,
-                        (long)Blt_Tree_NodeId(child));
-            }
             Blt_Tree_SetVariable(conPtr->interp, tree, child, "id", 
                               Tcl_NewStringObj(string, -1));
             FillTree(conPtr, w, tree, child);

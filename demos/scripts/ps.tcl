@@ -455,7 +455,7 @@ proc PsDialog { graph } {
 	-bd 2 -relief sunken 
     CreateOutline $canvas
     SetCanvasOrientation $canvas
-    blt::tk::label $top.titleLabel -text "PostScript Options"
+    blt::tk::label $top.titleLabel -text "Page Options"
     blt::table $top \
 	0,0 $top.titleLabel -cspan 7 \
 	1,0 $canvas -cspan 7
@@ -626,6 +626,7 @@ proc PsDialog { graph } {
 
 proc PrintPs { graph } {
     $graph postscript output "out.ps"
+    $graph pdf output "out.pdf"
     puts stdout "wrote file \"out.ps\"."
     flush stdout
 }

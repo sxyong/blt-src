@@ -179,17 +179,16 @@ typedef struct {
     const char *previewImageName;
     int previewFormat;
 
-    Tk_Image preview;                   /* A Tk photo image provided as a
-                                         * preview of the EPS contents. This
-                                         * image supersedes any EPS preview
+    Tk_Image tkImage;                   /* A Tk image provided as a preview
+                                         * of the EPS contents. This image
+                                         * supersedes any EPS preview
                                          * embedded PostScript preview
                                          * (EPSI). */
     Blt_Painter painter;
     Blt_Picture original;               /* The original photo or PostScript
                                          * preview image converted to a
                                          * picture. */
-    int origFromPicture;
-    Blt_Picture picture;                /* Holds resized preview image.
+    Blt_Picture preview;                /* Holds resized preview image.
                                          * Created and deleted internally. */
     int firstLine, lastLine;            /* First and last line numbers of the
                                          * PostScript preview.  They are used
@@ -267,9 +266,24 @@ static char *FontToString (ClientData clientData, Tk_Window tkwin,
         char *widgRec, int offset, Tcl_FreeProc **proc);
 #endif
 
-static Tk_CustomOption bltFontOption =
+static Tk_CustomOption fontOption =
 {
     StringToFont, FontToString, (ClientData)0
+};
+
+static int StringToPicture(ClientData clientData, Tcl_Interp *interp,
+        Tk_Window tkwin, const char *string, char *widgRec, int offset);
+#if (_TCL_VERSION >= _VERSION(8,6,0)) 
+static const char *PictureToString (ClientData clientData, Tk_Window tkwin, 
+        char *widgRec, int offset, Tcl_FreeProc **proc);
+#else
+static char *PictureToString (ClientData clientData, Tk_Window tkwin, 
+        char *widgRec, int offset, Tcl_FreeProc **proc);
+#endif
+
+static Tk_CustomOption pictureOption =
+{
+    StringToPicture, PictureToString, (ClientData)0
 };
 
 
@@ -285,15 +299,15 @@ static Tk_ConfigSpec configSpecs[] =
     {TK_CONFIG_STRING, (char *)"-file", (char *)NULL, (char *)NULL,
         DEF_FILE_NAME, Blt_Offset(EpsItem, fileName), TK_CONFIG_NULL_OK},
     {TK_CONFIG_CUSTOM, (char *)"-font", "font", "Font",
-        DEF_FONT, Blt_Offset(EpsItem, font), 0, &bltFontOption},
+        DEF_FONT, Blt_Offset(EpsItem, font), 0, &fontOption},
     {TK_CONFIG_COLOR, (char *)"-fill", "fill", (char *)NULL,
         DEF_FILL_COLOR, Blt_Offset(EpsItem, fillColor), 0},
     {TK_CONFIG_CUSTOM, (char *)"-height", (char *)NULL, (char *)NULL,
         DEF_HEIGHT, Blt_Offset(EpsItem, height),
         TK_CONFIG_DONT_SET_DEFAULT, &bltDistanceOption},
-    {TK_CONFIG_STRING, (char *)"-image", (char *)NULL, (char *)NULL,
-        DEF_IMAGE_NAME, Blt_Offset(EpsItem, previewImageName),
-        TK_CONFIG_NULL_OK},
+    {TK_CONFIG_CUSTOM, (char *)"-image", (char *)NULL, (char *)NULL,
+        DEF_IMAGE_NAME, Blt_Offset(EpsItem, tkImage),
+        TK_CONFIG_NULL_OK, &pictureOption},
     {TK_CONFIG_JUSTIFY, (char *)"-justify", "justify", "Justify",
         DEF_JUSTIFY, Blt_Offset(EpsItem, titleStyle.justify),
         TK_CONFIG_DONT_SET_DEFAULT},
@@ -396,6 +410,80 @@ FontToString(
     const char *string;
 
     string = Blt_Font_Name(font);
+    *freeProcPtr = (Tcl_FreeProc *)TCL_STATIC;
+    return (char *)string;
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * StringToPicture --
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+StringToPicture(
+    ClientData clientData,              /* Indicated how to check distance */
+    Tcl_Interp *interp,                 /* Interpreter to send results back
+                                         * to */
+    Tk_Window tkwin,                    /* Window */
+    const char *string,                 /* Pixel value string */
+    char *widgRec,                      /* Widget record */
+    int offset)                         /* Offset of pixel size in record */
+{
+    EpsItem *itemPtr = (EpsItem *)(widgRec);
+    Tk_Image tkImage;
+    Blt_Picture picture;
+
+    tkImage = Tk_GetImage(interp, tkwin, string, ImageChangedProc, itemPtr);
+    if (tkImage == NULL) {
+        return TCL_ERROR;
+    }
+    if (itemPtr->tkImage != NULL) {
+        Tk_FreeImage(itemPtr->tkImage);
+    }
+    itemPtr->tkImage = tkImage;
+    picture = Blt_GetPictureFromTkImage(interp, tkImage);
+    if (picture == NULL) {
+        return TCL_ERROR;
+    }
+    if ((itemPtr->original != NULL) &&
+        (Blt_Picture_IsDisposable(itemPtr->original))) {
+        Blt_FreePicture(itemPtr->original);
+    }
+    if (itemPtr->preview != NULL) {
+        Blt_FreePicture(itemPtr->preview);
+    }
+    itemPtr->original = picture;
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ImageToPicture --
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+#if (_TCL_VERSION >= _VERSION(8,6,0)) 
+static const char *
+#else
+static char *
+#endif
+PictureToString(
+    ClientData clientData,              /* Not used. */
+    Tk_Window tkwin,                    /* Not used. */
+    char *widgRec,                      /* Widget structure record */
+    int offset,                         /* Offset in widget record */
+    Tcl_FreeProc **freeProcPtr)         /* Not used. */
+{
+    EpsItem *itemPtr = (EpsItem *)(widgRec);
+    const char *string;
+
+    string = Blt_Image_Name(itemPtr->tkImage);
     *freeProcPtr = (Tcl_FreeProc *)TCL_STATIC;
     return (char *)string;
 }
@@ -645,7 +733,6 @@ ReadEPSI(EpsItem *itemPtr, ParseInfo *piPtr)
     }
   done:
     itemPtr->original = picture;
-    itemPtr->origFromPicture = FALSE;
     itemPtr->lastWidth = Blt_Picture_Width(picture);
     itemPtr->lastHeight = Blt_Picture_Height(picture);
     itemPtr->lastLine = piPtr->lineNumber + 1;
@@ -887,8 +974,8 @@ ReadTiffPreview(EpsItem *itemPtr)
     }
     /* Reverse the order of the components for each pixel. */
     /* ... */
-    itemPtr->origFromPicture = FALSE;
-    itemPtr->picture = picture;
+    Blt_Picture_SetDisposalFlag(picture);
+    itemPtr->preview = picture;
 }
 #endif
 
@@ -957,20 +1044,18 @@ DeleteProc(
 
     Tk_FreeOptions(configSpecs, (char *)itemPtr, display, 0);
     CloseEpsFile(itemPtr);
-    if ((!itemPtr->origFromPicture) && (itemPtr->original != NULL)) {
+    if ((itemPtr->original != NULL) &&
+        (Blt_Picture_IsDisposable(itemPtr->original))) {
         Blt_FreePicture(itemPtr->original);
     }
-    if (itemPtr->picture != NULL) {
-        Blt_FreePicture(itemPtr->picture);
+    if (itemPtr->preview != NULL) {
+        Blt_FreePicture(itemPtr->preview);
     }
     if (itemPtr->painter != NULL) {
         Blt_FreePainter(itemPtr->painter);
     }
-    if (itemPtr->preview != NULL) {
-        Tk_FreeImage(itemPtr->preview);
-    }
-    if (itemPtr->previewImageName != NULL) {
-        Blt_Free(itemPtr->previewImageName);
+    if (itemPtr->tkImage != NULL) {
+        Tk_FreeImage(itemPtr->tkImage);
     }
     if (itemPtr->stipple != None) {
         Tk_FreePixmap(display, itemPtr->stipple);
@@ -1035,11 +1120,9 @@ CreateProc(
     itemPtr->fillColor = NULL;
     itemPtr->painter = NULL;
     itemPtr->original = NULL;
-    itemPtr->origFromPicture = FALSE;
-    itemPtr->previewImageName = NULL;
     itemPtr->preview = NULL;
+    itemPtr->tkImage = NULL;
     itemPtr->interp = interp;
-    itemPtr->picture = NULL;
     itemPtr->firstLine = itemPtr->lastLine = -1;
     itemPtr->relief = TK_RELIEF_SUNKEN;
     itemPtr->reqTitle = NULL;
@@ -1098,37 +1181,25 @@ ImageChangedProc(
 {
     EpsItem *itemPtr = clientData;
 
-    if ((itemPtr->preview == NULL) || (Blt_Image_IsDeleted(itemPtr->preview))) {
-        itemPtr->preview = NULL;
-        if (itemPtr->previewImageName != NULL) {
-            Blt_Free(itemPtr->previewImageName);
-            itemPtr->previewImageName = NULL;
-        }
+    if ((itemPtr->tkImage == NULL) || (Blt_Image_IsDeleted(itemPtr->tkImage))) {
+        itemPtr->tkImage = NULL;
         Tk_CanvasEventuallyRedraw(itemPtr->canvas, itemPtr->item.x1, 
                 itemPtr->item.y1, itemPtr->item.x2, itemPtr->item.y2);
     }
-    if (itemPtr->preview != NULL) {
-        int result;
-
-        if ((!itemPtr->origFromPicture) && (itemPtr->original != NULL)) {
+    if (itemPtr->tkImage != NULL) {
+        Blt_Picture picture;
+        
+        if ((itemPtr->original != NULL) &&
+            (Blt_Picture_IsDisposable(itemPtr->original))) {
             Blt_FreePicture(itemPtr->original);
         }
-        result = Blt_GetPicture(itemPtr->interp, itemPtr->previewImageName, 
-                                &itemPtr->original);
-        if (result == TCL_OK) {
-            itemPtr->origFromPicture = TRUE;
-        } else {
-            Tk_PhotoHandle photo;       /* Photo handle to Tk image. */
-            
-            photo = Tk_FindPhoto(itemPtr->interp, itemPtr->previewImageName);
-            if (photo == NULL) {
-                Blt_Warn("image \"%s\" isn't a picture or photo image\n",
-                        itemPtr->previewImageName);
-                return;
-            }
-            itemPtr->original = Blt_PhotoToPicture(photo);
-            itemPtr->origFromPicture = FALSE;
+        picture = Blt_GetPictureFromTkImage(itemPtr->interp, itemPtr->tkImage);
+        if (picture == NULL) {
+            Blt_Warn("image \"%s\" isn't a picture or photo image\n",
+                     Blt_Image_Name(itemPtr->tkImage));
+            return;
         }
+        itemPtr->original = picture;
     }
 }
 
@@ -1179,65 +1250,17 @@ ConfigureProc(
     }
     itemPtr->painter = painter;
     /* Determine the size of the EPS item */
-    /*
-     * Check for a "-image" option specifying an image to be displayed
-     * representing the EPS canvas item.
-     */
-    if (OptionMatches(argc, argv, "-image", (char *)NULL)) {
-        if (itemPtr->preview != NULL) {
-            Tk_FreeImage(itemPtr->preview);     /* Release old Tk image */
-            if ((!itemPtr->origFromPicture) && (itemPtr->original != NULL)) {
-                Blt_FreePicture(itemPtr->original);
-            }
-            itemPtr->original = NULL;
-            if (itemPtr->picture != NULL) {
-                Blt_FreePicture(itemPtr->picture);
-            }
-            itemPtr->picture = NULL;
-            itemPtr->preview = NULL;
-            itemPtr->origFromPicture = FALSE;
-        }
-        if (itemPtr->previewImageName != NULL) {
-            int result;
 
-            /* Allocate a new image, if one was named. */
-            itemPtr->preview = Tk_GetImage(interp, tkwin, 
-                        itemPtr->previewImageName, ImageChangedProc, itemPtr);
-            if (itemPtr->preview == NULL) {
-                Tcl_AppendResult(interp, "can't find an image \"",
-                    itemPtr->previewImageName, "\"", (char *)NULL);
-                Blt_Free(itemPtr->previewImageName);
-                itemPtr->previewImageName = NULL;
-                return TCL_ERROR;
-            }
-            result = Blt_GetPicture(interp, itemPtr->previewImageName, 
-                                    &itemPtr->original);
-            if (result == TCL_OK) {
-                itemPtr->origFromPicture = TRUE;
-            } else {
-                Tk_PhotoHandle photo;   /* Photo handle to Tk image. */
-
-                photo = Tk_FindPhoto(interp, itemPtr->previewImageName);
-                if (photo == NULL) {
-                    Tcl_AppendResult(interp, "image \"", 
-                        itemPtr->previewImageName,
-                        "\" is not a picture or photo image", (char *)NULL);
-                    return TCL_ERROR;
-                }
-                itemPtr->original = Blt_PhotoToPicture(photo);
-                itemPtr->origFromPicture = FALSE;
-            }
-        }
-    }
     if (OptionMatches(argc, argv, "-file", (char *)NULL)) {
         CloseEpsFile(itemPtr);
-        if ((!itemPtr->origFromPicture) && (itemPtr->original != NULL)) {
+        if ((itemPtr->original != NULL) &&
+            (Blt_Picture_IsDisposable(itemPtr->original))) {
             Blt_FreePicture(itemPtr->original);
             itemPtr->original = NULL;
         }
-        if (itemPtr->picture != NULL) {
-            Blt_FreePicture(itemPtr->picture);
-            itemPtr->picture = NULL;
+        if (itemPtr->preview != NULL) {
+            Blt_FreePicture(itemPtr->preview);
+            itemPtr->preview = NULL;
         }
         itemPtr->firstLine = itemPtr->lastLine = -1;
         if (itemPtr->fileName != NULL) {
@@ -1249,9 +1272,9 @@ ConfigureProc(
     /* Compute the normal width and height of the item, but let the
      * user-requested dimensions override them. */
     width = height = 0;
-    if (itemPtr->preview != NULL) {
+    if (itemPtr->tkImage != NULL) {
         /* Default dimension is the size of the image. */
-        Tk_SizeOfImage(itemPtr->preview, &width, &height);
+        Tk_SizeOfImage(itemPtr->tkImage, &width, &height);
     }
     if (itemPtr->fileName != NULL) {
         /* Use dimensions provided by the BoundingBox. */
@@ -1453,15 +1476,15 @@ DisplayProc(
                 Blt_ResamplePicture(picture, itemPtr->original, bltBoxFilter, 
                         bltBoxFilter);
             }
-            if (itemPtr->picture != NULL) {
-                Blt_FreePicture(itemPtr->picture);
+            if (itemPtr->preview != NULL) {
+                Blt_FreePicture(itemPtr->preview);
             }
-            itemPtr->picture = picture;
+            itemPtr->preview = picture;
             itemPtr->lastHeight = h;
             itemPtr->lastWidth = w;
         } 
     }
-    picture = itemPtr->picture;
+    picture = itemPtr->preview;
     if (picture == NULL) {
         picture = itemPtr->original;
     }
@@ -1570,7 +1593,8 @@ DisplayProc(
     if ((picture == NULL) && (itemPtr->border != NULL) && 
         (itemPtr->borderWidth > 0)) {
         Blt_Draw3DRectangle(tkwin, drawable, itemPtr->border, dx, dy,
-            itemPtr->width, itemPtr->height, itemPtr->borderWidth, itemPtr->relief);
+                itemPtr->width, itemPtr->height, itemPtr->borderWidth,
+                itemPtr->relief);
     }
 }
 
@@ -1781,13 +1805,15 @@ PostScriptProc(
     Blt_Ps ps;
     double xScale, yScale;
     double x, y, w, h;
-    PageSetup setup;
-
+    Page page;
+    Blt_DBuffer dbuffer;
+    
     if (prepass) {
         return TCL_OK;                  /* Don't worry about fonts. */
     }
-    memset(&setup, 0, sizeof(setup));
-    ps = Blt_Ps_Create(interp, &setup);
+    memset(&page, 0, sizeof(page));
+    dbuffer = Blt_DBuffer_Create();
+    ps = Blt_Ps_Create(interp, &page, dbuffer);
 
     /* Lower left corner of item on page. */
     x = itemPtr->bb.left;
@@ -1797,7 +1823,7 @@ PostScriptProc(
 
     if (itemPtr->fileName == NULL) {
         /* No PostScript file, generate PostScript of resized image instead. */
-        if (itemPtr->picture != NULL) {
+        if (itemPtr->preview != NULL) {
             Blt_Ps_Format(ps, "gsave\n");
             /*
              * First flip the PostScript y-coordinate axis so that the origin
@@ -1806,10 +1832,11 @@ PostScriptProc(
             Blt_Ps_Format(ps, "  %g %g translate\n", x, y + h);
             Blt_Ps_Format(ps, "  1 -1 scale\n");
 
-            Blt_Ps_DrawPicture(ps, itemPtr->picture, 0.0, 0.0);
+            Blt_Ps_DrawPicture(ps, itemPtr->preview);
             Blt_Ps_Format(ps, "grestore\n");
 
             Blt_Ps_SetInterp(ps, interp);
+            Blt_DBuffer_Destroy(dbuffer);
             Blt_Ps_Free(ps);
         }
         return TCL_OK;
@@ -1841,10 +1868,12 @@ PostScriptProc(
         Tcl_DStringLength(&itemPtr->ds));
     Blt_Ps_Append(ps, "EndEPSF\n");
     Blt_Ps_SetInterp(ps, interp);
+    Blt_DBuffer_Destroy(dbuffer);
     Blt_Ps_Free(ps);
     return TCL_OK;
 
   error:
+    Blt_DBuffer_Destroy(dbuffer);
     Blt_Ps_Free(ps);
     return TCL_ERROR;
 }

@@ -51,20 +51,20 @@
         (LEGEND_RIGHT | LEGEND_LEFT | LEGEND_BOTTOM | LEGEND_TOP)
 #define LEGEND_PLOTAREA_MASK  (LEGEND_PLOT | LEGEND_XY)
 
-BLT_EXTERN int Blt_CreateLegend(Graph *graphPtr);
-BLT_EXTERN void Blt_DestroyLegend(Graph *graphPtr);
-BLT_EXTERN void Blt_DrawLegend(Graph *graphPtr, Drawable drawable);
-BLT_EXTERN void Blt_MapLegend(Graph *graphPtr, int width, int height);
-BLT_EXTERN int Blt_Legend_Site(Graph *graphPtr);
-BLT_EXTERN int Blt_Legend_Width(Graph *graphPtr);
-BLT_EXTERN int Blt_Legend_Height(Graph *graphPtr);
-BLT_EXTERN int Blt_Legend_IsHidden(Graph *graphPtr);
-BLT_EXTERN int Blt_Legend_IsRaised(Graph *graphPtr);
-BLT_EXTERN int Blt_Legend_X(Graph *graphPtr);
-BLT_EXTERN int Blt_Legend_Y(Graph *graphPtr);
-BLT_EXTERN void Blt_Legend_RemoveElement(Graph *graphPtr, Element *elemPtr);
-BLT_EXTERN void Blt_Legend_EventuallyRedraw(Graph *graphPtr);
+BLT_EXTERN int Blt_Graph_CreateLegend(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DestroyLegend(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DrawLegend(Graph *graphPtr, Drawable drawable);
+BLT_EXTERN void Blt_Graph_MapLegend(Graph *graphPtr, int width, int height);
+BLT_EXTERN int Blt_Graph_GetLegendSite(Graph *graphPtr);
+BLT_EXTERN int Blt_Graph_GetLegendWidth(Graph *graphPtr);
+BLT_EXTERN int Blt_Graph_GetLegendHeight(Graph *graphPtr);
+BLT_EXTERN int Blt_Graph_LegendIsHidden(Graph *graphPtr);
+BLT_EXTERN int Blt_Graph_LegendIsRaised(Graph *graphPtr);
+BLT_EXTERN int Blt_Graph_GetLegendX(Graph *graphPtr);
+BLT_EXTERN int Blt_Graph_GetLegendY(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_RemoveLegendElement(Graph *graphPtr,Element *elemPtr);
+BLT_EXTERN void Blt_Graph_EventuallyRedrawLegend(Graph *graphPtr);
 
-BLT_EXTERN Tcl_ObjCmdProc Blt_LegendOp;
+BLT_EXTERN Tcl_ObjCmdProc Blt_Graph_LegendOp;
 
 #endif /* BLT_GR_LEGEND_H */

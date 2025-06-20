@@ -13,8 +13,11 @@ if [file exists ../library] {
 }
 
 set host localhost
-set VERBOSE 0
+#set VERBOSE 1
 
+proc GetPassword { args } {
+    return password
+}
 
 if 1 {
 test sftp.1 {sftp no args} {
@@ -22,35 +25,44 @@ test sftp.1 {sftp no args} {
 } {1 {wrong # args: should be one of...
   blt::sftp create ?name? ?switches?
   blt::sftp destroy name...
-  blt::sftp names ?pattern?...}}
+  blt::sftp names ?pattern ...?}}
 
-test sftp.2 {sftp create -host $host} {
-    list [catch { blt::sftp create -host $host } msg] $msg
+test sftp.2 {create} {
+    list [catch { blt::sftp create -host $host -pass GetPassword } msg] $msg
 } {0 ::sftp0}
 
-test sftp.3 {sftp create -host $host} {
-    list [catch { blt::sftp create -host $host } msg] $msg
+test sftp.3 {create} {
+    list [catch { blt::sftp create -host $host -pass GetPassword } msg] $msg
 } {0 ::sftp1}
 
-test sftp.4 {sftp create #auto -host $host} {
-    list [catch {blt::sftp create #auto -host $host} msg] $msg
+test sftp.4 {create #auto} {
+    list [catch {
+	blt::sftp create #auto -host $host -pass GetPassword
+    } msg] $msg
 } {0 ::sftp2}
 
-test sftp.5 {sftp create #auto.suffix -host $host } {
-    list [catch {blt::sftp create #auto.suffix -host $host} msg] $msg
+test sftp.5 {create #auto.suffix } {
+    list [catch {
+	blt::sftp create #auto.suffix -host $host -pass GetPassword
+    } msg] $msg
 } {0 ::sftp3.suffix}
 
-test sftp.6 {sftp create prefix.#auto -host $host } {
-    list [catch {blt::sftp create prefix.#auto -host $host } msg] $msg
+test sftp.6 {create prefix.#auto } {
+    list [catch {
+	blt::sftp create prefix.#auto -host $host -pass GetPassword
+    } msg] $msg
 } {0 ::prefix.sftp4}
 
-test sftp.7 {sftp create prefix.#auto.suffix -host $host } {
-    list [catch {blt::sftp create prefix.#auto.suffix -host $host} msg] $msg
+test sftp.7 {create prefix.#auto.suffix } {
+    list [catch {
+	blt::sftp create prefix.#auto.suffix -host $host -pass GetPassword
+    } msg] $msg
 } {0 ::prefix.sftp5.suffix}
 
-test sftp.8 {sftp create prefix.#auto.suffix.#auto -host $host } {
+test sftp.8 {create prefix.#auto.suffix.#auto } {
     list [catch {
-	blt::sftp create prefix.#auto.suffix.#auto -host $host 
+	blt::sftp create prefix.#auto.suffix.#auto -host $host \
+	    -pass GetPassword 
     } msg] $msg
 } {0 ::prefix.sftp6.suffix.#auto}
 
@@ -85,8 +97,7 @@ The following switches are available:
    -user string
    -host string
    -numtries number
-   -password string
-   -prompt command
+   -passwordcommand command
    -publickey fileName
    -timeout seconds}}
 
@@ -95,8 +106,10 @@ test sftp.16 {sftp create -host badHostName } {
 } {1 {can't connect to "badHostName": unknown hostname}}
 }
 
-test sftp.17 {sftp create mySftp -host $host } {
-    list [catch {set sftp [blt::sftp create mySftp -host $host] } msg] $msg
+test sftp.17 {sftp create mySftp } {
+    list [catch {
+	set sftp [blt::sftp create mySftp -host $host -pass GetPassword]
+    } msg] $msg
 } {0 ::mySftp}
 
 test sftp.18 {create mySftp} {
@@ -711,19 +724,27 @@ test sftp.149 {get test_file } {
 } {0 {}}
 
 test sftp.150 {create fred} {
-    list [catch {blt::sftp create fred} msg] $msg
+    list [catch {
+	blt::sftp create fred -host $host -pass GetPassword
+    } msg] $msg
 } {0 ::fred}
 
 test sftp.151 {create fred} {
-    list [catch {blt::sftp create fred} msg] $msg
+    list [catch {
+	blt::sftp create fred
+    } msg] $msg
 } {1 {a command "::fred" already exists}}
 
 test sftp.152 {create if} {
-    list [catch {blt::sftp create if} msg] $msg
+    list [catch {
+	blt::sftp create if
+    } msg] $msg
 } {1 {a command "::if" already exists}}
 
 test sftp.153 {sftp create (bad namespace)} {
-    list [catch {blt::sftp create badName::fred} msg] $msg
+    list [catch {
+	blt::sftp create badName::fred
+    } msg] $msg
 } {1 {unknown namespace "badName"}}
 
 test sftp.154 {sftp create (wrong # args)} {
@@ -733,8 +754,7 @@ The following switches are available:
    -user string
    -host string
    -numtries number
-   -password string
-   -prompt command
+   -passwordcommand command
    -publickey fileName
    -timeout seconds}}
 
@@ -777,7 +797,7 @@ test sftp.163 {sftp destroy mySftp} {
 } {0 {}}
 
 test sftp.164 {create} {
-    list [catch {blt::sftp create} msg] $msg
+    list [catch {blt::sftp create -host $host -pass GetPassword} msg] $msg
 } {0 ::sftp9}
 
 test sftp.165 {sftp destroy sftp9} {

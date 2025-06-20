@@ -162,7 +162,7 @@
 #define X_BUTTON_ALWAYS     (X_BUTTON_SELECTED|X_BUTTON_UNSELECTED)
 #define X_BUTTON_MASK       (X_BUTTON_SELECTED|X_BUTTON_UNSELECTED)
 
-#define OVERFULL            (1<<9)      /* Tabset has enough tabs to be
+#define TAB_OVERFLOW        (1<<9)      /* Tabset has enough tabs to be
                                          * scrolled. */
 #define MULTIPLE_TIER       (1<<10)     /* Indicates the tabset is using
                                          * multiple tiers of tabs. */
@@ -226,7 +226,6 @@ typedef struct _BindTag {
 #define DEF_BORDERWIDTH                 "0"
 #define DEF_CURSOR                      (char *)NULL
 #define DEF_FONT                        STD_FONT_SMALL
-#define DEF_FOREGROUND                  STD_NORMAL_FOREGROUND
 #define DEF_FOREGROUND                  STD_NORMAL_FOREGROUND
 #define DEF_GAP                         "1"
 #define DEF_HEIGHT                      "0"
@@ -661,7 +660,7 @@ struct _Tabset {
                                          * set. */
     Tab *selectPtr;                     /* The currently selected tab.
                                          * (i.e. its page is displayed). */
-    Tab *prevSelectPtr;
+    Tab *lastSelectPtr;
     Tab *activePtr;                     /* Tab last located under the
                                          * pointer.  It is displayed with
                                          * its active foreground /
@@ -1070,8 +1069,8 @@ static Tk_GeomMgr tabMgrInfo = {
 static Blt_BindPickProc PickTabProc;
 static Blt_BindAppendTagsProc AppendTagsProc;
 static Tcl_CmdDeleteProc TabsetInstDeletedCmd;
-static Tcl_FreeProc FreeTabset;
-static Tcl_FreeProc FreeTab;
+static Tcl_FreeProc FreeTabsetProc;
+static Tcl_FreeProc FreeTabProc;
 static Tcl_IdleProc DisplayProc;
 static Tcl_IdleProc DisplayTearoff;
 static Tcl_ObjCmdProc TabsetCmd;
@@ -1939,7 +1938,7 @@ static void
 FreeIcon(Tabset *setPtr, struct _Icon *iconPtr) 
 {
     iconPtr->refCount--;
-    if (iconPtr->refCount == 0) {
+    if (iconPtr->refCount <= 0) {
         Blt_DeleteHashEntry(&setPtr->iconTable, iconPtr->hashPtr);
         Tk_FreeImage(iconPtr->tkImage);
         if (iconPtr->picture != NULL) {
@@ -2102,6 +2101,7 @@ GetPerforationCoordinates(Tabset *setPtr, int *xPtr, int *yPtr,
     int worldX;
     
     x = y = w = h = 0;
+    assert (setPtr->selectPtr != NULL);
     worldX = setPtr->selectPtr->worldX;
     if ((setPtr->flags & SLIDE_ACTIVE) &&
         (setPtr->selectPtr == setPtr->slidePtr)) {
@@ -2111,7 +2111,6 @@ GetPerforationCoordinates(Tabset *setPtr, int *xPtr, int *yPtr,
     sx += setPtr->xOffset;               /* Adjust for drawable pixmap
                                           * offsets. */
     sy += setPtr->yOffset;
-    assert (setPtr->selectPtr != NULL);
     h = 7;
     switch (setPtr->side) {
     case SIDE_TOP:
@@ -2186,14 +2185,14 @@ GetLabelCoordinates(Tabset *setPtr, Tab *tabPtr, int *xPtr, int *yPtr,
     right = RIGHTSLANT(setPtr);
     switch (setPtr->side) {
     case SIDE_TOP:
-        w  = tabPtr->worldWidth - (left + right);
+        w = tabPtr->worldWidth - (left + right);
         h = setPtr->tabHeight - (2 * setPtr->inset2);
         x += left;
         y += setPtr->inset2;
         break;
 
     case SIDE_BOTTOM:
-        w  = tabPtr->worldWidth - (left + right);
+        w = tabPtr->worldWidth - (left + right);
         h = setPtr->tabHeight - (2 * setPtr->inset2);
         y -= setPtr->tabHeight - setPtr->inset2;
         x += left;
@@ -2848,7 +2847,11 @@ ObjToChild(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     }
     if (old != NULL) {
         if (tabPtr->container != NULL) {
-            DestroyTearoff(tabPtr);
+#ifdef WIN32
+            AdoptWindowProc(tabPtr);
+#else
+            Tcl_DoWhenIdle(AdoptWindowProc, tabPtr);
+#endif
         }
         Tk_DeleteEventHandler(old, StructureNotifyMask, 
               EmbeddedWidgetEventProc, tabPtr);
@@ -2918,7 +2921,7 @@ ObjToTabWidth(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
         *widthPtr = TAB_WIDTH_VARIABLE;
     } else if ((c == 's') && (strncmp(string, "same", length) == 0)) {
         *widthPtr = TAB_WIDTH_SAME;
-    } else if (Blt_GetPixelsFromObj(interp, tkwin, objPtr, PIXELS_POS, 
+    } else if (Blt_GetIntegerPixelsFromObj(interp, tkwin, objPtr, PIXELS_POS, 
                 widthPtr) != TCL_OK) {
         return TCL_ERROR;
     }
@@ -4234,16 +4237,19 @@ NextOrLastTab(Tab *tabPtr)
 #endif
 
 static Tab *
-PreviousOrFirstTab(Tabset *setPtr)
+PreviousOrLastTab(Tabset *setPtr)
 {
     Tab *tabPtr;
 
-    tabPtr = setPtr->prevSelectPtr;
+    tabPtr = NULL;
+    if (setPtr->lastSelectPtr != setPtr->selectPtr) {
+        tabPtr = setPtr->lastSelectPtr;
+    }
     if ((tabPtr == NULL) && (setPtr->selectPtr != NULL)) {
         tabPtr = PrevTab(setPtr->selectPtr, HIDDEN|DISABLED);
     }
     if (tabPtr == NULL) {
-        tabPtr = FirstTab(setPtr, HIDDEN|DISABLED);
+        tabPtr = LastTab(setPtr, HIDDEN|DISABLED);
     }
     return tabPtr;
 }
@@ -4251,7 +4257,7 @@ PreviousOrFirstTab(Tabset *setPtr)
 static void
 SelectTab(Tabset *setPtr, Tab *tabPtr)
 {
-    setPtr->prevSelectPtr = setPtr->selectPtr;
+    setPtr->lastSelectPtr = setPtr->selectPtr;
     if ((setPtr->selectPtr != NULL) && (setPtr->selectPtr != tabPtr) &&
         (setPtr->selectPtr->tkwin != NULL)) {
         if (setPtr->selectPtr->container == NULL) {
@@ -4331,6 +4337,44 @@ DestroyTab(Tab *tabPtr)
 
     setPtr = tabPtr->setPtr;
     iconOption.clientData = setPtr;
+    Blt_FreeOptions(tabSpecs, (char *)tabPtr, setPtr->display, 0);
+    Blt_DeleteBindings(setPtr->bindTable, tabPtr);
+    if (tabPtr->link != NULL) {
+        Blt_Chain_DeleteLink(setPtr->chain, tabPtr->link);
+        tabPtr->link = NULL;
+    }
+    if (tabPtr == setPtr->focusPtr) {
+        setPtr->focusPtr = NULL;
+        Blt_SetFocusItem(setPtr->bindTable, NULL, NULL);
+    }
+    if (tabPtr == setPtr->selectPtr) {
+        setPtr->selectPtr = PreviousOrLastTab(setPtr);
+        setPtr->lastSelectPtr = NULL;
+    }
+    if (tabPtr == setPtr->plusPtr) {
+        setPtr->plusPtr = NULL;         
+    }
+    if (tabPtr == setPtr->activePtr) {
+        setPtr->activePtr = NULL;
+    }
+    if (tabPtr == setPtr->lastSelectPtr) {
+        setPtr->lastSelectPtr = NULL;
+    }
+    if (tabPtr == setPtr->slidePtr) {
+        setPtr->slidePtr = NULL;
+    }
+    if (tabPtr == setPtr->startPtr) {
+        setPtr->startPtr = NULL;
+    }
+    if (tabPtr->flags & TEAROFF_REDRAW) {
+        Tcl_CancelIdleCall(DisplayTearoff, tabPtr);
+    }
+    if (tabPtr->deleteCmdObjPtr != NULL) {
+        if (Tcl_EvalObjEx(setPtr->interp, tabPtr->deleteCmdObjPtr,
+                TCL_EVAL_GLOBAL) != TCL_OK) {
+            Tcl_BackgroundError(setPtr->interp);
+        }
+    }
     if (tabPtr->tkwin != NULL) {
         Tk_ManageGeometry(tabPtr->tkwin, (Tk_GeomMgr *)NULL, tabPtr);
         Tk_DeleteEventHandler(tabPtr->tkwin, StructureNotifyMask, 
@@ -4339,42 +4383,8 @@ DestroyTab(Tab *tabPtr)
             Tk_UnmapWindow(tabPtr->tkwin);
         }
     }
-    if (tabPtr->deleteCmdObjPtr != NULL) {
-        if (Tcl_EvalObjEx(setPtr->interp, tabPtr->deleteCmdObjPtr,
-                TCL_EVAL_GLOBAL) != TCL_OK) {
-            Tcl_BackgroundError(setPtr->interp);
-        }
-    }
-    Blt_FreeOptions(tabSpecs, (char *)tabPtr, setPtr->display, 0);
-    Blt_Tags_ClearTagsFromItem(&setPtr->tags, tabPtr);
-    if (tabPtr->flags & TEAROFF_REDRAW) {
-        Tcl_CancelIdleCall(DisplayTearoff, tabPtr);
-    }
     if (tabPtr->container != NULL) {
         Tk_DestroyWindow(tabPtr->container);
-    }
-    if (tabPtr == setPtr->plusPtr) {
-        setPtr->plusPtr = NULL;         
-    }
-    if (tabPtr == setPtr->activePtr) {
-        setPtr->activePtr = NULL;
-    }
-    if (tabPtr == setPtr->selectPtr) {
-        setPtr->selectPtr = PreviousOrFirstTab(setPtr);
-        setPtr->prevSelectPtr = NULL;
-    }
-    if (tabPtr == setPtr->prevSelectPtr) {
-        setPtr->prevSelectPtr = NULL;
-    }
-    if (tabPtr == setPtr->slidePtr) {
-        setPtr->slidePtr = NULL;
-    }
-    if (tabPtr == setPtr->focusPtr) {
-        setPtr->focusPtr = NULL;
-        Blt_SetFocusItem(setPtr->bindTable, NULL, NULL);
-    }
-    if (tabPtr == setPtr->startPtr) {
-        setPtr->startPtr = NULL;
     }
     if (tabPtr->text != NULL) {
         Blt_Free(tabPtr->text);
@@ -4382,11 +4392,8 @@ DestroyTab(Tab *tabPtr)
     if (tabPtr->hashPtr != NULL) {
         Blt_DeleteHashEntry(&setPtr->tabTable, tabPtr->hashPtr);
     }
-    if (tabPtr->link != NULL) {
-        Blt_Chain_DeleteLink(setPtr->chain, tabPtr->link);
-    }
-    Blt_DeleteBindings(setPtr->bindTable, tabPtr);
-    Tcl_EventuallyFree(tabPtr, FreeTab);
+    Blt_Tags_ClearTagsFromItem(&setPtr->tags, tabPtr);
+    Tcl_EventuallyFree(tabPtr, FreeTabProc);
 }
 
 /*
@@ -4526,17 +4533,48 @@ EmbeddedWidgetGeometryProc(ClientData clientData, Tk_Window tkwin)
 /*
  *---------------------------------------------------------------------------
  *
- * FreeTab --
+ * FreeTabProc --
  *
  *---------------------------------------------------------------------------
  */
 static void
-FreeTab(DestroyData dataPtr)
+FreeTabProc(DestroyData dataPtr)
 {
     Tab *tabPtr = (Tab *)dataPtr;
     Blt_Free(tabPtr);
 }
 
+
+static void
+UpdateShowTabs(Tabset *setPtr)
+{
+    int showTabs;
+
+    showTabs = TRUE;
+    if (setPtr->showTabs == SHOW_TABS_MULTIPLE) {
+        int numTabs;
+        
+        numTabs = Blt_Chain_GetLength(setPtr->chain);
+        showTabs = (numTabs > 1);
+    } else if (setPtr->showTabs == SHOW_TABS_ALWAYS) {
+        showTabs = TRUE;
+    } else if (setPtr->showTabs == SHOW_TABS_NEVER) {
+        showTabs = FALSE;
+    }
+    if (showTabs) {
+        setPtr->flags &= ~HIDE_TABS;
+    } else {
+        setPtr->flags |= HIDE_TABS;
+    }
+    if (showTabs) {
+        setPtr->inset2 = setPtr->borderWidth + setPtr->corner;
+        setPtr->inset = setPtr->highlightWidth + setPtr->outerBorderWidth + 
+            setPtr->outerPad;
+    } else {
+        setPtr->inset2 = 0;
+        setPtr->inset = setPtr->highlightWidth + setPtr->outerBorderWidth;
+    }
+}
 
 /*
  *---------------------------------------------------------------------------
@@ -4599,8 +4637,8 @@ ConfigureTab(Tabset *setPtr, Tab *tabPtr)
     }
     if (tabPtr->flags & HIDDEN) {
         if (setPtr->selectPtr == tabPtr) {
-            setPtr->selectPtr = PreviousOrFirstTab(setPtr);
-            setPtr->prevSelectPtr = NULL;
+            setPtr->selectPtr = PreviousOrLastTab(setPtr);
+            setPtr->lastSelectPtr = NULL;
         }
         if (setPtr->activePtr == tabPtr) {
             setPtr->activePtr = NULL;
@@ -4743,7 +4781,7 @@ AppendTagsProc(Blt_BindTable table, ClientData object, ClientData context,
     if (tabPtr->flags & DELETED) {
         return;                         /* Tab has been deleted. */
     }
-    id = (LabelPart)context;
+    id = (LabelPart)(intptr_t)context;
     setPtr = table->clientData;
     switch (id) {
     case PICK_TEXT:
@@ -4816,13 +4854,14 @@ TabsetEventProc(ClientData clientData, XEvent *eventPtr)
 
     case DestroyNotify:
         if (setPtr->tkwin != NULL) {
+            Blt_DeleteWindowInstanceData(setPtr->tkwin);
             setPtr->tkwin = NULL;
             Tcl_DeleteCommandFromToken(setPtr->interp, setPtr->cmdToken);
         }
         if (setPtr->flags & REDRAW_PENDING) {
             Tcl_CancelIdleCall(DisplayProc, setPtr);
         }
-        Tcl_EventuallyFree(setPtr, FreeTabset);
+        Tcl_EventuallyFree(setPtr, FreeTabsetProc);
         break;
 
     }
@@ -4831,7 +4870,7 @@ TabsetEventProc(ClientData clientData, XEvent *eventPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * FreeTabset --
+ * FreeTabsetProc --
  *
  *      This procedure is invoked by Tcl_EventuallyFree or Tcl_Release to
  *      clean up the internal structure of the widget at a safe time (when
@@ -4846,7 +4885,7 @@ TabsetEventProc(ClientData clientData, XEvent *eventPtr)
  *---------------------------------------------------------------------------
  */
 static void
-FreeTabset(DestroyData dataPtr)
+FreeTabsetProc(DestroyData dataPtr)
 {
     Tabset *setPtr = (Tabset *)dataPtr;
     Tab *tabPtr;
@@ -4857,12 +4896,6 @@ FreeTabset(DestroyData dataPtr)
     }
     iconOption.clientData = setPtr;
     Blt_FreeOptions(configSpecs, (char *)setPtr, setPtr->display, 0);
-    if (setPtr->highlightGC != NULL) {
-        Tk_FreeGC(setPtr->display, setPtr->highlightGC);
-    }
-    if (setPtr->painter != NULL) {
-        Blt_FreePainter(setPtr->painter);
-    }
     for (link = Blt_Chain_FirstLink(setPtr->chain); link != NULL; link = next) {
         next = Blt_Chain_NextLink(link);
         tabPtr = Blt_Chain_GetValue(link);
@@ -4870,11 +4903,19 @@ FreeTabset(DestroyData dataPtr)
         tabPtr->hashPtr = NULL;
         DestroyTab(tabPtr);
     }
+    if (setPtr->bindTable != NULL) {
+        Blt_DestroyBindingTable(setPtr->bindTable);
+    }
+    if (setPtr->highlightGC != NULL) {
+        Tk_FreeGC(setPtr->display, setPtr->highlightGC);
+    }
+    if (setPtr->painter != NULL) {
+        Blt_FreePainter(setPtr->painter);
+    }
     Blt_Tags_Reset(&setPtr->tags);
     DestroyXButton(setPtr, &setPtr->xButton);
     DestroyStyles(setPtr);
     Blt_Chain_Destroy(setPtr->chain);
-    Blt_DestroyBindingTable(setPtr->bindTable);
     Blt_DeleteHashTable(&setPtr->iconTable);
     Blt_DeleteHashTable(&setPtr->bindTagTable);
     Blt_DeleteHashTable(&setPtr->uidTable);
@@ -4973,7 +5014,7 @@ ConfigureTabset(
     }
     if (Blt_ConfigModified(configSpecs, "-width", "-height", "-side", "-gap",
         "-slant", "-rotate", "-tiers", "-tabwidth", 
-        "-scrolltabs", "-showtabs", "-xbutton", "-justify",
+        "-scrolltabs", "-showtabs", "-xbutton", "-justify", 
         (char *)NULL)) {
         setPtr->flags |= (LAYOUT_PENDING | SCROLL_PENDING);
     }
@@ -4981,7 +5022,6 @@ ConfigureTabset(
         Tk_GeometryRequest(setPtr->tkwin, setPtr->reqWidth, 
                 setPtr->reqHeight);
     }
-    
     if (setPtr->reqQuad != QUAD_AUTO) {
         setPtr->quad = setPtr->reqQuad;
     } else {
@@ -5040,6 +5080,7 @@ ConfigureTabset(
     if (slantRight) {
         setPtr->flags |= SLANT_RIGHT;
     }
+    UpdateShowTabs(setPtr);
     EventuallyRedraw(setPtr);
     return TCL_OK;
 }
@@ -5139,11 +5180,11 @@ AddOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
         Blt_Chain_AppendLink(setPtr->chain, link);
     }
     ReindexTabs(setPtr);
+    UpdateShowTabs(setPtr);
     setPtr->flags |= (LAYOUT_PENDING | SCROLL_PENDING | REDRAW_ALL);
     EventuallyRedraw(setPtr);
     Tcl_SetStringObj(Tcl_GetObjResult(interp), tabPtr->name, -1);
     return TCL_OK;
-
 }
 
 /*
@@ -6019,12 +6060,12 @@ SlideContinueOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if ((setPtr->flags & SLIDE) == 0)  {
         return TCL_OK;
     }
-    if (Blt_GetPixelsFromObj(interp, setPtr->tkwin, objv[3], PIXELS_ANY, &x)
-        != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, setPtr->tkwin, objv[3],
+                PIXELS_ANY, &x) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (Blt_GetPixelsFromObj(interp, setPtr->tkwin, objv[4], PIXELS_ANY, &y)
-        != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, setPtr->tkwin, objv[4],
+                PIXELS_ANY, &y) != TCL_OK) {
         return TCL_ERROR;
     }
     if (setPtr->slidePtr == NULL) {
@@ -6199,12 +6240,12 @@ SlideIsAutoOp(ClientData clientData, Tcl_Interp *interp, int objc,
     int x, y, dx, dy;
     int state;
     
-    if (Blt_GetPixelsFromObj(interp, setPtr->tkwin, objv[3], PIXELS_ANY, &x)
-        != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, setPtr->tkwin, objv[3],
+                PIXELS_ANY, &x) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (Blt_GetPixelsFromObj(interp, setPtr->tkwin, objv[4], PIXELS_ANY, &y)
-        != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, setPtr->tkwin, objv[4],
+                PIXELS_ANY, &y) != TCL_OK) {
         return TCL_ERROR;
     }
     if (setPtr->slidePtr == NULL) {
@@ -6263,11 +6304,11 @@ SlideStartOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if (GetTabFromObj(interp, setPtr, objv[3], &tabPtr) != TCL_OK) {
         return TCL_ERROR;               /* Can't find tab. */
     }
-    if (Blt_GetPixelsFromObj(interp, setPtr->tkwin, objv[4], PIXELS_ANY, 
+    if (Blt_GetIntegerPixelsFromObj(interp, setPtr->tkwin, objv[4], PIXELS_ANY, 
                 &x) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (Blt_GetPixelsFromObj(interp, setPtr->tkwin, objv[5], PIXELS_ANY, 
+    if (Blt_GetIntegerPixelsFromObj(interp, setPtr->tkwin, objv[5], PIXELS_ANY, 
                 &y) != TCL_OK) {
         return TCL_ERROR;
     }
@@ -7037,6 +7078,32 @@ SizeOp(ClientData clientData, Tcl_Interp *interp, int objc,
 /*
  *---------------------------------------------------------------------------
  *
+ * TabOverflowOp --
+ *
+ *      Returns 1 if the tabs must be compressed to fit on the screen.
+ *      Otherwise 0 if the tabs fit on the screen or can be scrolled.
+ *
+ *        pathName taboverflow
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+TabOverflowOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+          Tcl_Obj *const *objv)
+{
+    Tabset *setPtr = clientData; 
+    int state;
+
+    state = ((setPtr->flags & (TAB_OVERFLOW|SCROLL_TABS)) == TAB_OVERFLOW);
+    Tcl_SetBooleanObj(Tcl_GetObjResult(interp), state);
+    return TCL_OK;
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
  * TagAddOp --
  *
  *      pathName tag add tagName ?tabName ...?
@@ -7616,7 +7683,6 @@ TearoffOp(ClientData clientData, Tcl_Interp *interp, int objc,
     return result;
 }
 
-
 /*
  *---------------------------------------------------------------------------
  *
@@ -7917,6 +7983,8 @@ ComputeTabGeometry(Tabset *setPtr, Tab *tabPtr)
     if (count > 0) {
         w += LABEL_PAD * (count - 1);
     }
+    w += (setPtr->flags & SLANT_LEFT) ? h : setPtr->inset2;
+    w += (setPtr->flags & SLANT_RIGHT) ? h : setPtr->inset2;
     tabPtr->iconWidth0 = iw;
     tabPtr->iconHeight0 = ih;
     tabPtr->textWidth0 = tw;
@@ -8428,44 +8496,21 @@ ComputeLayout(Tabset *setPtr)
 {
     int width;
     int x, extra;
-    int numTiers, numTabs, showTabs;
+    int numTiers, numTabs;
 
     setPtr->numTiers = 0;
     setPtr->pageTop = setPtr->outerBorderWidth;
     setPtr->worldWidth = 1;
 
     ReindexTabs(setPtr);
-    setPtr->flags &= ~OVERFULL;
+    setPtr->flags &= ~TAB_OVERFLOW;
     numTabs = ComputeWorldGeometry(setPtr);
-
-    showTabs = TRUE;
-    if (setPtr->showTabs == SHOW_TABS_MULTIPLE) {
-        showTabs = (numTabs > 1);
-    } else if (setPtr->showTabs == SHOW_TABS_ALWAYS) {
-        showTabs = TRUE;
-    } else if (setPtr->showTabs == SHOW_TABS_NEVER) {
-        showTabs = FALSE;
-    }
-    if (showTabs) {
-        setPtr->flags &= ~HIDE_TABS;
-    } else {
-        setPtr->flags |= HIDE_TABS;
-    }
-    if (showTabs) {
-        setPtr->inset2 = setPtr->borderWidth + setPtr->corner;
-        setPtr->inset = setPtr->highlightWidth + setPtr->outerBorderWidth + 
-            setPtr->outerPad;
-    } else {
-        setPtr->inset2 = 0;
-        setPtr->inset = setPtr->highlightWidth + setPtr->outerBorderWidth;
-    }
-
     if (numTabs == 0) {
         return;
     }
     /* Reset the pointers to the selected and starting tab. */
     if (setPtr->selectPtr == NULL) {
-        setPtr->selectPtr = PreviousOrFirstTab(setPtr);
+        setPtr->selectPtr = PreviousOrLastTab(setPtr);
     }
     if (setPtr->startPtr == NULL) {
         setPtr->startPtr = setPtr->selectPtr;
@@ -8535,7 +8580,7 @@ ComputeLayout(Tabset *setPtr)
                     x = 0;
                 }
             }
-            setPtr->flags |= OVERFULL;
+            setPtr->flags |= TAB_OVERFLOW;
         }
         setPtr->worldWidth = maxWidth;
         setPtr->numTiers = numTiers;
@@ -8543,7 +8588,7 @@ ComputeLayout(Tabset *setPtr)
         if (numTiers > 1) {
             AdjustTabSizes(setPtr, numTabs);
         }
-        if ((setPtr->flags & (OVERFULL|SCROLL_TABS))==(OVERFULL|SCROLL_TABS)) {
+        if ((setPtr->flags & (TAB_OVERFLOW|SCROLL_TABS))==(TAB_OVERFLOW|SCROLL_TABS)) {
             /* Do you add an offset ? */
             setPtr->worldWidth += (setPtr->xSelectPad + setPtr->inset2);
             setPtr->worldWidth += setPtr->overlap;
@@ -8573,18 +8618,21 @@ ComputeLayout(Tabset *setPtr)
         /* Subtract off the last gap. */
         setPtr->worldWidth = x + setPtr->inset2 - setPtr->gap +
             setPtr->xSelectPad + setPtr->overlap;
-        setPtr->flags |= OVERFULL;
     }
     setPtr->numTiers = numTiers;
     if (numTiers == 1) {
         /* We only need the extra space at top of the widget for selected
          * tab if there's only one tier. */
-        if ((setPtr->flags & (OVERFULL|SCROLL_TABS)) == OVERFULL) {
-            if (VPORTWIDTH(setPtr) > 1) {
-                setPtr->worldWidth = VPORTWIDTH(setPtr) - 
-                    (setPtr->xSelectPad + setPtr->inset2);
+        if (((setPtr->flags & SCROLL_TABS) == 0) && (VPORTWIDTH(setPtr) > 1)) {
+            int newWidth;
+                
+            newWidth = VPORTWIDTH(setPtr) -
+                (setPtr->xSelectPad + setPtr->inset2);
+            if (setPtr->worldWidth > newWidth) {
+                setPtr->worldWidth = newWidth;
+                AdjustTabSizes(setPtr, numTabs);
+                setPtr->flags |= TAB_OVERFLOW;
             }
-            AdjustTabSizes(setPtr, numTabs);
         }
     }
     setPtr->numTiers = numTiers;
@@ -8623,7 +8671,7 @@ ComputeVisibleTabs(Tabset *setPtr)
         return;
     }
     numVisibleTabs = 0;
-    if (setPtr->flags & OVERFULL) {
+    if (setPtr->flags & TAB_OVERFLOW) {
         int width, offset;
         Tab *tabPtr;
 
@@ -8720,6 +8768,9 @@ DrawPerforation(Tabset *setPtr, Tab *tabPtr, Drawable drawable)
     TabStyle *stylePtr;
     GC gc;
 
+    if (setPtr->selectPtr == NULL) {
+        return;
+    }
     stylePtr = GetStyle(tabPtr);
     if (setPtr->flags & ACTIVE_PERFORATION) {
         perfBg = stylePtr->activePerfBg;
@@ -9570,10 +9621,11 @@ static Blt_OpSpec tabsetOps[] =
     {"slide",       2, SlideOp,       2, 0, "args" }, 
     {"style",       2, StyleOp,       2, 0, "op ?args ...?",},
     {"tab",         3, TabOp,         2, 0, "oper args",},
+    {"taboverflow", 4, TabOverflowOp, 2, 2, "",},
     {"tag",         3, TagOp,         2, 0, "oper args",},
-    {"tearoff",     2, TearoffOp,     3, 4, "tabName ?parent?",},
+    {"tearoff",     3, TearoffOp,     3, 4, "tabName ?parent?",},
     {"view",        1, ViewOp,        2, 5, "?moveto fract? ?scroll number what?",},
-    {"xbutton",     2, XButtonOp,      2, 0, "args",},
+    {"xbutton",     2, XButtonOp,     2, 0, "args",},
 };
 
 static int numTabsetOps = sizeof(tabsetOps) / sizeof(Blt_OpSpec);

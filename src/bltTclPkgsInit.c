@@ -140,7 +140,6 @@ Blt_TclPkgsInit(Tcl_Interp *interp)     /* Interpreter for application. */
     }
     Tcl_StaticPackage(interp, "blt_tree_json", Blt_TreeJsonInit, 
         Blt_TreeJsonSafeInit);
-
     return TCL_OK;
 }
 

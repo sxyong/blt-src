@@ -124,7 +124,8 @@ typedef struct {
 } Cmd;
 
 typedef struct {
-    const char *name;                   /* Name of format. */
+    const char *name;                   /* Name of format. Points to key in
+                                         * format hashtable. */
     unsigned int flags;                 /*  */
     BLT_TABLE_IMPORT_PROC *importProc;
     BLT_TABLE_EXPORT_PROC *exportProc;
@@ -471,6 +472,25 @@ static Blt_SwitchSpec addSwitches[] =
 
 typedef struct {
     unsigned int flags;
+    Tcl_Obj *nameObjPtr;
+} DupSwitches;
+
+#define DUP_NOTAGS      (1<<1)
+#define DUP_TRANSPOSE   (1<<2)
+
+static Blt_SwitchSpec dupSwitches[] = 
+{
+    {BLT_SWITCH_OBJ, "-name", "string", (char *)NULL,
+        Blt_Offset(DupSwitches, nameObjPtr), 0},
+    {BLT_SWITCH_BITS_NOARG, "-transpose",   "", (char *)NULL,
+        Blt_Offset(DupSwitches, flags), 0, DUP_TRANSPOSE},
+    {BLT_SWITCH_END}
+};
+
+
+typedef struct {
+    unsigned int flags;
+    unsigned int count;
 } MoveSwitches;
 
 #define MOVE_AFTER     (1<<1)
@@ -478,7 +498,9 @@ typedef struct {
 static Blt_SwitchSpec moveSwitches[] = 
 {
     {BLT_SWITCH_BITS_NOARG, "-after", "", (char *)NULL,
-        Blt_Offset(CopySwitches, flags), 0, MOVE_AFTER},
+        Blt_Offset(MoveSwitches, flags), 0, MOVE_AFTER},
+    {BLT_SWITCH_INT_POS, "-count", "number", (char *)NULL,
+        Blt_Offset(MoveSwitches, count), 0, 1},
     {BLT_SWITCH_END}
 };
 
@@ -539,7 +561,7 @@ typedef struct {
 
 #define SORT_UNIQUE     (1<<16)         /* Indicates to output only the
                                          * first of an equal run.  */
-#define SORT_ALTER      (1<<19)         /* Indicates to rearrange the
+#define SORT_REORDER    (1<<19)         /* Indicates to reorder rows the
                                          * table. */
 #define SORT_NONEMPTY   (1<<20)         /* Indicates to not consider empty
                                          * values when sorting.  */
@@ -554,7 +576,7 @@ typedef struct {
 static Blt_SwitchSpec sortSwitches[] = 
 {
     {BLT_SWITCH_BITS_NOARG, "-alter", "", (char *)NULL,
-        Blt_Offset(SortSwitches, flags), 0, SORT_ALTER},
+        Blt_Offset(SortSwitches, flags), 0, SORT_REORDER}, /*  */
     {BLT_SWITCH_BITS_NOARG, "-ascii",      "", (char *)NULL,
         Blt_Offset(SortSwitches, tsFlags),  0, TABLE_SORT_ASCII},
     {BLT_SWITCH_BITS_NOARG, "-byfrequency", "", (char *)NULL,
@@ -577,6 +599,8 @@ static Blt_SwitchSpec sortSwitches[] =
         Blt_Offset(SortSwitches, tsFlags), 0, TABLE_SORT_IGNORECASE},
     {BLT_SWITCH_BITS_NOARG, "-nonempty", "", (char *)NULL,
         Blt_Offset(SortSwitches, flags), 0, SORT_NONEMPTY},
+    {BLT_SWITCH_BITS_NOARG, "-reorder", "", (char *)NULL,
+        Blt_Offset(SortSwitches, flags), 0, SORT_REORDER}, /*  */
     {BLT_SWITCH_CUSTOM, "-rows", "", (char *)NULL,
         Blt_Offset(SortSwitches, ri), 0, 0, &rowIterSwitch},
     {BLT_SWITCH_BITS_NOARG, "-unique", "", (char *)NULL,
@@ -1424,6 +1448,21 @@ NewTableCmd(Tcl_Interp *interp, BLT_TABLE table, const char *name)
     return cmdPtr;
 }
 
+static const char *
+GetQualifiedName(Tcl_Interp *interp, const char *name, Tcl_DString *dsPtr)
+{
+    Blt_ObjectName objName;
+    const char *qualName;
+
+    /* Put apart the table name and put is back together in a standard
+     * format. */
+    if (!Blt_ParseObjectName(interp, name, &objName, 0)) {
+        return NULL;            /* No such parent namespace. */
+    }
+    qualName = Blt_MakeQualifiedName(&objName, dsPtr);
+    return qualName;
+}
+
 /*
  *---------------------------------------------------------------------------
  *
@@ -2017,13 +2056,13 @@ AppendColumn(Tcl_Interp *interp, BLT_TABLE src, BLT_TABLE dst,
 
 static int
 CopyColumn(Tcl_Interp *interp, BLT_TABLE src, BLT_TABLE dst,
-    BLT_TABLE_COLUMN scol,                /* Column in the source table. */
-    BLT_TABLE_COLUMN dcol)                /* Column in the destination table. */
+    BLT_TABLE_COLUMN srcCol,         /* Column in the source table. */
+    BLT_TABLE_COLUMN dstCol)         /* Column in the destination table. */
 {
-    BLT_TABLE_ROW srow, drow;
+    BLT_TABLE_ROW srcRow, dstRow;
     size_t i, srcNumRows, dstNumRows;
 
-    if ((blt_table_same_object(src, dst)) && (scol == dcol)) {
+    if ((blt_table_same_object(src, dst)) && (srcCol == dstCol)) {
         return TCL_OK;                  /* Source and destination columns are
                                          * the same column in the same
                                          * table. */
@@ -2038,28 +2077,29 @@ CopyColumn(Tcl_Interp *interp, BLT_TABLE src, BLT_TABLE dst,
             return TCL_ERROR;
         }
     }
-    if (blt_table_set_column_type(interp, dst, dcol,
-        blt_table_column_type(scol)) != TCL_OK) {
+    if (blt_table_set_column_type(interp, dst, dstCol,
+        blt_table_column_type(srcCol)) != TCL_OK) {
         return TCL_ERROR;
     }
-    for (srow = blt_table_first_row(src), drow = blt_table_first_row(dst);
-         srow != NULL;
-         srow = blt_table_next_row(srow), drow = blt_table_next_row(drow)) {
+    for (srcRow = blt_table_first_row(src), dstRow = blt_table_first_row(dst);
+         srcRow != NULL;
+         srcRow = blt_table_next_row(srcRow),
+             dstRow = blt_table_next_row(dstRow)) {
         BLT_TABLE_VALUE value;
         
-        value = blt_table_get_value(src, srow, scol);
+        value = blt_table_get_value(src, srcRow, srcCol);
         if (value == NULL) {
             continue;
         }
-        if (blt_table_set_value(dst, drow, dcol, value) != TCL_OK) {
+        if (blt_table_set_value(dst, dstRow, dstCol, value) != TCL_OK) {
             return TCL_ERROR;
         }
     }
     for (i = srcNumRows; i < dstNumRows; i++) {
-        BLT_TABLE_ROW drow;
+        BLT_TABLE_ROW dstRow;
 
-        drow = blt_table_row(dst, i);
-        blt_table_unset_value(dst, drow, dcol);
+        dstRow = blt_table_row(dst, i);
+        blt_table_unset_value(dst, dstRow, dstCol);
     }
     return TCL_OK;
 }           
@@ -2144,6 +2184,98 @@ CopyTable(Tcl_Interp *interp, BLT_TABLE src, BLT_TABLE dst)
     return TCL_OK;
 }
 
+static int
+TransposeTable(Tcl_Interp *interp, BLT_TABLE src, BLT_TABLE dst) 
+{
+    size_t i, j, srcNumRows, srcNumColumns;
+
+    if (blt_table_same_object(src, dst)) {
+        return TCL_OK;                  /* Source and destination are the
+                                         * same table. */
+    }
+    ClearTable(dst);
+    srcNumRows = blt_table_num_rows(src);
+    srcNumColumns = blt_table_num_columns(src);
+    if (srcNumRows > blt_table_num_columns(dst)) {
+        size_t count;
+
+        count = srcNumRows - blt_table_num_columns(dst);
+        blt_table_extend_columns(interp, dst, count, NULL);
+    }
+    if (srcNumColumns > blt_table_num_rows(dst)) {
+        size_t count;
+
+        count = srcNumColumns - blt_table_num_rows(dst);
+        blt_table_extend_rows(interp, dst, count, NULL);
+    }
+    for (i = 0; i < srcNumRows; i++) {
+        BLT_TABLE_ROW srcRow;
+        BLT_TABLE_COLUMN dstCol;
+
+        srcRow = blt_table_row(src, i);
+        dstCol = blt_table_column(dst, i);
+        for (j = 0; j < srcNumColumns; j++) {
+            BLT_TABLE_ROW dstRow;
+            BLT_TABLE_COLUMN srcCol;
+            BLT_TABLE_VALUE value;
+
+            srcCol = blt_table_column(src, j);
+            value = blt_table_get_value(src, srcRow, srcCol);
+            if (value == NULL) {
+                continue;
+            }
+            dstRow = blt_table_row(dst, j);
+            if (blt_table_set_value(dst, dstRow, dstCol, value) != TCL_OK) {
+                return TCL_ERROR;
+            }
+        }
+    }
+    for (i = 0; i < srcNumRows; i++) {
+        const char *label;
+        Blt_Chain chain;
+        Blt_ChainLink link;
+        BLT_TABLE_ROW srcRow;
+        BLT_TABLE_COLUMN dstCol;
+
+        srcRow = blt_table_row(src, i);
+        dstCol = blt_table_column(dst, i);
+        label = blt_table_row_label(srcRow);
+        if (blt_table_set_column_label(interp, dst, dstCol, label) != TCL_OK) {
+            return TCL_ERROR;
+        }
+        chain = blt_table_get_row_tags(src, srcRow);
+        for (link = Blt_Chain_FirstLink(chain); link != NULL;
+             link = Blt_Chain_NextLink(link)) {
+            const char *tag;
+            
+            tag = Blt_Chain_GetValue(link);
+            blt_table_set_column_tag(NULL, dst, dstCol, tag);
+        }
+    }
+    for (i = 0; i < srcNumColumns; i++) {
+        const char *label;
+        Blt_Chain chain;
+        Blt_ChainLink link;
+        BLT_TABLE_COLUMN srcCol;
+        BLT_TABLE_ROW dstRow;
+
+        srcCol = blt_table_column(src, i);
+        dstRow = blt_table_row(dst, i);
+        label = blt_table_column_label(srcCol);
+        if (blt_table_set_row_label(interp, dst, dstRow, label) != TCL_OK) {
+            return TCL_ERROR;
+        }
+        chain = blt_table_get_column_tags(src, srcCol);
+        for (link = Blt_Chain_FirstLink(chain); link != NULL;
+             link = Blt_Chain_NextLink(link)) {
+            const char *tag;
+            
+            tag = Blt_Chain_GetValue(link);
+            blt_table_set_row_tag(NULL, dst, dstRow, tag);
+        }
+    }
+    return TCL_OK;
+}
 
 static int
 CopyRow(Tcl_Interp *interp, BLT_TABLE srcTable, BLT_TABLE destTable,
@@ -2577,7 +2709,7 @@ SortFrequencies(Tcl_Interp *interp, Cmd *cmdPtr, size_t numRows,
             return TCL_ERROR;
         }
     }
-    if (switchesPtr->flags & SORT_ALTER) {
+    if (switchesPtr->flags & SORT_REORDER) {
         /* Overwrite the original sort map with the frequency map. */
         for (i = 0; i < numEntries; i++) {
             map[i] = freqMap[i].row;
@@ -3332,6 +3464,7 @@ ColumnDupOp(ClientData clientData, Tcl_Interp *interp, int objc,
     return TCL_ERROR;
 }
 
+
 /*
  *---------------------------------------------------------------------------
  *
@@ -3926,7 +4059,7 @@ ColumnLabelsOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *      A standard TCL result. If the column index is invalid, TCL_ERROR is
  *      returned and an error message is left in the interpreter result.
  *      
- *      tableName column move destColumn firstColumn lastColumn ?switches...?
+ *      tableName column move colName where ?switches...?
  *
  *---------------------------------------------------------------------------
  */
@@ -3937,42 +4070,37 @@ ColumnMoveOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Cmd *cmdPtr = clientData;
     MoveSwitches switches;
     BLT_TABLE_COLUMN destColumn, firstColumn, lastColumn;
-
-    destColumn = blt_table_get_column(interp, cmdPtr->table, objv[3]);
-    if (destColumn == NULL) {
-        return TCL_ERROR;
-    }
-    firstColumn = blt_table_get_column(interp, cmdPtr->table, objv[4]);
+    const char *string;
+    long i;
+        
+    firstColumn = blt_table_get_column(interp, cmdPtr->table, objv[3]);
     if (firstColumn == NULL) {
         return TCL_ERROR;
     }
-    lastColumn = blt_table_get_column(interp, cmdPtr->table, objv[5]);
-    if (lastColumn == NULL) {
+    string = Tcl_GetString(objv[4]);
+    if ((*string == 'e') && (strcmp(string, "end") == 0)) {
+        i = blt_table_num_columns(cmdPtr->table) - 1;
+        destColumn = blt_table_get_column_by_index(cmdPtr->table, i);
+    } else {
+        destColumn = blt_table_get_column(interp, cmdPtr->table, objv[4]);
+    }
+    if (destColumn == NULL) {
         return TCL_ERROR;
     }
-    /* Check if range is valid. */
-    if ((blt_table_column_index(cmdPtr->table, firstColumn) > 
-         blt_table_column_index(cmdPtr->table, lastColumn))) {
-        return TCL_OK;                  /* No range. */
-    }
-
-    /* Check that destination is outside the range of columns to be
-       moved. */
-    if ((blt_table_column_index(cmdPtr->table, destColumn) >= 
-         blt_table_column_index(cmdPtr->table, firstColumn)) &&
-        (blt_table_column_index(cmdPtr->table, destColumn) <= 
-         blt_table_column_index(cmdPtr->table, lastColumn))) {
-        Tcl_AppendResult(interp, "destination column \"", 
-                Tcl_GetString(objv[3]),
-                 "\" can't be in the range of columns to be moved", 
-                (char *)NULL);
-        return TCL_ERROR;
+    if (destColumn == firstColumn) {
+        return TCL_OK;
     }
     memset(&switches, 0, sizeof(switches));
-    if (Blt_ParseSwitches(interp, moveSwitches, objc - 6, objv + 6, 
+    switches.count = 1;
+    if (Blt_ParseSwitches(interp, moveSwitches, objc - 5, objv + 5, 
         &switches, BLT_SWITCH_DEFAULTS) < 0) {
         return TCL_ERROR;
     }
+    i = blt_table_column_index(cmdPtr->table, firstColumn) + switches.count - 1;
+    if (i >= blt_table_num_columns(cmdPtr->table)) {
+        i = blt_table_num_columns(cmdPtr->table) - 1;
+    }
+    lastColumn = blt_table_column(cmdPtr->table, i);
     return blt_table_move_columns(interp, cmdPtr->table, destColumn, 
           firstColumn, lastColumn, switches.flags & MOVE_AFTER);
 }
@@ -4095,7 +4223,7 @@ ColumnReorderOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if (Tcl_ListObjGetElements(interp, objv[3], &elc, &elv) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (elc != blt_table_num_rows(cmdPtr->table)) {
+    if (elc != blt_table_num_columns(cmdPtr->table)) {
         Tcl_AppendResult(interp,
             "# of elements in the column list does not match the # of columns",
             (char *)NULL);
@@ -5067,11 +5195,11 @@ static Blt_OpSpec columnOps[] =
     {"join",      1, ColumnJoinOp,    4, 0, "tableName ?switches?",},
     {"label",     5, ColumnLabelOp,   4, 0, "colName ?label?",},
     {"labels",    6, ColumnLabelsOp,  3, 4, "?labelList?",},
-    {"move",      1, ColumnMoveOp,    6, 0, "destColumn firstColumn lastColumn ?switches?"},
+    {"move",      1, ColumnMoveOp,    5, 0, "colName where ?switches?"},
     {"names",     2, ColumnNamesOp,   3, 0, "?pattern ...?",},
     {"nonempty",  2, ColumnNonEmptyOp,4, 4, "colName",},
     {"reorder",   1, ColumnReorderOp, 4, 4, "colName",},
-    {"set",       1, ColumnSetOp,     5, 0, "colName rowName ?value ...?",},
+    {"set",       1, ColumnSetOp,     5, 0, "colName ?rowName value ...?",},
     {"tag",       2, ColumnTagOp,     3, 0, "op args...",},
     {"type",      2, ColumnTypeOp,    4, 0, "colName ?typeName colName typeName ...?",},
     {"unset",     1, ColumnUnsetOp,   4, 0, "colName ?indices ...?",},
@@ -5337,6 +5465,7 @@ DumpOp(ClientData clientData, Tcl_Interp *interp, int objc,
     return result;
 }
 
+#ifdef notdef
 /*
  *---------------------------------------------------------------------------
  *
@@ -5355,23 +5484,30 @@ DuplicateOp(ClientData clientData, Tcl_Interp *interp, int objc,
             Tcl_Obj *const *objv)
 {
     Cmd *cmdPtr = clientData;
+    Tcl_DString ds;
+
+    Tcl_DStringInit(&ds);
+    result = TCL_ERROR;
     if (objc == 3) {
         BLT_TABLE srcTable;
         int result;
-
-        if (blt_table_open(interp, Tcl_GetString(objv[2]), &srcTable) 
+        
+        qualName = GetQualifiedName(interp, Tcl_GetString(objv[2]), &ds);
+        if (qualName == NULL) {
+            goto error;
+        }
+        if (blt_table_open(interp, qualName, &srcTable) 
             != TCL_OK) {
-            return TCL_ERROR;
+            goto error;
         }
         result = CopyTable(interp, srcTable, cmdPtr->table);
         blt_table_close(srcTable);
-        return result;
+        result = TCL_OK;
     } else {
         Tcl_DString ds;
         const char *instName;
         BLT_TABLE destTable;
 
-        Tcl_DStringInit(&ds);
         instName = GenerateName(interp, "", "", &ds);
         if (instName == NULL) {
             goto error;
@@ -5385,14 +5521,77 @@ DuplicateOp(ClientData clientData, Tcl_Interp *interp, int objc,
                 Tcl_SetStringObj(Tcl_GetObjResult(interp), instName, -1);
             }
             Tcl_DStringFree(&ds);
-            return result;
+            result = TCL_OK;
         }
-    error:
-        Tcl_DStringFree(&ds);
+    }
+ error:
+    Tcl_DStringFree(&ds);
+    return result;
+}
+
+#else
+/*
+ *---------------------------------------------------------------------------
+ *
+ * DuplicateOp --
+ *
+ *      Duplicates the rows and columns from the source table given into a
+ *      new table.
+ *
+ *      tableName dup ?switches ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+DuplicateOp(ClientData clientData, Tcl_Interp *interp, int objc,
+            Tcl_Obj *const *objv)
+{
+    BLT_TABLE destTable;
+    Cmd *cmdPtr = clientData;
+    DupSwitches switches;
+    Tcl_DString ds;
+    const char *tableName;
+    int result;
+
+    switches.flags = 0;
+    switches.nameObjPtr = NULL;
+    if (Blt_ParseSwitches(interp, dupSwitches, objc - 2, objv + 2, &switches,
+                          BLT_SWITCH_DEFAULTS) < 0) {
         return TCL_ERROR;
     }
+
+    Tcl_DStringInit(&ds);
+    if (switches.nameObjPtr != NULL) {
+        tableName = GetQualifiedName(interp,
+                Tcl_GetString(switches.nameObjPtr), &ds);
+    } else {
+        tableName = GenerateName(interp, "", "", &ds);
+    }
+    if (tableName == NULL) {
+        goto error;
+    }
+    if (blt_table_create(interp, tableName, &destTable) != TCL_OK) {
+        goto error;
+    }
+    NewTableCmd(interp, destTable, tableName);
+    if (switches.flags & DUP_TRANSPOSE) {
+        result = TransposeTable(interp, cmdPtr->table, destTable);
+    } else {
+        result = CopyTable(interp, cmdPtr->table, destTable);
+    }        
+    if (result != TCL_ERROR) {
+        Tcl_SetStringObj(Tcl_GetObjResult(interp), tableName, -1);
+    }
+    Tcl_DStringFree(&ds);
+    Blt_FreeSwitches(dupSwitches, &switches, 0);
+    return result;
+ error:
+    Tcl_DStringFree(&ds);
+    Blt_FreeSwitches(dupSwitches, &switches, 0);
     return TCL_ERROR;
 }
+#endif
 
 /*
  *---------------------------------------------------------------------------
@@ -5992,6 +6191,7 @@ PackOp(ClientData clientData, Tcl_Interp *interp, int objc,
     return TCL_OK;
 }
 
+#ifdef notdef
 /*
  *---------------------------------------------------------------------------
  *
@@ -6011,6 +6211,7 @@ ResetOp(ClientData clientData, Tcl_Interp *interp, int objc,
     blt_table_clear(cmdPtr->table);
     return TCL_OK;
 }
+#endif
 
 /*
  *---------------------------------------------------------------------------
@@ -6975,42 +7176,35 @@ RowMoveOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Cmd *cmdPtr = clientData;
     MoveSwitches switches;
     BLT_TABLE_ROW destRow, firstRow, lastRow;
-
-    destRow = blt_table_get_row(interp, cmdPtr->table, objv[3]);
-    if (destRow == NULL) {
-        return TCL_ERROR;
-    }
-    firstRow = blt_table_get_row(interp, cmdPtr->table, objv[4]);
+    const char *string;
+    long i;
+        
+    firstRow = blt_table_get_row(interp, cmdPtr->table, objv[3]);
     if (firstRow == NULL) {
         return TCL_ERROR;
     }
-    lastRow = blt_table_get_row(interp, cmdPtr->table, objv[5]);
-    if (lastRow == NULL) {
-        return TCL_ERROR;
-    }
-    /* Check if range is valid. */
-    if ((blt_table_row_index(cmdPtr->table, firstRow) > 
-         blt_table_row_index(cmdPtr->table, lastRow))) {
-        return TCL_OK;                  /* No range. */
-    }
-
-    /* Check that destination is outside the range of rows to be moved. */
-    if ((blt_table_row_index(cmdPtr->table, destRow) >= 
-         blt_table_row_index(cmdPtr->table, firstRow)) &&
-        (blt_table_row_index(cmdPtr->table, destRow) <= 
-         blt_table_row_index(cmdPtr->table, lastRow))) {
-        Tcl_AppendResult(interp, "destination row \"", Tcl_GetString(objv[3]),
-                 "\" can't be in the range of rows to be moved", 
-                (char *)NULL);
-        return TCL_ERROR;
+    string = Tcl_GetString(objv[4]);
+    if ((*string == 'e') && (strcmp(string, "end") == 0)) {
+        i = blt_table_num_rows(cmdPtr->table) - 1;
+        destRow = blt_table_row(cmdPtr->table, i);
+    } else {
+        destRow = blt_table_get_row(interp, cmdPtr->table, objv[4]);
+        if (destRow == NULL) {
+            return TCL_ERROR;
+        }
     }
     memset(&switches, 0, sizeof(switches));
-    if (Blt_ParseSwitches(interp, moveSwitches, objc - 6, objv + 6, 
+    if (Blt_ParseSwitches(interp, moveSwitches, objc - 5, objv + 5, 
         &switches, BLT_SWITCH_DEFAULTS) < 0) {
         return TCL_ERROR;
     }
-    return blt_table_move_rows(interp, cmdPtr->table, destRow, firstRow, 
-        lastRow, switches.flags & MOVE_AFTER);
+    i = blt_table_row_index(cmdPtr->table, firstRow) + switches.count - 1;
+    if (i >= blt_table_num_rows(cmdPtr->table)) {
+        i = blt_table_num_rows(cmdPtr->table) - 1;
+    }
+    lastRow = blt_table_row(cmdPtr->table, i);
+    return blt_table_move_rows(interp, cmdPtr->table, destRow, 
+          firstRow, lastRow, switches.flags & MOVE_AFTER);
 }
 
 
@@ -8011,11 +8205,11 @@ static Blt_OpSpec rowOps[] =
     {"join",      1, RowJoinOp,     4, 0, "srcTableName ?switches?",},
     {"label",     5, RowLabelOp,    4, 0, "rowName ?label?",},
     {"labels",    6, RowLabelsOp,   3, 4, "?labelList?",},
-    {"move",      1, RowMoveOp,     6, 0, "destRow firstRow lastRow ?switches?",},
+    {"move",      1, RowMoveOp,     5, 0, "rowName where ?switches?",},
     {"names",     2, RowNamesOp,    3, 0, "?pattern ...?",},
     {"nonempty",  3, RowNonEmptyOp, 4, 4, "rowName",},
     {"reorder",   1, RowReorderOp,  4, 4, "rowList",},
-    {"set",       1, RowSetOp,      5, 0, "rowName colName ?value...?",},
+    {"set",       1, RowSetOp,      5, 0, "rowName ?colName value...?",},
     {"tag",       1, RowTagOp,      3, 0, "op args...",},
     {"unset",     1, RowUnsetOp,    4, 0, "rowName ?indices...?",},
     {"values",    1, RowValuesOp,   4, 5, "rowName ?valueList?",},
@@ -8134,7 +8328,7 @@ SortOp(ClientData clientData, Tcl_Interp *interp, int objc,
         BLT_SWITCH_DEFAULTS) < 0) {
         return TCL_ERROR;               
     }
-    if (switches.flags & SORT_ALTER) {
+    if (switches.flags & SORT_REORDER) {
         if (switches.flags & SORT_UNIQUE) {
             Tcl_AppendResult(interp,
                  "-alter and -unique switches are incompatible",
@@ -8225,7 +8419,7 @@ SortOp(ClientData clientData, Tcl_Interp *interp, int objc,
         goto error;
     }
     Blt_Free(order);
-    if (switches.flags & SORT_ALTER) {
+    if (switches.flags & SORT_REORDER) {
         /* Make row order permanent. */
         blt_table_set_row_map(cmdPtr->table, map);
     }
@@ -9223,19 +9417,19 @@ WatchOp(ClientData clientData, Tcl_Interp *interp, int objc,
 
 static Blt_OpSpec tableOps[] =
 {
-    {"add",        2, AddOp,        3, 0, "tableName ?switches?",},
+    {"add",        2, AddOp,        3, 0, "tableName ?switches ...?",},
     {"append",     2, AppendOp,     5, 0, "rowName colName ?value ...?",},
     {"attach",     2, AttachOp,     2, 3, "tableName",},
     {"clear",      2, ClearOp,      2, 2, "",},
     {"column",     3, ColumnOp,     3, 0, "op args...",},
     {"copy",       3, CopyOp,       3, 3, "tableName",},
-    {"dir",        2, DirOp,        3, 0, "path ?switches?",},
-    {"dump",       3, DumpOp,       2, 0, "?switches?",},
-    {"duplicate",  3, DuplicateOp,  2, 3, "?tableName?",},
+    {"dir",        2, DirOp,        3, 0, "path ?switches ...?",},
+    {"dump",       3, DumpOp,       2, 0, "?switches ...?",},
+    {"duplicate",  3, DuplicateOp,  2, 0, "?switches ...?",},
     {"emptyvalue", 2, EmptyValueOp, 2, 3, "?newValue?",},
     {"exists",     3, ExistsOp,     4, 4, "rowName colName",},
     {"export",     3, ExportOp,     2, 0, "formatName args...",},
-    {"find",       1, FindOp,       3, 0, "exprString ?switches?",},
+    {"find",       1, FindOp,       3, 0, "exprString ?switches ...?",},
     {"get",        1, GetOp,        4, 5, "rowName colName ?defValue?",},
     {"import",     1, ImportOp,     2, 0, "formatName args...",},
     {"keys",       1, KeysOp,       2, 0, "?colName ...?",},
@@ -9247,13 +9441,15 @@ static Blt_OpSpec tableOps[] =
     {"numcolumns", 4, NumColumnsOp, 2, 3, "?numColumns?",},
     {"numrows",    4, NumRowsOp,    2, 3, "?numRows?",},
     {"pack",       1, PackOp,       2, 2, "",},
+#ifdef notdef
     {"reset",      4, ResetOp,      2, 2, "",},
+#endif
     {"restore",    4, RestoreOp,    2, 0, "?switches?",},
     {"row",        2, RowOp,        3, 0, "op args...",},
     {"set",        2, SetOp,        3, 0, "?rowName colName value ...?",},
-    {"sort",       2, SortOp,       3, 0, "?flags ...?",},
+    {"sort",       2, SortOp,       2, 0, "?flags ...?",},
     {"trace",      2, TraceOp,      2, 0, "op args...",},
-    {"Unset",      1, UnsetOp,      4, 0, "?rowName colName ...?",},
+    {"unset",      1, UnsetOp,      4, 0, "?rowName colName ...?",},
     {"watch",      1, WatchOp,      2, 0, "op args...",},
 #ifdef notplanned
     {"-apply",     1, ApplyOp,      3, 0, "first last ?switches?",},
@@ -9613,8 +9809,8 @@ TableLoadOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Tcl_UtfToTitle((char *)fmt);
     Tcl_DStringAppend(&libName, "Table", 5);
     Tcl_DStringAppend(&libName, fmt, -1);
-    Tcl_DStringAppend(&libName, Blt_Itoa(BLT_MAJOR_VERSION), 1);
-    Tcl_DStringAppend(&libName, Blt_Itoa(BLT_MINOR_VERSION), 1);
+    Tcl_DStringAppend(&libName, Blt_Itoa(BLT_MAJOR_VERSION), -1);
+    Tcl_DStringAppend(&libName, Blt_Itoa(BLT_MINOR_VERSION), -1);
     Tcl_DStringAppend(&libName, BLT_LIB_SUFFIX, -1);
     Tcl_DStringAppend(&libName, BLT_SO_EXT, -1);
 
@@ -9684,11 +9880,22 @@ static void
 TableInterpDeleteProc(ClientData clientData, Tcl_Interp *interp)
 {
     TableCmdInterpData *dataPtr = clientData;
+    Blt_HashEntry *hPtr;
+    Blt_HashSearch iter;
 
+    for (hPtr = Blt_FirstHashEntry(&dataPtr->fmtTable, &iter); hPtr != NULL;
+         hPtr = Blt_NextHashEntry(&iter)) {
+        DataFormat *fmtPtr;
+        
+        fmtPtr = Blt_GetHashValue(hPtr);
+        if ((fmtPtr->flags & FMT_STATIC) == 0) {
+            Blt_Free(fmtPtr);
+        }
+    }
     /* All table instances should already have been destroyed when their
      * respective TCL commands were deleted. */
-    Blt_DeleteHashTable(&dataPtr->instTable);
     Blt_DeleteHashTable(&dataPtr->fmtTable);
+    Blt_DeleteHashTable(&dataPtr->instTable);
     Blt_DeleteHashTable(&dataPtr->findTable);
     Tcl_DeleteAssocData(interp, TABLE_THREAD_KEY);
     Blt_Free(dataPtr);
@@ -9738,7 +9945,7 @@ Blt_TableCmdInitProc(Tcl_Interp *interp)
 /* Convert node data to datablock */
 
 int
-blt_table_register_format(Tcl_Interp *interp, const char *fmt, 
+blt_table_register_format(Tcl_Interp *interp, const char *fmtName, 
                          BLT_TABLE_IMPORT_PROC *importProc, 
                          BLT_TABLE_EXPORT_PROC *exportProc)
 {
@@ -9748,10 +9955,10 @@ blt_table_register_format(Tcl_Interp *interp, const char *fmt,
     int isNew;
 
     dataPtr = GetTableCmdInterpData(interp);
-    hPtr = Blt_CreateHashEntry(&dataPtr->fmtTable, fmt, &isNew);
+    hPtr = Blt_CreateHashEntry(&dataPtr->fmtTable, fmtName, &isNew);
     if (isNew) {
-        fmtPtr = Blt_AssertMalloc(sizeof(DataFormat));
-        fmtPtr->name = Blt_AssertStrdup(fmt);
+        fmtPtr = Blt_AssertCalloc(1, sizeof(DataFormat));
+        fmtPtr->name = Blt_GetHashKey(&dataPtr->fmtTable, hPtr);
         Blt_SetHashValue(hPtr, fmtPtr);
     } else {
         fmtPtr = Blt_GetHashValue(hPtr);

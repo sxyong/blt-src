@@ -85,7 +85,7 @@
 
 #ifdef USE_TCL_STUBS
   #define HAVE_TCL_STUBS 1
-  #undef USE_TCL_STUBS
+  #undef USE_TCL_STUBS 
 #endif
 
 #include <tcl.h>
@@ -165,7 +165,6 @@ PanicProc(const char *fmt, ...)
 #endif /* _MSC_VER || __BORLANDC__ */
     ExitProcess(1);
 }
-
 
 #ifndef TCL_ONLY
 #if defined(__CYGWIN__) || defined(__MINGW32__)
@@ -307,8 +306,11 @@ InitializeForTclOnly(Tcl_Interp *interp) /* Interpreter for application. */
     Tcl_SetVar(interp, "tclDefaultLibrary", TCLLIBPATH, TCL_GLOBAL_ONLY);
 #endif /* TCLLIBPATH */
 
+    if (Blt_TclInit(interp) != TCL_OK) {
+        return TCL_ERROR;
+    }
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
 #else 
@@ -396,15 +398,40 @@ InitializeForTclTk(Tcl_Interp *interp)  /* Interpreter for application. */
         goto error;
     }
 #else
+#ifdef notdef
     if (Tcl_PkgRequire(interp, "Tcl", TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
+	const char *mesg = Tcl_GetString(Tcl_GetObjResult(interp));
+	 fprintf(stderr, "Can't package require TCL %s: %s\n",
+	 	TCL_VERSION_COMPILED, mesg);
+         goto error;
+    }
+#endif
+    if (Tcl_Init(interp) != TCL_OK) {
+	const char *mesg = Tcl_GetString(Tcl_GetObjResult(interp));
+	 fprintf(stderr, "Can't init TCL %s: %s\n",
+	 	TCL_VERSION_COMPILED, mesg);
         goto error;
     }
+    if (Tk_Init(interp) != TCL_OK) {
+	const char *mesg = Tcl_GetString(Tcl_GetObjResult(interp));
+	 fprintf(stderr, "Can't init Tk %s: %s\n",
+	 	TCL_VERSION_COMPILED, mesg);
+        goto error;
+    }
+#ifdef notdef
     if (Tcl_PkgRequire(interp, "Tk", TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
+	const char *mesg = Tcl_GetString(Tcl_GetObjResult(interp));
+	 fprintf(stderr, "Can't package require Tk %s: %s\n",
+	 	TCL_VERSION_COMPILED, mesg);
         goto error;
     }
+#endif
 #endif  /*STATIC_PKGS*/
     if (consoleRequired) {
         if (Tk_CreateConsoleWindow(interp) == TCL_ERROR) {
+	const char *mesg = Tcl_GetString(Tcl_GetObjResult(interp));
+	 fprintf(stderr, "Can't create console: %s\n",
+	 	mesg);
             goto error;
         }
     }
@@ -418,11 +445,23 @@ InitializeForTclTk(Tcl_Interp *interp)  /* Interpreter for application. */
      */
     Tcl_SetVar(interp, "tclDefaultLibrary", TCLLIBPATH, TCL_GLOBAL_ONLY);
 #endif /* TCLLIBPATH */
+    if (Blt_TclInit(interp) != TCL_OK) {
+        goto error;
+    }
+    if (Blt_TkInit(interp)  != TCL_OK) {
+        goto error;
+    }
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+	const char *mesg = Tcl_GetString(Tcl_GetObjResult(interp));
+	 fprintf(stderr, "InitTclStubs %s: %s\n",
+	 	BLT_VERSION, mesg);
         goto error;
     };
-    if (Blt_InitTkStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTkPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+	const char *mesg = Tcl_GetString(Tcl_GetObjResult(interp));
+	 fprintf(stderr, "InitTkStubs %s: %s\n",
+	 	BLT_VERSION, mesg);
         goto error;
     };
 #else 
@@ -490,7 +529,7 @@ WinMain(
     char **argv;
     int argc;
     char *p;
-    
+
     Tcl_SetPanicProc(PanicProc);
     /*
      * Create the console channels and install them as the standard channels.
@@ -525,7 +564,6 @@ WinMain(
 	    *p = '/';
 	}
     }
-
     Tk_Main(argc, argv, InitializeForTclTk);
     return 0;
 }

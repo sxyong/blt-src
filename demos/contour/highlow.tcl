@@ -1,4 +1,5 @@
 
+package require Tk
 package require BLT
 
 set palette blue.rgb
@@ -22,8 +23,8 @@ foreach  i [$y2 values] {
 	
 blt::contour .g -highlightthickness 0
 set mesh [blt::mesh create irregular -y $x -x $y]
-.g element create myContour -values $z -mesh $mesh 
-.g isoline steps 10 -element myContour 
+.g element create myContour -values $z -mesh $mesh  \
+    -isolines [.g isoline steps 10]
 .g legend configure -hide yes
 .g axis configure z -palette $palette
 proc UpdateColors {} {

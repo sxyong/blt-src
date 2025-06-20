@@ -1,6 +1,21 @@
 #!../src/bltwish
 
+package require Tk
 package require BLT
+
+proc GetPaths {} {
+    global _app
+
+    set file [file normalize [info script]]
+    set _app(program) [info nameofexecutable]
+    set dir [file dirname $file]
+    set _app(home) $dir
+    set _app(root) [file dirname $dir]
+    foreach name { images scripts data bitmaps } {
+        set _app($name) [file join $_app(root) $name]
+    }
+}
+GetPaths
 
 #
 # Script to test the "busy" command.
@@ -21,7 +36,7 @@ proc MakeUnbusy {} {
 set bg [blt::background create stripe -oncolor grey95 -offcolor grey90]
 
 set spinner [image create picture]
-set files [glob -nocomplain ./images/spinner*.png]
+set files [glob -nocomplain $_app(images)/spinner*.png]
 foreach file [lsort -dictionary $files] {
     set img [image create picture -file $file]
     # Ref count is 1

@@ -1,3 +1,5 @@
+
+package require Tk
 package require BLT
 
 # Create a vertical paneset.

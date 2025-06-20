@@ -1,4 +1,5 @@
 
+package require Tk
 package require BLT
 
 set afterId -1
@@ -130,9 +131,4 @@ bind .ss.c  <KeyPress-Down>  {
 }
 
 focus .ss.c
-if 1 {
-after 2000 { set done 1 }
-tkwait variable done
-.ss.c postscript -file /tmp/junk.ps
-exit 0
-}
+

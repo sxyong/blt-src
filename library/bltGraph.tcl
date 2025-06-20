@@ -48,14 +48,14 @@ namespace eval blt {
     }
 }
 
-option add *zoomOutline.dashes		4	
-option add *zoomOutline.lineWidth	2
-option add *zoomOutline.xor		yes
-option add *zoomTitle.anchor		nw
-option add *zoomTitle.coords		"-Inf Inf"
-option add *zoomTitle.font		"Arial 14"
-option add *zoomTitle.foreground	yellow3
-option add *zoomTitle.shadow		yellow4
+option add *bltZoomOutline.dashes		4	
+option add *bltZoomOutline.lineWidth	2
+option add *bltZoomOutline.xor		yes
+option add *bltZoomTitle.anchor		nw
+option add *bltZoomTitle.coords		"-Inf Inf"
+option add *bltZoomTitle.font		"Arial 14"
+option add *bltZoomTitle.foreground	yellow3
+option add *bltZoomTitle.shadow		yellow4
 
 # ----------------------------------------------------------------------
 #
@@ -325,6 +325,7 @@ proc Blt_ResetZoomStack { g } {
 
 proc Blt_PrintKey { g } {
     blt::Graph::PrintKey $g
+    focus $g
 }
 
 proc Blt_ClosestPoint { g } {
@@ -344,39 +345,38 @@ proc blt::Graph::DeactivateLegend { g } {
 
 proc blt::Graph::Crosshairs { g {event "Any-Motion"} {state "on"}} {
     $g crosshairs $state
-    bind crosshairs-$g <$event>   {
+    bind bltCrosshairs($g) <$event>   {
 	%W crosshairs configure -position @%x,%y 
     }
-    bind crosshairs-$g <Leave>   {
+    bind bltCrosshairs($g) <Leave>   {
 	%W crosshairs off
     }
-    bind crosshairs-$g <Enter>   {
+    bind bltCrosshairs($g) <Enter>   {
 	%W crosshairs on
     }
-    $g crosshairs configure -color red
     if { $state == "on" } {
-	AddBindTag $g crosshairs-$g
+	AddBindTag $g bltCrosshairs($g)
     } elseif { $state == "off" } {
-	RemoveBindTag $g crosshairs-$g
+	RemoveBindTag $g bltCrosshairs($g)
     }
 }
 
-proc blt::Graph::PrintKey { g {event "Shift-ButtonRelease-3"} } {
-    bind print-$g <$event>  { Blt_PostScriptDialog %W }
-    AddBindTag $g print-$g
+proc blt::Graph::PrintKey { g {event "Control-KeyPress-p"} } {
+    bind bltPrint($g) <$event>  { Blt_PostScriptDialog %W }
+    AddBindTag $g bltPrint($g)
 }
 
 proc blt::Graph::ClosestPoint { g {event "Control-ButtonPress-2"} } {
-    bind closest-point-$g <$event>  {
+    bind bltClosestPoint($g) <$event>  {
 	blt::Graph::FindElement %W %x %y
     }
-    AddBindTag $g closest-point-$g
+    AddBindTag $g bltClosestPoint($g)
 }
 
 proc blt::Graph::AddBindTag { widget tag } {
     set oldTagList [bindtags $widget]
     if { [lsearch $oldTagList $tag] < 0 } {
-	bindtags $widget [linsert $oldTagList 0  $tag]
+	bindtags $widget [linsert $oldTagList 1  $tag]
     }
 }
 
@@ -434,7 +434,7 @@ proc blt::Graph::FlashPoint { g name index count } {
 	after 200 blt::Graph::FlashPoint $g $name $index $count
 	update
     } else {
-	eval $g marker delete [$g marker names "bltClosest_*"]
+	eval $g marker delete [$g marker names "bltClosest*"]
     }
 }
 
@@ -456,40 +456,40 @@ proc blt::Graph::ClickClick { g {start "ButtonPress-1"} {reset "ButtonPress-3"} 
     
     InitZoomStack $g
     
-    bind zoom-$g <Enter> "focus %W"
-    bind zoom-$g <KeyPress-Escape> { blt::Graph::ResetZoomStack %W }
-    bind zoom-$g <${start}> { blt::Graph::SetPoint %W %x %y }
-    bind zoom-$g <${reset}> { 
+    bind bltZoom($g) <Enter> "focus %W"
+    bind bltZoom($g) <KeyPress-Escape> { blt::Graph::ResetZoomStack %W }
+    bind bltZoom($g) <${start}> { blt::Graph::SetPoint %W %x %y }
+    bind bltZoom($g) <${reset}> { 
 	if { [%W inside %x %y] } { 
 	    blt::Graph::ResetZoomStack %W 
 	}
     }
-    AddBindTag $g zoom-$g
+    AddBindTag $g bltZoom($g)
 }
 
 proc blt::Graph::ClickRelease { g } {
     variable _private
     
     InitZoomStack $g
-    bind zoom-$g <Enter> "focus %W"
-    bind zoom-$g <KeyPress-Escape> { 
+    bind bltZoom($g) <Enter> "focus %W"
+    bind bltZoom($g) <KeyPress-Escape> { 
 	blt::Graph::ResetZoomStack %W 
     }
-    bind zoom-$g <ButtonPress-1> { 
+    bind bltZoom($g) <ButtonPress-1> { 
 	blt::Graph::DragStart %W %x %y 
     }
-    bind zoom-$g <B1-Motion> { 
+    bind bltZoom($g) <B1-Motion> { 
 	blt::Graph::DragMotion %W %x %y 
     }
-    bind zoom-$g <ButtonRelease-1> { 
+    bind bltZoom($g) <ButtonRelease-1> { 
 	blt::Graph::DragFinish %W %x %y 
     }
-    bind zoom-$g <ButtonPress-3> { 
+    bind bltZoom($g) <ButtonPress-3> { 
 	if { [%W inside %x %y] } { 
 	    blt::Graph::ResetZoomStack %W 
 	}
     }
-    AddBindTag $g zoom-$g
+    AddBindTag $g bltZoom($g)
 }
 
 proc blt::Graph::GetCoords { g x y index } {
@@ -516,7 +516,7 @@ proc blt::Graph::MarkPoint { g index } {
     } else if { [llength [$g y2axis use]] > 0 } {
 	set y [$g y2axis invtransform $_private($g,$index,y)]
     }
-    set marker "zoomText_$index"
+    set marker "bltZoomText_$index"
     set text [format "x=%.4g\ny=%.4g" $x $y] 
 
     if [$g marker exists $marker] {
@@ -535,7 +535,7 @@ proc blt::Graph::DestroyTitle { g } {
 	return;				# Graph may no longer exist.
     }
     if { $_private($g,corner) == "A" } {
-	catch { $g marker delete "zoomTitle" }
+	catch { $g marker delete "bltZoomTitle" }
     }
 }
 
@@ -560,7 +560,7 @@ proc blt::Graph::Pop { g } {
 	blt::busy release $g
 	after 2000 [list blt::Graph::DestroyTitle $g]
     } else {
-	catch { $g marker delete "zoomTitle" }
+	catch { $g marker delete "bltZoomTitle" }
     }
 }
 
@@ -569,7 +569,7 @@ proc blt::Graph::Pop { g } {
 proc blt::Graph::Push { g } {
     variable _private
 
-    eval $g marker delete [$g marker names "zoom*"]
+    eval $g marker delete [$g marker names "bltZoom*"]
     if { [info exists _private($g,afterId)] } {
 	after cancel $_private($g,afterId)
     }
@@ -612,7 +612,6 @@ proc blt::Graph::Push { g } {
 	} else {
 	    error "unknown type $type of zoomable axis $axis"
 	}
-        #puts stderr "axis=$axis min=$min max=$max"
 	if { ![SetAxisRanges $g $axis $min $max] } {
 	    Pop $g
 	    bell
@@ -648,14 +647,14 @@ proc blt::Graph::ResetZoomStack { g } {
     if { ![info exists _private($g,corner)] } {
 	Init $g 
     }
-    eval $g marker delete [$g marker names "zoom*"]
+    eval $g marker delete [$g marker names "bltZoom*"]
 
     if { $_private($g,corner) == "A" } {
 	# Reset the whole axis
 	Pop $g
     } else {
 	set _private($g,corner) A
-	RemoveBindTag $g select-region-$g
+	RemoveBindTag $g bltSelectRegion($g)
     }
 }
 
@@ -668,7 +667,7 @@ proc blt::Graph::TitleNext { g } {
     } else {
 	set coords "-Inf Inf"
     }
-    $g marker create text -name "zoomTitle" -text "Zoom #$level" \
+    $g marker create text -name "bltZoomTitle" -text "Zoom #$level" \
 	-coords $coords -bindtags "" -anchor nw
 }
 
@@ -677,7 +676,7 @@ proc blt::Graph::TitleLast { g } {
 
     set level [llength $_private($g,stack)]
     if { $level > 0 } {
-     	$g marker create text -name "zoomTitle" -anchor nw \
+     	$g marker create text -name "bltZoomTitle" -anchor nw \
 	    -text "Zoom #$level" 
     }
 }
@@ -690,7 +689,7 @@ proc blt::Graph::SetPoint { g x y } {
 	Init $g
     }
     GetCoords $g $x $y $_private($g,corner)
-    bind select-region-$g <Motion> { 
+    bind bltSelectRegion($g) <Motion> { 
 	blt::Graph::GetCoords %W %x %y B
 	#blt::Graph::MarkPoint $g B
 	blt::Graph::Box %W
@@ -704,11 +703,11 @@ proc blt::Graph::SetPoint { g x y } {
 	#MarkPoint $g A
 	TitleNext $g 
 
-	AddBindTag $g select-region-$g
+	AddBindTag $g bltSelectRegion($g)
 	set _private($g,corner) B
     } else {
 	# Delete the modal binding
-	RemoveBindTag $g select-region-$g
+	RemoveBindTag $g bltSelectRegion($g)
 	Push $g 
 	set _private($g,corner) A
     }
@@ -748,7 +747,7 @@ proc blt::Graph::DragFinish { g x y } {
     if { [DragMotion $g $x $y] } {
 	Push $g 
     } else {
-	eval $g marker delete [$g marker names "zoom*"]
+	eval $g marker delete [$g marker names "bltZoom*"]
 	if { [info exists _private($g,afterId)] } {
 	    after cancel $_private($g,afterId)
 	}
@@ -766,8 +765,8 @@ proc blt::Graph::MarchingAnts { g offset } {
     incr offset
     # wrap the counter after 2^16
     set offset [expr $offset & 0xFFFF]
-    if { [$g marker exists zoomOutline] } {
-	$g marker configure zoomOutline -dashoffset $offset 
+    if { [$g marker exists "bltZoomOutline"] } {
+	$g marker configure "bltZoomOutline" -dashoffset $offset 
 	set interval $_private($g,interval)
 	set id [after $interval [list blt::Graph::MarchingAnts $g $offset]]
 	set _private($g,afterId) $id
@@ -789,13 +788,14 @@ proc blt::Graph::Box { g } {
 	set y2 [$g yaxis invtransform $_private($g,B,y)]
     }
     set coords [list $x1 $y1 $x2 $y2]
-    if { [$g marker exists "zoomOutline"] } {
-	$g marker configure "zoomOutline" -coords $coords 
+    if { [$g marker exists "bltZoomOutline"] } {
+	$g marker configure "bltZoomOutline" -coords $coords 
     } else {
 	set X [lindex [$g xaxis use] 0]
 	set Y [lindex [$g yaxis use] 0]
-            $g marker create rectangle -coords $coords -name "zoomOutline"   \
-		-mapx $X -mapy $Y -fill "" 
+        
+        $g marker create rectangle -coords $coords -name "bltZoomOutline" \
+            -mapx $X -mapy $Y -xor yes -fill ""
 	
 	set interval $_private($g,interval)
 	set id [after $interval [list blt::Graph::MarchingAnts $g 0]]
@@ -815,64 +815,170 @@ proc Blt_PostScriptDialog { g } {
     }
     set row 1
     set col 0
-    label $top.title -text "PostScript Options"
-    blt::table $top $top.title -cspan 7
+    option add *$top.font "Courier 10"
+    blt::tk::label $top.title -text "Page Options" -font "Sans 11"
+    blt::table $top $top.title -cspan 7 -pady { 0 4 }
     foreach bool { center landscape decorations } {
 	set w $top.$bool-label
-	label $w -text "-$bool" -font "courier 12"
+	blt::tk::label $w -text "-$bool"
 	blt::table $top $row,$col $w -anchor e -pady { 2 0 } -padx { 0 4 }
 	set w $top.$bool-yes
 	global $g.$bool
-	radiobutton $w -text "yes" -variable $g.$bool -value 1
+	blt::tk::radiobutton $w -text "yes" -variable $g.$bool -value 1
 	blt::table $top $row,$col+1 $w -anchor w
 	set w $top.$bool-no
-	radiobutton $w -text "no" -variable $g.$bool -value 0
+	blt::tk::radiobutton $w -text "no" -variable $g.$bool -value 0 
 	blt::table $top $row,$col+2 $w -anchor w
 	incr row
     }
-    label $top.modes -text "-colormode" -font "courier 12"
+    blt::tk::label $top.modes -text "-colormode"
     blt::table $top $row,0 $top.modes -anchor e  -pady { 2 0 } -padx { 0 4 }
     set col 1
     foreach m { color greyscale } {
 	set w $top.$m
-	radiobutton $w -text $m -variable $g.colormode -value $m
+	blt::tk::radiobutton $w -text $m -variable $g.colormode -value $m
 	blt::table $top $row,$col $w -anchor w
 	incr col
     }
     set row 1
-    frame $top.sep -width 2 -bd 1 -relief sunken
+    blt::tk::frame $top.sep -width 2 -bd 1 -relief sunken
     blt::table $top $row,3 $top.sep -fill y -rspan 6
     set col 4
     foreach value { padx pady paperwidth paperheight width height } {
 	set w $top.$value-label
-	label $w -text "-$value" -font "courier 12"
+	blt::tk::label $w -text "-$value"
 	blt::table $top $row,$col $w -anchor e  -pady { 2 0 } -padx { 0 4 }
 	set w $top.$value-entry
 	global $g.$value
-	entry $w -textvariable $g.$value -width 8
+	blt::comboentry $w -textvariable $g.$value -width 1.0i -hidearrow 1
 	blt::table $top $row,$col+1 $w -cspan 2 -anchor w -padx 8
 	incr row
     }
-    blt::table configure $top c3 -width .125i
-    button $top.cancel -text "Cancel" -command "destroy $top"
-    blt::table $top $row,0 $top.cancel  -width 1i -pady 2 -cspan 3
-    button $top.reset -text "Reset" -command "destroy $top"
-    #blt::table $top $row,1 $top.reset  -width 1i
-    button $top.print -text "Print" -command "blt::Graph::ResetPostScript $g"
-    blt::table $top $row,4 $top.print  -width 1i -pady 2 -cspan 2
+    set w $top.file-l
+    blt::tk::label $w -text "File"
+    blt::table $top $row,0 $w -anchor e  -pady { 2 0 } -padx { 0 4 }
+    set w $top.file-e
+    global $g.file
+    blt::comboentry $w -textvariable $g.file -width 1.0i -hidearrow 1
+    blt::table $top $row,1 $w -cspan 2 -anchor w -padx 8 -fill x
+    incr row
+    $w delete 0 end
+    $w insert end "out.ps"
+
+    blt::tk::button $top.cancel -text "Cancel" -command "destroy $top"
+    blt::table $top $row,0 $top.cancel -pady 0.125 -cspan 3
+    blt::tk::button $top.reset -text "Reset" -command [list destroy $top]
+    blt::tk::button $top.print -text "Print" -command [subst {
+        blt::Graph::ResetPostScript $g
+        focus $g
+        destroy $top
+    }]
+    blt::table $top $row,4 $top.print -pady 0.125i -cspan 2 
+    bind $top.print <KeyPress-Return>  [list $top.print invoke]
+    blt::grab push $top
+    focus $top.print
 }
 
-proc blt::Graph::ResetPostScript { g } {
+proc Blt_PostScriptDialog { g } {
+    blt::Graph::BuildPrintDialog $g
+}
+
+proc blt::Graph::BuildPrintDialog { g } {
+    set top $g.top
+    toplevel $top
+
+    foreach var { center landscape decorations padx 
+	pady paperwidth paperheight width height } {
+	global $g.$var
+	set $g.$var [$g postscript cget -$var]
+    }
+    set row 1
+    set col 0
+    option add *$top.font "Courier 10"
+    blt::tk::label $top.title -text "Page Options" -font "Sans 11"
+    blt::table $top $top.title -cspan 7 -pady { 0 4 }
+    foreach bool { center landscape decorations } {
+	set w $top.$bool-label
+	blt::tk::label $w -text "-$bool"
+	blt::table $top $row,$col $w -anchor e -pady { 2 0 } -padx { 0 4 }
+	set w $top.$bool-yes
+	global $g.$bool
+	blt::tk::radiobutton $w -text "yes" -variable $g.$bool -value 1
+	blt::table $top $row,$col+1 $w -anchor w
+	set w $top.$bool-no
+	blt::tk::radiobutton $w -text "no" -variable $g.$bool -value 0 
+	blt::table $top $row,$col+2 $w -anchor w
+	incr row
+    }
+    blt::tk::label $top.modes -text "-colormode"
+    blt::table $top $row,0 $top.modes -anchor e  -pady { 2 0 } -padx { 0 4 }
+    set col 1
+    foreach m { color greyscale } {
+	set w $top.$m
+	blt::tk::radiobutton $w -text $m -variable $g.colormode -value $m
+	blt::table $top $row,$col $w -anchor w
+	incr col
+    }
+    set row 1
+    blt::tk::frame $top.sep -width 2 -bd 1 -relief sunken
+    blt::table $top $row,3 $top.sep -fill y -rspan 6
+    set col 4
+    foreach value { padx pady paperwidth paperheight width height } {
+	set w $top.$value-label
+	blt::tk::label $w -text "-$value"
+	blt::table $top $row,$col $w -anchor e  -pady { 2 0 } -padx { 0 4 }
+	set w $top.$value-entry
+	global $g.$value
+	blt::comboentry $w -textvariable $g.$value -width 1.0i -hidearrow 1
+	blt::table $top $row,$col+1 $w -cspan 2 -anchor w -padx 8
+	incr row
+    }
+    set w $top.file-l
+    blt::tk::label $w -text "File"
+    blt::table $top $row,0 $w -anchor e  -pady { 2 0 } -padx { 0 4 }
+    set w $top.file-e
+    global $g.file
+    blt::comboentry $w -textvariable $g.file -width 1.0i -hidearrow 1
+    blt::table $top $row,1 $w -cspan 2 -anchor w -padx 8 -fill x
+    incr row
+    $w delete 0 end
+    $w insert end "out.ps"
+
+    blt::tk::button $top.cancel -text "Cancel" -command "destroy $top"
+    blt::table $top $row,0 $top.cancel -pady 0.125 -cspan 3
+    blt::tk::button $top.reset -text "Reset" -command [list destroy $top]
+    blt::tk::button $top.print -text "Print" -command [subst {
+        blt::Graph::Print $g
+        focus $g
+        destroy $top
+    }]
+    blt::table $top $row,4 $top.print -pady 0.125i -cspan 2 
+    bind $top.print <KeyPress-Return>  [list $top.print invoke]
+    blt::grab push $top
+    focus $top.print
+}
+
+proc blt::Graph::Print { g } {
     foreach var { center landscape decorations padx 
 	pady paperwidth paperheight width height } {
 	global $g.$var
 	set old [$g postscript cget -$var]
+        set new [set $g.$var]
 
-	if { [catch {$g postscript configure -$var [set $g.$var]}] != 0 } {
+	if { [catch {$g postscript configure -$var $new} errs] != 0 } {
 	    $g postscript configure -$var $old
 	    set $g.$var $old
 	}
+	if { [catch {$g pdf configure -$var $new} errs] != 0 } {
+	    $g pdf configure -$var $old
+	    set $g.$var $old
+	}
     }
-    $g postscript output "out.ps"
+    global $g.file
+    set fileName [set $g.file]
+    $g postscript output $fileName
+    set root [file root $fileName]
+    $g pdf output $root.pdf
+    $g svg output $root.svg
     flush stdout
 }

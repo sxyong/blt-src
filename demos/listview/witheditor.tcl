@@ -1,4 +1,5 @@
 
+package require Tk
 package require BLT
 
 blt::tk::label .layout_l \
@@ -278,7 +279,7 @@ image create picture bigIcon -data {
     SU9OLVhGSUxFLgA=
 }
 
-foreach f [lsort [glob -nocomplain ~/*]] {
+foreach f [lsort [glob -nocomplain $blt_library/palettes/*]] {
     set name [file tail $f]
     set ext [file ext $name]
     set ext [string trimleft $ext .]

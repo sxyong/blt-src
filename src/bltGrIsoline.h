@@ -44,7 +44,7 @@
  *      Represents an individual line segment of a isoline. 
  */
 typedef struct _IsolineSegment {
-    struct _IsolineSegment *next;         /* Points to next point in
+    struct _IsolineSegment *next;       /* Points to next point in
                                          * trace. */
     float x1, y1, x2, y2;               /* Screen coordinate of the
                                          * point. */
@@ -59,10 +59,9 @@ typedef struct _IsolineSegment {
 
 
 struct _Isoline {
-    GraphObj obj;
-    Element *elemPtr;                   /* Element that is using this
-					 * isoline. */
+    GraphObject obj;
     unsigned int flags;
+    int refCount;
     const char *label;                  /* Label to be displayed for
                                          * isoline. */
     double reqValue;                    /* Requested isoline value.  Could
@@ -72,19 +71,37 @@ struct _Isoline {
     double reqMin, reqMax;
     Pen *penPtr;
     Blt_ChainLink link;
+    Blt_HashEntry *hashPtr;		/* Pointer to entry in isoline
+                                         * hashtable */
 
+#ifdef notdef
     /* Fields used by the contour element. */
-    Blt_HashEntry *hashPtr;		/* Pointer to entry in contour
-					 * element's hash table */
     double relValue;                    /* Relative value 0..1 of the
-                                         * isoline. */
-    Blt_Chain traces;                   /* Set of traces that describe the
-                                         * polyline(s) that represent the
                                          * isoline. */
     Blt_HashTable pointTable;
     void *segments;                     /* Segments used for isolnes. */
     int numSegments;
+
     Blt_Pixel paletteColor;
+#endif
 };
+
+BLT_EXTERN Tcl_ObjCmdProc Blt_Graph_IsolineOp;
+BLT_EXTERN Isoline *Blt_Graph_NearestIsoline(Graph *graphPtr, int x, int y);
+BLT_EXTERN void Blt_Graph_DestroyIsolines(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_AddIsoline(Element *elemPtr, Isoline *isoPtr);
+BLT_EXTERN void Blt_Graph_RemoveIsoline(Element *elemPtr, Isoline *isoPtr);
+BLT_EXTERN Blt_Chain Blt_Graph_GetIsolines(Graph *graphPtr, Element *elemPtr);
+BLT_EXTERN double Blt_Graph_GetIsolineValue(Isoline *isoPtr);
+BLT_EXTERN int Blt_Graph_GetIsolineFromObj(Tcl_Interp *interp, Graph *graphPtr,
+        Tcl_Obj *objPtr, Isoline **isoPtrPtr);
+BLT_EXTERN int Blt_Graph_FreeIsoline(Isoline *isoPtr);
+BLT_EXTERN Pen *Blt_Graph_GetPen(ClientData clientData);
+BLT_EXTERN const char *Blt_Graph_GetLabel(ClientData clientData);
+
+BLT_EXTERN void Blt_Graph_NearestPoint(Graph *graphPtr, Element *elemPtr,
+        NearestElement *nearestPtr);
+BLT_EXTERN void Blt_Graph_NearestSegment(Graph *graphPtr, Element *elemPtr,
+        NearestElement *nearestPtr);
 
 #endif /* BLT_GR_ISOLINE_H */

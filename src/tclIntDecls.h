@@ -247,7 +247,7 @@ typedef struct TclIntStubs {
     void *tclOpenFileChannelDeleteProc;  /* 66 */
     void *tclOpenFileChannelInsertProc;  /* 67 */
     void *tclpAccess;           /* 68 */
-    void *tclpAlloc;            /* 69 */
+    char *(*tclpAlloc)(unsigned int size);  /* 69 */
     void *tclpCopyFile;         /* 70 */
     void *tclpCopyDirectory;    /* 71 */
     void *tclpCreateDirectory;  /* 72 */

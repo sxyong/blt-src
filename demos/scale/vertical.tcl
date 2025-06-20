@@ -1,3 +1,4 @@
+package require Tk
 package require BLT
 
 set normalBg [blt::background create linear \
@@ -9,6 +10,7 @@ blt::scale .s -orient vertical \
     -loose no -min -23.3 -max 43.2 \
     -title fred \
     -palette bluegreen  \
+    -width 1i \
     -scale time \
     -height 5i -bg $normalBg \
     -valueangle 90 \

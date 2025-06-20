@@ -2,14 +2,12 @@ option add *HighlightThicknes	0
 option add *Tile			bgTexture
 option add *Button.Tile			""
 
-image create picture bgTexture -file ./images/chalk.gif
-
 set configOptions [subst {
     InvertXY			no
     Axis.TickFont		{ {Sans Serif} 14 bold }
     Axis.TitleFont		{ {Sans Serif} 12 bold }
     BorderWidth			2
-    Element.Pixels		8
+    Element.Pixels		0.051i
     Element.ScaleSymbols	true
     Element.Smooth		parametriccubic
     Element.Smooth		catrom
@@ -36,12 +34,10 @@ set configOptions [subst {
     degrees.stepSize		90 
     temp.LimitsFormat		"Temp=%g"
     temp.Title			"Temperature"
-    y.Color			purple2
     y.LimitsFormat		"Y=%g"
     y.Rotate			90 
     y.Title			"Y" 
     y.loose			yes
-    y2.Color			magenta3
     y2.Hide			no
     xy2.Rotate			270
     y2.Rotate			0
@@ -64,14 +60,22 @@ set step 0.2
 
 set letters { A B C D E F G H I J K L }
 set count 0
+
+set font "Arial 14 bold" 
+array set fm  [font metrics $font]
+set height [expr $fm(-ascent) + $fm(-descent)]
+set width [font measure $font "A"]
+set y [expr $height / 2]
+set x [expr $width / 2]
 for { set level 30 } { $level <= 100 } { incr level 10 } {
     set color [format "#FF0d%0.2x" [expr round($level*2.55)]]
-    set pen "pen$count"
-    set symbol "symbol$count"
-    set img [image create picture -width 25 -height 35]
+    set letter [lindex $letters $count]
+    set pen "pen$letter"
+
+    set img [image create picture $letter -width $width -height $height]
     $img blank 0x00FFFFFF
-    $img draw text [lindex $letters $count] 12 12 -color $color \
-    	-font "Arial 8 bold" -anchor c 
+    $img draw text [lindex $letters $count] $x $y -color $color \
+    	-font $font -anchor c 
     $graph pen create $pen -symbol @$img 
     set min $max
     set max [expr $max + $step]
@@ -105,43 +109,26 @@ set pct [expr ($x(max) - $x(min)) * 0.025]
 xh expr {x + $pct}
 xl expr {x - $pct}
 
-set img [image create picture -width 25 -height 25]
-$img blank 0x00FFFFFF
-
-$img draw circle 12 12 5 -shadow 0 -linewidth 0 \
-	-color 0xFFFF0000
-$img draw circle 12 12 5 -shadow 0 -linewidth 1.5 \
-	-color 0xFFFF0000
 
 $graph element create line3 \
-    -color green4 \
-    -fill green \
+    -styles $styles \
+    -color auto \
+    -outline darkshadow \
+    -fill lightshadow \
     -label "cos(x)" \
     -mapx degrees \
-    -symbol @$img \
-    -styles $styles \
     -weights w \
     -x x \
     -y cosX  \
 
 #    -ylow yl -yhigh yh 
-set img [image create picture -width 25 -height 25]
-$img blank 0x00FFFFFF
-
-$img draw circle 12 12 5 -shadow 0 -linewidth 0 \
-	-color 0xfF00FF00
-$img draw circle 12 12 5 -shadow 0 -linewidth 1.5 \
-	-color 0xFF00FF00
 
 $graph element create line1 \
-    -color orange \
-    -outline black \
-    -fill orange \
-    -fill yellow \
+    -color auto \
+    -outline darkshadow \
+    -fill lightshadow \
     -label "sin(x)" \
     -mapx degrees \
-    -pixels 6m \
-    -symbol @$img \
     -x x \
     -y sinX 
 

@@ -40,6 +40,7 @@
 
 #include "bltInt.h"
 #include <string.h>
+#ifdef HAVE_LIBFT2
 
 #ifdef HAVE_LIBXFT
   #include <ft2build.h>
@@ -82,7 +83,7 @@
 
 #ifndef HAVE_FT2
 #  define DRAWTEXT 0
-#  error("No Freetype")
+#  error "No Freetype" 
 #else 
 #  ifdef WIN32
 #    define DRAWTEXT 1
@@ -90,7 +91,7 @@
 #    ifdef HAVE_XFT
 #      define DRAWTEXT 1
 #    else
-#      error("!WIN32 &&  !XFT")
+#      error "!WIN32 &&  !XFT" 
 #      define DRAWTEXT 0
 #    endif
 #  endif
@@ -99,7 +100,7 @@
 static FT_Library ftLibrary;
 
 /* 
- * FtFont --
+ * FreeTypeFont --
  *
  *      This structure contains the various pieces to draw text using the
  *      freetype library into a picture image.
@@ -116,7 +117,7 @@ typedef struct {
     float angle;                        /* Rotation of font. */
     int height;                         /* Line height of font.  */
     int ascent, descent;                /* Ascent and descent of font. */
-} FtFont;    
+} FreeTypeFont;    
 
 typedef struct {
     size_t numValues;
@@ -185,7 +186,6 @@ static Blt_SwitchSpec textSwitches[] =
 };
 
 DLLEXPORT extern Tcl_AppInitProc Blt_PictureTextInit, Blt_PictureTextSafeInit;
-static Tcl_AppInitProc InitTextOp;
 
 /*ARGSUSED*/
 static void
@@ -230,8 +230,8 @@ PaintBrushSwitchProc(ClientData clientData, Tcl_Interp *interp,
     return TCL_OK;
 }
 
-static size_t GetTextWidth(FtFont *fontPtr, const char *string, size_t length,
-                           int kerning);
+static size_t GetTextWidth(FreeTypeFont *fontPtr, const char *string,
+                           size_t length, int kerning);
 
 /*
  *---------------------------------------------------------------------------
@@ -419,7 +419,7 @@ DebugGlyph(FT_GlyphSlot slot)
  *---------------------------------------------------------------------------
  */
 static TextLayout *
-CreateSimpleTextLayout(FtFont *fontPtr, const char *text, int textLen, 
+CreateSimpleTextLayout(FreeTypeFont *fontPtr, const char *text, int textLen, 
                        TextStyle *tsPtr)
 {
     TextFragment *fp;
@@ -556,13 +556,13 @@ FtError(FT_Error ftError)
 }
 
 static size_t
-GetTextWidth(FtFont *fontPtr, const char *string, size_t length, int kerning)
+GetTextWidth(FreeTypeFont *fontPtr, const char *string, size_t length,
+             int kerning)
 {
     FT_Vector pen;                      /* Untransformed origin  */
     FT_GlyphSlot  slot;
     FT_Matrix matrix;                   /* Transformation matrix. */
     int maxX;
-    const char *p, *pend;
     double radians;
     FT_Face face;
     int previous;
@@ -583,10 +583,24 @@ GetTextWidth(FtFont *fontPtr, const char *string, size_t length, int kerning)
             face->height, (int)face->size->metrics.height);
 #endif
     previous = -1;
-    for (p = string, pend = p + length; p < pend; p++) {
+    while (length > 0) {
         int current;
+        int numBytes;
+        int c;
+        Tcl_UniChar ch;
+        
+        numBytes = Tcl_UtfToUniChar(string, &ch);
+        c = (int)ch;
 
-        current = FT_Get_Char_Index(face, *p);
+        if (numBytes <= 0) {
+            /* This can't happen (but see #1185640) */
+            return TCL_OK;
+        }
+
+        string += numBytes;
+        length -= numBytes;
+
+        current = FT_Get_Char_Index(face, c);
         if ((kerning) && (previous >= 0)) { 
             FT_Vector delta; 
                 
@@ -598,7 +612,7 @@ GetTextWidth(FtFont *fontPtr, const char *string, size_t length, int kerning)
         /* load glyph image into the slot (erase previous one) */  
         ftError = FT_Load_Glyph(face, current, FT_LOAD_DEFAULT); 
         if (ftError) {
-            Blt_Warn("can't load character \"%c\" (%d): %s\n", *p, current, 
+            Blt_Warn("can't load character \"%c\" (%d): %s\n", c, current, 
                 FtError(ftError));
             continue;                   /* Ignore errors. */
         }
@@ -922,7 +936,7 @@ CopyMonoGlyph(Pict *destPtr, FT_GlyphSlot slot, int xx, int yy,
 }
 
 static int 
-ScaleFont(Tcl_Interp *interp, FtFont *fontPtr, FT_F26Dot6 size)
+ScaleFont(Tcl_Interp *interp, FreeTypeFont *fontPtr, FT_F26Dot6 size)
 {
     FT_Error ftError;
     int xdpi, ydpi;
@@ -941,7 +955,7 @@ ScaleFont(Tcl_Interp *interp, FtFont *fontPtr, FT_F26Dot6 size)
 }
 
 static void
-RotateFont(FtFont *fontPtr, float angle)
+RotateFont(FreeTypeFont *fontPtr, float angle)
 {
     /* Set up the transformation matrix. */
     double theta; 
@@ -955,9 +969,9 @@ RotateFont(FtFont *fontPtr, float angle)
 
 static int
 OpenFont(Tcl_Interp *interp, Tcl_Obj *objPtr, size_t fontSize,
-         FtFont **fontPtrPtr) 
+         FreeTypeFont **fontPtrPtr) 
 {
-    FtFont *fontPtr;
+    FreeTypeFont *fontPtr;
     FT_Error ftError;
     FT_Face face;
     const char *fileName, *fontName;
@@ -996,7 +1010,7 @@ OpenFont(Tcl_Interp *interp, Tcl_Obj *objPtr, size_t fontSize,
     if (fileObjPtr != NULL) {
         Tcl_DecrRefCount(fileObjPtr);
     }
-    fontPtr = Blt_AssertCalloc(1, sizeof(FtFont));
+    fontPtr = Blt_AssertCalloc(1, sizeof(FreeTypeFont));
     fontPtr->face = face;
     if (ScaleFont(interp, fontPtr, fontSize) != TCL_OK) {
         Blt_Free(fontPtr);
@@ -1016,7 +1030,7 @@ OpenFont(Tcl_Interp *interp, Tcl_Obj *objPtr, size_t fontSize,
 }
 
 static void
-CloseFont(FtFont *fontPtr) 
+CloseFont(FreeTypeFont *fontPtr) 
 {
 #ifdef HAVE_LIBXFT
     if (fontPtr->xftFont != NULL) {
@@ -1030,15 +1044,22 @@ CloseFont(FtFont *fontPtr)
     Blt_Free(fontPtr);
 }
 
+/* 
+ * PaintText --
+ *
+ *      Draw text on the designed picture.
+ *
+ *      Want to use FreeType routines instead of X or Windows font
+ *      calls to draw the text.  Issue is in font management.
+ */
 
 static int
-PaintText(Pict *destPtr, FtFont *fontPtr, const char *string, size_t length,
-          int x, int y, int kerning, Blt_PaintBrush brush)
+PaintText(Pict *destPtr, FreeTypeFont *fontPtr, const char *string,
+          size_t length, int x, int y, int kerning, Blt_PaintBrush brush)
 {
     FT_Error ftError;
     int h;
     FT_Vector pen;                      /* Untransformed origin  */
-    const char *p, *pend;
     FT_GlyphSlot slot;
     FT_Face face;                       /* Face object. */  
     int yy;
@@ -1056,10 +1077,24 @@ PaintText(Pict *destPtr, FtFont *fontPtr, const char *string, size_t length,
     FT_Set_Transform(face, &fontPtr->matrix, NULL);
     pen.y = (h - y) << 6;
     pen.x = x << 6;
-    for (p = string, pend = p + length; p < pend; p++) {
+    while (length > 0) {
         int current;
+        int numBytes;
+        int c;
+        Tcl_UniChar ch;
+        
+        numBytes = Tcl_UtfToUniChar(string, &ch);
+        c = (int)ch;
 
-        current = FT_Get_Char_Index(face, *p);
+        if (numBytes <= 0) {
+            /* This can't happen (but see #1185640) */
+            return TCL_OK;
+        }
+
+        string += numBytes;
+        length -= numBytes;
+
+        current = FT_Get_Char_Index(face, c);
         if ((kerning) && (previous >= 0)) { 
             FT_Vector delta; 
                 
@@ -1071,13 +1106,13 @@ PaintText(Pict *destPtr, FtFont *fontPtr, const char *string, size_t length,
         /* load glyph image into the slot (erase previous one) */  
         ftError = FT_Load_Glyph(face, current, FT_LOAD_DEFAULT); 
         if (ftError) {
-            Blt_Warn("can't load character \"%c\": %s\n", *p, 
+            Blt_Warn("can't load character \"%d\": %s\n", c, 
                      FtError(ftError));
             continue;                 /* Ignore errors */
         }
         ftError = FT_Render_Glyph(slot, FT_RENDER_MODE_NORMAL);
         if (ftError) {
-            Blt_Warn("can't render glyph \"%c\": %s\n", *p, FtError(ftError));
+            Blt_Warn("can't render glyph \"%d\": %s\n", c, FtError(ftError));
             continue;                 /* Ignore errors */
         }
         switch(slot->bitmap.pixel_mode) {
@@ -1133,7 +1168,7 @@ TextOp(ClientData clientData, Tcl_Interp *interp, int objc,
 { 
     Pict *destPtr = clientData;
     Blt_Shadow *shadowPtr;
-    FtFont *fontPtr;
+    FreeTypeFont *fontPtr;
     TextSwitches switches;
     const char *string;
     int length;
@@ -1142,6 +1177,7 @@ TextOp(ClientData clientData, Tcl_Interp *interp, int objc,
     string = Tcl_GetStringFromObj(objv[3], &length);
     if ((Tcl_GetIntFromObj(interp, objv[4], &x) != TCL_OK) ||
         (Tcl_GetIntFromObj(interp, objv[5], &y) != TCL_OK)) {
+        fprintf(stderr, "coordinates are bad\n");
         return TCL_ERROR;
     }
     /* Process switches  */
@@ -1150,6 +1186,7 @@ TextOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Blt_Shadow_Set(&switches.shadow, 0, 0, 0x0, 0xA0);
     if (Blt_GetPaintBrush(interp, "black", &switches.brush) 
         != TCL_OK) {
+        fprintf(stderr, "bad brush\n");
         return TCL_ERROR;
     }
     switches.fontObjPtr = Tcl_NewStringObj("Arial 12", -1);
@@ -1159,10 +1196,12 @@ TextOp(ClientData clientData, Tcl_Interp *interp, int objc,
     shadowPtr = &switches.shadow;
     if (Blt_ParseSwitches(interp, textSwitches, objc - 6, objv + 6, &switches, 
         BLT_SWITCH_DEFAULTS) < 0) {
+        fprintf(stderr, "parse switches\n");
         return TCL_ERROR;
     }
     if (OpenFont(interp, switches.fontObjPtr, switches.fontSize, &fontPtr)
         != TCL_OK) {
+        fprintf(stderr, "open font\n");
         return TCL_ERROR;
     }
 #ifdef notdef
@@ -1185,6 +1224,11 @@ TextOp(ClientData clientData, Tcl_Interp *interp, int objc,
             Blt_GetBoundingBox((double)layoutPtr->width, 
                 (double)layoutPtr->height, 
                 switches.angle, &rw, &rh, (Point2d *)NULL);
+#ifdef notdef
+            fprintf(stderr, "text=%s tw=%g th=%g rw=%g rh=%g x=%d y=%d\n",
+                    string, layoutPtr->width, layoutPtr->height, rw, rh,
+                    x, y);
+#endif
             Blt_TranslateAnchor(x, y, (int)(rw), (int)(rh), switches.anchor, 
                 &x, &y);
             RotateFont(fontPtr, switches.angle);
@@ -1224,7 +1268,10 @@ TextOp(ClientData clientData, Tcl_Interp *interp, int objc,
         Blt_Ts_InitStyle(ts);
         Blt_Ts_SetJustify(ts, switches.justify);
         layoutPtr = CreateSimpleTextLayout(fontPtr, string, length, &ts);
-        Blt_TranslateAnchor(x, y, layoutPtr->width, layoutPtr->height, 
+        w = Blt_Picture_Width(destPtr);
+        h = Blt_Picture_Height(destPtr);
+        Blt_TranslateAnchor(x, y, (double)layoutPtr->width,
+                            (double)layoutPtr->height, 
                 switches.anchor, &x, &y);
         w = layoutPtr->width;
         h = layoutPtr->height;
@@ -1283,11 +1330,21 @@ TextOp(ClientData clientData, Tcl_Interp *interp, int objc,
     return TCL_OK;
 }
 
+static void
+TextExitProc(ClientData clientData)
+{
+    FT_Done_FreeType(ftLibrary);
+}
+
 static int
-InitTextOp(Tcl_Interp *interp)
+InitTextProc(Tcl_Interp *interp)
 {
     FT_Error ftError;
+    static int initialized = FALSE;
 
+    if (initialized) {
+        return TCL_OK;
+    }
     ftError = FT_Init_FreeType(&ftLibrary);
     if (ftError) {
         Tcl_AppendResult(interp, "can't initialize freetype library: ", 
@@ -1297,6 +1354,8 @@ InitTextOp(Tcl_Interp *interp)
     if (Blt_PictureRegisterProc(interp, "text", TextOp) != TCL_OK) {
         return TCL_ERROR;
     }
+    Tcl_CreateExitHandler(TextExitProc, &ftLibrary);
+    initialized = TRUE;
     return TCL_OK;
 }
 
@@ -1331,10 +1390,10 @@ Blt_PictureTextInit(Tcl_Interp *interp)
     };
 #endif
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
-    if (Blt_InitTkStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTkPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
 #else
@@ -1345,7 +1404,7 @@ Blt_PictureTextInit(Tcl_Interp *interp)
         return TCL_ERROR;
     }
 #endif    
-    if (InitTextOp(interp) != TCL_OK) {
+    if (InitTextProc(interp) != TCL_OK) {
         return TCL_ERROR;
     }
     if (Tcl_PkgProvide(interp, "blt_picture_text", BLT_VERSION) != TCL_OK) { 
@@ -1359,3 +1418,5 @@ Blt_PictureTextSafeInit(Tcl_Interp *interp)
 {
     return Blt_PictureTextInit(interp);
 }
+
+#endif 

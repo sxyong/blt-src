@@ -158,9 +158,9 @@ command.  The following operations are available for *combobutton* widgets:
 
   **-height** *numPixels* 
     Specifies the height of the widget.  *NumPixels* is a non-negative
-    value indicating the height of *pathName* in pixels.  It may have any of
-    the forms accept able to **Tk_GetPixels**, such as "200" or "2.4i".  If
-    *numPixels* is 0, then the height is computed from the size of the
+    value indicating the height of *pathName* in pixels.  It may have any
+    of the forms accept able to **Tk_GetPixels**, such as "200" or "2.4i".
+    If *numPixels* is 0, then the height is computed from the size of the
     text. The default is "0".
 
   **-highlightbackground** *BgName*

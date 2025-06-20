@@ -2632,7 +2632,7 @@ GetAlignFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr, int *alignPtr)
  */
 /*ARGSUSED*/
 static int
-GetBoxFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr, Box2d *boxPtr)
+GetBoxFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr, Box2i *boxPtr)
 {
     int elc;
     Tcl_Obj **elv;
@@ -2822,7 +2822,7 @@ PostBoxSwitchProc(
     int flags)                          /* Not used. */
 {
     ComboTree *comboPtr = (ComboTree *)record;
-    Box2d box;
+    Box2i box;
     
     if (GetBoxFromObj(interp, objPtr, &box) != TCL_OK) {
         return TCL_ERROR;
@@ -6543,9 +6543,7 @@ IdentifyOp(ClientData clientData, Tcl_Interp *interp, int objc,
     x2 = x1 + btnPtr->width + 2 * BUTTON_PAD;
     y1 = entryPtr->worldY + entryPtr->buttonY - BUTTON_PAD;
     y2 = y1 + btnPtr->height + 2 * BUTTON_PAD;
-    fprintf(stderr, "entry=%s x=%d y=%d worldX=%d worldY=%d yOffset=%d Button: x1=%d x2=%d y1=%d y2=%d\n",
-            GETLABEL(entryPtr), x, y, worldX, worldY, comboPtr->yOffset, x1, x2, y1, y2);
-    if ((worldX >= x1) && (worldX < x2)) {
+    if ((worldX >= x1) && (worldX < x2) && (worldY >= y1) && (worldY < y2)) {
         string = "button";
         goto done;
     }
@@ -6554,20 +6552,16 @@ IdentifyOp(ClientData clientData, Tcl_Interp *interp, int objc,
     x2 = x1 + entryPtr->iconWidth;
     y1 = entryPtr->worldY;
     y2 = y1 + entryPtr->height;
-    fprintf(stderr, "x=%d y=%d Icon: x1=%d x2=%d y1=%d y2=%d\n",
-            x, y, x1, x2, y1, y2);
-    if ((worldX >= x1) && (worldX < x2)) {
+    if ((worldX >= x1) && (worldX < x2) && (worldY >= y1) && (worldY < y2)) {
         string = "icon";
         goto done;
     }
 
-    fprintf(stderr, "x=%d y=%d Label: x1=%d x2=%d y1=%d y2=%d\n",
-            x, y, x1, x2, y1, y2);
     x1 = entryPtr->worldX + ICONWIDTH(level) + ICONWIDTH(level + 1) + 4;
     x2 = x1 + entryPtr->width;
     y1 = entryPtr->worldY;
     y2 = y1 + entryPtr->height;
-    if ((worldX >= x1) && (worldX < x2)) {
+    if ((worldX >= x1) && (worldX < x2) && (worldY >= y1) && (worldY < y2)) {
         string = "label";
         goto done;
     }
@@ -7137,9 +7131,9 @@ ScanOp(ClientData clientData, Tcl_Interp *interp, int objc,
             "\": should be either \"mark\" or \"dragto\"", (char *)NULL);
         return TCL_ERROR;
     }
-    if ((Blt_GetPixelsFromObj(interp, tkwin, objv[3], PIXELS_ANY, &x) 
+    if ((Blt_GetIntegerPixelsFromObj(interp, tkwin, objv[3], PIXELS_ANY, &x) 
          != TCL_OK) ||
-        (Blt_GetPixelsFromObj(interp, tkwin, objv[4], PIXELS_ANY, &y) 
+        (Blt_GetIntegerPixelsFromObj(interp, tkwin, objv[4], PIXELS_ANY, &y) 
          != TCL_OK)) {
         return TCL_ERROR;
     }

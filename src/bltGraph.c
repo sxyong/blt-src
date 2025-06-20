@@ -69,7 +69,9 @@
 #include "bltSwitch.h"
 #include "bltOp.h"
 #include "bltBind.h"
+#include "bltPdf.h"
 #include "bltPs.h"
+#include "bltSvg.h"
 #include "bltBg.h"
 #include "bltPicture.h"
 #include "tkDisplay.h"
@@ -77,6 +79,7 @@
 #include "bltGrAxis.h"
 #include "bltGrLegd.h"
 #include "bltGrElem.h"
+#include "bltGrIsoline.h"
 #include "bltGrLegd.h"
 #include "bltInitCmd.h"
 
@@ -100,20 +103,20 @@ static const char *objectClassNames[] = {
     "X",                                /* 1 */
     "Y",                                /* 2 */
     "Z",                                /* 3 */
-    "Legend",                           /* 4 */
-    "BarElement",                       /* 5 */
-    "ContourElement",                   /* 6 */
-    "LineElement",                      /* 7 */
-    "StripElement",                     /* 8 */
-    "BitmapMarker",                     /* 9 */
-    "ImageMarker",                      /* 10 */
-    "LineMarker",                       /* 11 */
-    "PolygonMarker",                    /* 12 */
-    "RectangleMarker",                  /* 13 */
-    "TextMarker",                       /* 14 */
-    "WindowMarker",                     /* 15 */
-    "LegendEntry",                      /* 16 */
-    "Isoline",                          /* 17 */
+    "BarElement",                       /* 4 */
+    "ContourElement",                   /* 5 */
+    "LineElement",                      /* 6 */
+    "StripElement",                     /* 7 */
+    "Isoline",                          /* 8 */
+    "Legend",                           /* 9 */
+    "LegendEntry",                      /* 10 */
+    "ImageMarker",                      /* 11 */
+    "LineMarker",                       /* 12 */
+    "OvalMarker",                       /* 13 */
+    "PolygonMarker",                    /* 14 */
+    "RectangleMarker",                  /* 15 */
+    "TextMarker",                       /* 16 */
+    "WindowMarker",                     /* 17 */
 };
 
 static Blt_OptionParseProc ObjToMapElements;
@@ -242,12 +245,18 @@ static Blt_ConfigSpec configSpecs[] =
     {BLT_CONFIG_PIXELS_NNEG, "-plotborderwidth", "plotBorderWidth", 
         "PlotBorderWidth", DEF_PLOT_BORDERWIDTH, 
         Blt_Offset(Graph, plotBorderWidth), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PIXELS_NNEG, "-plotheight", "plotHeight", "PlotHeight", 
+        (char *)NULL, Blt_Offset(Graph, reqPlotHeight), 
+        BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_PAD, "-plotpadx", "plotPadX", "PlotPad", DEF_PLOT_PADX, 
         Blt_Offset(Graph, padX), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_PAD, "-plotpady", "plotPadY", "PlotPad", DEF_PLOT_PADY, 
         Blt_Offset(Graph, padY), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_RELIEF, "-plotrelief", "plotRelief", "Relief", DEF_PLOT_RELIEF,
         Blt_Offset(Graph, plotRelief), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PIXELS_NNEG, "-plotwidth", "plotWidth", "PlotWidth", 
+        (char *)NULL, Blt_Offset(Graph, reqPlotWidth), 
+        BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_RELIEF, "-relief", "relief", "Relief", DEF_RELIEF, 
         Blt_Offset(Graph, relief), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_PIXELS_NNEG, "-rightmargin", "rightMargin", "Margin",
@@ -277,12 +286,6 @@ static Blt_ConfigSpec configSpecs[] =
         BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_PIXELS_NNEG, "-width", "width", "Width", DEF_WIDTH, 
         Blt_Offset(Graph, reqWidth), 0},
-    {BLT_CONFIG_PIXELS_NNEG, "-plotwidth", "plotWidth", "PlotWidth", 
-        (char *)NULL, Blt_Offset(Graph, reqPlotWidth), 
-        BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_PIXELS_NNEG, "-plotheight", "plotHeight", "PlotHeight", 
-        (char *)NULL, Blt_Offset(Graph, reqPlotHeight), 
-        BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_END, NULL, NULL, NULL, NULL, 0, 0}
 };
 
@@ -309,6 +312,8 @@ static Blt_SwitchSpec transformSpecs[] =
     {BLT_SWITCH_END}
 };
 
+extern Blt_SwitchCustom bltFilterSwitch;
+extern Blt_SwitchCustom bltGammaSwitch;
 
 static Blt_SwitchParseProc ObjToFormat;
 static Blt_SwitchCustom formatSwitch = {
@@ -326,6 +331,8 @@ typedef struct {
     int width, height;
     int format;
     unsigned int flags;
+    Blt_ResampleFilter filter;
+    float gamma;
 } SnapSwitches;
 
 enum SnapFormats { FMT_PICTURE, FMT_PHOTO, FMT_EMF, FMT_WMF };
@@ -333,8 +340,12 @@ enum SnapFormats { FMT_PICTURE, FMT_PHOTO, FMT_EMF, FMT_WMF };
 #define MAXPECT         (1<<0)
 
 static Blt_SwitchSpec snapSpecs[] = {
+    {BLT_SWITCH_CUSTOM, "-filter", "filter", (char *)NULL, 
+       Blt_Offset(SnapSwitches, filter), 0, 0, &bltFilterSwitch},
     {BLT_SWITCH_CUSTOM,  "-format", "format", (char *)NULL,
         Blt_Offset(SnapSwitches, format), 0, 0, &formatSwitch},
+    {BLT_SWITCH_CUSTOM, "-gamma", "number", (char *)NULL, 
+        Blt_Offset(SnapSwitches, gamma), 0, 0, &bltGammaSwitch},
     {BLT_SWITCH_CUSTOM, "-height", "numPixels", (char *)NULL,
         Blt_Offset(SnapSwitches, height), 0, 0, &pixelsSwitch},
     {BLT_SWITCH_CUSTOM, "-width",  "numPixels", (char *)NULL,
@@ -347,7 +358,7 @@ static Blt_SwitchSpec snapSpecs[] = {
 static Tcl_IdleProc DisplayProc;
 static Tcl_FreeProc DestroyGraph;
 static Tk_EventProc GraphEventProc;
-Tcl_ObjCmdProc Blt_GraphInstCmdProc;
+Tcl_ObjCmdProc Blt_Graph_InstCmdProc;
 
 static Blt_BindPickProc PickEntry;
 static Tcl_ObjCmdProc StripchartCmd;
@@ -357,6 +368,8 @@ static Tcl_ObjCmdProc GraphCmd;
 static Tcl_CmdDeleteProc GraphInstCmdDeleteProc;
 
 static void GraphToDrawable(Graph *graphPtr, Drawable drawable);
+
+/*ARGSUSED*/
 
 /*
  *---------------------------------------------------------------------------
@@ -378,9 +391,9 @@ ObjToMapElements(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     string = Tcl_GetString(objPtr);
     c = string[0];
     if ((c == 'a') || (strcmp(string, "all") == 0)) {
-        *flagsPtr &= ~MAP_VISIBLE;
+        *flagsPtr &= ~DONT_MAP_HIDDEN_ELEMENTS;
     } else if ((c == 'v') || (strcmp(string, "visible") == 0)) {
-        *flagsPtr |= MAP_VISIBLE;
+        *flagsPtr |= DONT_MAP_HIDDEN_ELEMENTS;
     } else {
         Tcl_AppendResult(interp, "bad value \"", string,
                 "\": should be all or visible", (char *)NULL);
@@ -405,7 +418,7 @@ MapElementsToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     int mapflags = *(int *)(widgRec + offset);
     const char *string;
     
-    if (mapflags & MAP_VISIBLE) {
+    if (mapflags & DONT_MAP_HIDDEN_ELEMENTS) {
         string = "visible";
     } else {
         string = "all";
@@ -416,7 +429,7 @@ MapElementsToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_UpdateGraph --
+ * Blt_Graph_Update --
  *
  *      Tells the Tk dispatcher to call the graph display routine at the
  *      next idle point.  This request is made only if the window is
@@ -430,7 +443,7 @@ MapElementsToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
  *---------------------------------------------------------------------------
  */
 void
-Blt_UpdateGraph(ClientData clientData)
+Blt_Graph_Update(ClientData clientData)
 {
     Graph *graphPtr = clientData;
 
@@ -444,7 +457,7 @@ Blt_UpdateGraph(ClientData clientData)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_EventuallyRedrawGraph --
+ * Blt_Graph_EventuallyRedraw --
  *
  *      Tells the Tk dispatcher to call the graph display routine at the
  *      next idle point.  This request is made only if the window is
@@ -458,7 +471,7 @@ Blt_UpdateGraph(ClientData clientData)
  *---------------------------------------------------------------------------
  */
 void
-Blt_EventuallyRedrawGraph(Graph *graphPtr) 
+Blt_Graph_EventuallyRedraw(Graph *graphPtr) 
 {
     if ((graphPtr->tkwin != NULL) && !(graphPtr->flags & REDRAW_PENDING)) {
         Tcl_DoWhenIdle(DisplayProc, graphPtr);
@@ -467,19 +480,26 @@ Blt_EventuallyRedrawGraph(Graph *graphPtr)
 }
 
 const char *
-Blt_GraphClassName(ClassId classId) 
+Blt_Graph_ClassName(ClassId classId) 
 {
-    if ((classId >= CID_NONE) && (classId <= CID_ISOLINE)) {
-        return objectClassNames[classId];
+    if ((classId >= CID_NONE) && (classId < CID_LAST)) {
+        int bit;
+        
+        for (bit = 0; bit < 32; bit++) {
+            if (classId & (1U << bit)) {
+                break;
+            }
+        }
+        return objectClassNames[bit+1];
     }
     return NULL;
 }
 
 void
-Blt_GraphSetObjectClass(GraphObj *graphObjPtr, ClassId classId)
+Blt_Graph_SetObjectClass(GraphObject *graphObjPtr, ClassId classId)
 {
     graphObjPtr->classId = classId;
-    graphObjPtr->className = Blt_GraphClassName(classId);
+    graphObjPtr->className = Blt_Graph_ClassName(classId);
 }
 
 /*
@@ -507,7 +527,7 @@ GraphEventProc(ClientData clientData, XEvent *eventPtr)
     if (eventPtr->type == Expose) {
         if (eventPtr->xexpose.count == 0) {
             graphPtr->flags |= REDRAW_WORLD;
-            Blt_EventuallyRedrawGraph(graphPtr);
+            Blt_Graph_EventuallyRedraw(graphPtr);
         }
     } else if ((eventPtr->type == FocusIn) || (eventPtr->type == FocusOut)) {
         if (eventPtr->xfocus.detail != NotifyInferior) {
@@ -517,7 +537,7 @@ GraphEventProc(ClientData clientData, XEvent *eventPtr)
                 graphPtr->flags &= ~FOCUS;
             }
             graphPtr->flags |= REDRAW_WORLD;
-            Blt_EventuallyRedrawGraph(graphPtr);
+            Blt_Graph_EventuallyRedraw(graphPtr);
         }
     } else if (eventPtr->type == DestroyNotify) {
         if (graphPtr->tkwin != NULL) {
@@ -531,7 +551,7 @@ GraphEventProc(ClientData clientData, XEvent *eventPtr)
         Tcl_EventuallyFree(graphPtr, DestroyGraph);
     } else if (eventPtr->type == ConfigureNotify) {
         graphPtr->flags |= (MAP_WORLD | REDRAW_WORLD);
-        Blt_EventuallyRedrawGraph(graphPtr);
+        Blt_Graph_EventuallyRedraw(graphPtr);
     }
 }
 
@@ -609,14 +629,16 @@ static int
 InitPens(Graph *graphPtr)
 {
     Blt_InitHashTable(&graphPtr->penTable, BLT_STRING_KEYS);
-    if (Blt_CreatePen(graphPtr, "activeLine", CID_ELEM_LINE, 0, NULL) == NULL) {
-        return TCL_ERROR;
-    }
-    if (Blt_CreatePen(graphPtr, "activeBar", CID_ELEM_BAR, 0, NULL) == NULL) {
-        return TCL_ERROR;
-    }
-    if (Blt_CreatePen(graphPtr, "activeIsoline", CID_ELEM_CONTOUR, 0, NULL) 
+    if (Blt_Graph_CreatePen(graphPtr, "activeLine", CID_ELEM_LINE, 0, NULL)
         == NULL) {
+        return TCL_ERROR;
+    }
+    if (Blt_Graph_CreatePen(graphPtr, "activeBar", CID_ELEM_BAR, 0, NULL)
+        == NULL) {
+        return TCL_ERROR;
+    }
+    if (Blt_Graph_CreatePen(graphPtr, "activeIsoline", CID_ELEM_CONTOUR, 0,
+        NULL) == NULL) {
         return TCL_ERROR;
     }
     return TCL_OK;
@@ -625,7 +647,7 @@ InitPens(Graph *graphPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_GraphTags --
+ * Blt_Graph_Tags --
  *
  *      Sets the binding tags for a graph obj. This routine is called by Tk
  *      when an event occurs in the graph.  It fills an array of pointers
@@ -655,10 +677,10 @@ InitPens(Graph *graphPtr)
  */
 /*ARGSUSED*/
 void
-Blt_GraphTags(Blt_BindTable table, ClientData object, ClientData context,
+Blt_Graph_Tags(Blt_BindTable table, ClientData object, ClientData context,
               Blt_Chain chain)
 {
-    GraphObj *objPtr;
+    GraphObject *objPtr;
     MakeTagProc *tagProc;
     Graph *graphPtr;
     Blt_Tags tags;
@@ -671,7 +693,7 @@ Blt_GraphTags(Blt_BindTable table, ClientData object, ClientData context,
      * "className", and "tags".
      */
     objPtr = object;
-    if (objPtr->deleted) {
+    if (objPtr->isDeleted) {
         return;                         /* Don't pick deleted objects. */
     }
     tags = NULL;
@@ -682,31 +704,31 @@ Blt_GraphTags(Blt_BindTable table, ClientData object, ClientData context,
     case CID_ELEM_LINE: 
     case CID_ELEM_STRIP: 
         tags = &graphPtr->elements.tags;
-        tagProc = Blt_MakeElementTag;
+        tagProc = Blt_Graph_MakeElementTag;
         break;
     case CID_ISOLINE: 
         tags = &graphPtr->isolines.tags;
-        tagProc = Blt_MakeIsolineTag;
+        tagProc = Blt_Graph_MakeIsolineTag;
         break;
-    case CID_LEGEND: 
-        tags = &graphPtr->elements.tags;
-        tagProc = Blt_MakeElementTag;
+    case CID_LEGEND_ENTRY:
+        tags = &graphPtr->legend.tags;
+        tagProc = Blt_Graph_MakeLegendTag;
         break;
     case CID_AXIS_X:
     case CID_AXIS_Y:
     case CID_AXIS_Z:
         tags = &graphPtr->axes.tags;
-        tagProc = Blt_MakeAxisTag;
+        tagProc = Blt_Graph_MakeAxisTag;
         break;
-    case CID_MARKER_BITMAP:
     case CID_MARKER_IMAGE:
     case CID_MARKER_LINE:
+    case CID_MARKER_OVAL:
     case CID_MARKER_POLYGON:
     case CID_MARKER_RECTANGLE:
     case CID_MARKER_TEXT:
     case CID_MARKER_WINDOW:
         tags = &graphPtr->markers.tags;
-        tagProc = Blt_MakeMarkerTag;
+        tagProc = Blt_Graph_MakeMarkerTag;
         break;
     case CID_NONE:
         panic("unknown object type");
@@ -779,7 +801,7 @@ PickEntry(ClientData clientData, int x, int y, ClientData *contextPtr)
     Region2d exts;
     Isoline *isoPtr;
     
-    if (graphPtr->flags & MAP_ALL) {
+    if (graphPtr->flags & FULL_MAP) {
         return NULL;                    /* Don't pick anything until the
                                          * next redraw occurs. */
     }
@@ -791,7 +813,7 @@ PickEntry(ClientData clientData, int x, int y, ClientData *contextPtr)
          * Sample coordinate is in one of the graph margins.  Can only pick
          * an axis.
          */
-        return Blt_NearestAxis(graphPtr, x, y);
+        return Blt_Graph_NearestAxis(graphPtr, x, y);
     }
     /* 
      * From top-to-bottom check:
@@ -800,19 +822,19 @@ PickEntry(ClientData clientData, int x, int y, ClientData *contextPtr)
      *  2. elements using its display list back to front.
      *  3. markers drawn under element (-under true).
      */
-    markerPtr = Blt_NearestMarker(graphPtr, x, y, FALSE);
+    markerPtr = Blt_Graph_NearestMarker(graphPtr, x, y, FALSE);
     if (markerPtr != NULL) {
         return markerPtr;               /* Found a marker (-under false). */
     }
-    isoPtr = Blt_NearestIsoline(graphPtr, x, y);
+    isoPtr = Blt_Graph_NearestIsoline(graphPtr, x, y);
     if (isoPtr != NULL) {
         return isoPtr;
     }
-    elemPtr = Blt_NearestElement(graphPtr, x, y);
+    elemPtr = Blt_Graph_NearestElement(graphPtr, x, y);
     if (elemPtr != NULL) {
         return elemPtr;
     }
-    markerPtr = Blt_NearestMarker(graphPtr, x, y, TRUE);
+    markerPtr = Blt_Graph_NearestMarker(graphPtr, x, y, TRUE);
     if (markerPtr != NULL) {
         return markerPtr;               /* Found a marker (-under true) */
     }
@@ -884,11 +906,11 @@ ConfigureGraph(Graph *graphPtr)
     graphPtr->drawGC = newGC;
 
     if (graphPtr->plotBg != NULL) {
-        Blt_Bg_SetChangedProc(graphPtr->plotBg, Blt_UpdateGraph, 
+        Blt_Bg_SetChangedProc(graphPtr->plotBg, Blt_Graph_Update, 
                 graphPtr);
     }
     if (graphPtr->normalBg != NULL) {
-        Blt_Bg_SetChangedProc(graphPtr->normalBg, Blt_UpdateGraph, 
+        Blt_Bg_SetChangedProc(graphPtr->normalBg, Blt_Graph_Update, 
                 graphPtr);
     }
     if (Blt_ConfigModified(configSpecs, "-invertxy", (char *)NULL)) {
@@ -913,7 +935,7 @@ ConfigureGraph(Graph *graphPtr)
      * Reconfigure the crosshairs, just in case the background color of the
      * plotarea has been changed.
      */
-    Blt_ConfigureCrosshairs(graphPtr);
+    Blt_Graph_ConfigureCrosshairs(graphPtr);
 
     /*
      *  Update the layout of the graph (and redraw the elements) if any of
@@ -932,11 +954,11 @@ ConfigureGraph(Graph *graphPtr)
                 "-*margin", "-*width", "-height", "-barmode", "-*pad*", 
                 "-aspect", "-*borderwidth", "-plot*", "-*width", "-*height",
                 "-unmaphiddenelements", (char *)NULL)) {
-        graphPtr->flags |= RESET_WORLD | CACHE_DIRTY;
+        graphPtr->flags |= RESET_WORLD | ELEMENT_CACHE_DIRTY;
     }
     if (Blt_ConfigModified(configSpecs, "-plot*", "-*background",
                            (char *)NULL)) {
-        graphPtr->flags |= CACHE_DIRTY;
+        graphPtr->flags |= ELEMENT_CACHE_DIRTY;
     }
     graphPtr->flags |= REDRAW_WORLD;
 }
@@ -962,7 +984,8 @@ static void
 DestroyGraph(DestroyData dataPtr)
 {
     Graph *graphPtr = (Graph *)dataPtr;
-
+    int i;
+    
     if (graphPtr->flags & REDRAW_PENDING) {
         Tcl_CancelIdleCall(DisplayProc, graphPtr);
     }
@@ -975,17 +998,46 @@ DestroyGraph(DestroyData dataPtr)
      * the legend and pens (they use elements), so can't be removed until
      * the elements are destroyed.
      */
-    Blt_DestroyElements(graphPtr);      /* Destroy elements before colormaps. */
-    Blt_DestroyMarkers(graphPtr);
-    Blt_DestroyLegend(graphPtr);
-    Blt_DestroyAxes(graphPtr);
-    Blt_DestroyPens(graphPtr);
-    Blt_DestroyCrosshairs(graphPtr);
-    Blt_DestroyPageSetup(graphPtr);
-    Blt_DestroyBarGroups(graphPtr);
-    Blt_DestroyElementTags(graphPtr);
+    Blt_Graph_DestroyElements(graphPtr); /* Destroy elements before
+                                            colormaps. */
+    Blt_Graph_DestroyMarkers(graphPtr);
+    Blt_Graph_DestroyLegend(graphPtr);
+    Blt_Graph_DestroyAxes(graphPtr);
+    Blt_Graph_DestroyPens(graphPtr);
+    Blt_Graph_DestroyCrosshairs(graphPtr);
+    Blt_Graph_DestroyBarGroups(graphPtr);
+    Blt_Graph_DestroyElementTags(graphPtr);
+    Blt_Graph_DestroyPostScript(graphPtr);
+    Blt_Graph_DestroyPdf(graphPtr);
+    Blt_Graph_DestroySvg(graphPtr);
+    Blt_Graph_DestroyDataSubset(graphPtr);
+
+    Blt_DeleteHashTable(&graphPtr->axes.bindTagTable);
+    Blt_DeleteHashTable(&graphPtr->axes.nameTable);
+    Blt_DeleteHashTable(&graphPtr->elements.bindTagTable);
+    Blt_DeleteHashTable(&graphPtr->elements.nameTable);
+    Blt_DeleteHashTable(&graphPtr->isolines.bindTagTable);
+    Blt_DeleteHashTable(&graphPtr->isolines.nameTable);
+    Blt_DeleteHashTable(&graphPtr->markers.bindTagTable);
+    Blt_DeleteHashTable(&graphPtr->markers.nameTable);
+    Blt_DeleteHashTable(&graphPtr->legend.bindTagTable);
+    Blt_DeleteHashTable(&graphPtr->legend.nameTable);
+
+    Blt_Chain_Destroy(graphPtr->axes.displayList);
+    Blt_Chain_Destroy(graphPtr->elements.displayList);
+    Blt_Chain_Destroy(graphPtr->isolines.displayList);
+    Blt_Chain_Destroy(graphPtr->markers.displayList);
+
+    Blt_Tags_Reset(&graphPtr->elements.tags);
+    Blt_Tags_Reset(&graphPtr->axes.tags);
+    Blt_Tags_Reset(&graphPtr->isolines.tags);
+    Blt_Tags_Reset(&graphPtr->markers.tags);
+
+    for (i = 0; i < 4; i++) {
+        Blt_Chain_Destroy(graphPtr->margins[i].axes);
+    }
     /* Destroy table clients after elements are destroyed. */
-    Blt_DestroyTableClients(graphPtr);
+    Blt_Graph_DestroyTableClients(graphPtr);
     if (graphPtr->bindTable != NULL) {
         Blt_DestroyBindingTable(graphPtr->bindTable);
     }
@@ -1019,7 +1071,8 @@ DestroyGraph(DestroyData dataPtr)
  *---------------------------------------------------------------------------
  */
 static Graph *
-CreateGraph(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv, ClassId classId)
+CreateGraph(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
+            ClassId classId)
 {
     Graph *graphPtr;
     Tk_Window tkwin;
@@ -1060,6 +1113,8 @@ CreateGraph(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv, ClassId classId)
     Blt_InitHashTable(&graphPtr->isolines.nameTable, BLT_STRING_KEYS);
     Blt_InitHashTable(&graphPtr->markers.bindTagTable, BLT_STRING_KEYS);
     Blt_InitHashTable(&graphPtr->markers.nameTable, BLT_STRING_KEYS);
+    Blt_InitHashTable(&graphPtr->legend.bindTagTable, BLT_STRING_KEYS);
+    Blt_InitHashTable(&graphPtr->legend.nameTable, BLT_STRING_KEYS);
     Blt_Tags_Init(&graphPtr->axes.tags);
     Blt_Tags_Init(&graphPtr->elements.tags);
     Blt_Tags_Init(&graphPtr->isolines.tags);
@@ -1068,6 +1123,9 @@ CreateGraph(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv, ClassId classId)
     graphPtr->elements.displayList = Blt_Chain_Create();
     graphPtr->isolines.displayList = Blt_Chain_Create();
     graphPtr->markers.displayList = Blt_Chain_Create();
+    Blt_Graph_InitPostScript(graphPtr);
+    Blt_Graph_InitPdf(graphPtr);
+    Blt_Graph_InitSvg(graphPtr);
 
     switch (classId) {
     case CID_ELEM_LINE:
@@ -1090,7 +1148,7 @@ CreateGraph(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv, ClassId classId)
     if (InitPens(graphPtr) != TCL_OK) {
         goto error;
     }
-    if (Blt_DefaultAxes(graphPtr) != TCL_OK) {
+    if (Blt_Graph_DefaultAxes(graphPtr) != TCL_OK) {
         goto error;
     }
     AdjustMarginPointers(graphPtr);
@@ -1100,16 +1158,13 @@ CreateGraph(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv, ClassId classId)
     }
     AdjustMarginPointers(graphPtr);
 
-    if (Blt_CreatePageSetup(graphPtr) != TCL_OK) {
+    if (Blt_Graph_CreateCrosshairs(graphPtr) != TCL_OK) {
         goto error;
     }
-    if (Blt_CreateCrosshairs(graphPtr) != TCL_OK) {
+    if (Blt_Graph_CreateLegend(graphPtr) != TCL_OK) {
         goto error;
     }
-    if (Blt_CreateLegend(graphPtr) != TCL_OK) {
-        goto error;
-    }
-    if (Blt_CreatePlayback(graphPtr) != TCL_OK) {
+    if (Blt_Graph_CreateDataSubset(graphPtr) != TCL_OK) {
         goto error;
     }
     Tk_CreateEventHandler(graphPtr->tkwin, 
@@ -1117,10 +1172,10 @@ CreateGraph(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv, ClassId classId)
         graphPtr);
 
     graphPtr->cmdToken = Tcl_CreateObjCommand(interp, Tcl_GetString(objv[1]), 
-        Blt_GraphInstCmdProc, graphPtr, GraphInstCmdDeleteProc);
+        Blt_Graph_InstCmdProc, graphPtr, GraphInstCmdDeleteProc);
     ConfigureGraph(graphPtr);
     graphPtr->bindTable = Blt_CreateBindingTable(interp, tkwin, graphPtr, 
-        PickEntry, Blt_GraphTags);
+        PickEntry, Blt_Graph_Tags);
     Blt_InitHashTable(&graphPtr->colormapTable, BLT_STRING_KEYS);
 
     Tcl_SetObjResult(interp, objv[1]);
@@ -1137,51 +1192,51 @@ CreateGraph(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv, ClassId classId)
 static int
 XAxisOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 {
-    return Blt_AxisOp(graphPtr, interp, MARGIN_X, objc, objv);
+    return Blt_Graph_AxisOp(graphPtr, interp, MARGIN_X, objc, objv);
 }
 
 static int
 X2AxisOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 {
-    return Blt_AxisOp(graphPtr, interp, MARGIN_X2, objc, objv);
+    return Blt_Graph_AxisOp(graphPtr, interp, MARGIN_X2, objc, objv);
 }
 
 static int
 YAxisOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 {
-    return Blt_AxisOp(graphPtr, interp, MARGIN_Y, objc, objv);
+    return Blt_Graph_AxisOp(graphPtr, interp, MARGIN_Y, objc, objv);
 }
 
 static int
 Y2AxisOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 {
-    return Blt_AxisOp(graphPtr, interp, MARGIN_Y2, objc, objv);
+    return Blt_Graph_AxisOp(graphPtr, interp, MARGIN_Y2, objc, objv);
 }
 
 static int
 BarOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 {
-    return Blt_ElementOp(graphPtr, interp, objc, objv, CID_ELEM_BAR);
+    return Blt_Graph_ElementOp(graphPtr, interp, objc, objv, CID_ELEM_BAR);
 }
 
 /*ARGSUSED*/
 static int
 LineOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 {
-    return Blt_ElementOp(graphPtr, interp, objc, objv, CID_ELEM_LINE);
+    return Blt_Graph_ElementOp(graphPtr, interp, objc, objv, CID_ELEM_LINE);
 }
 
 /*ARGSUSED*/
 static int
 StripOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 {
-    return Blt_ElementOp(graphPtr, interp, objc, objv, CID_ELEM_STRIP);
+    return Blt_Graph_ElementOp(graphPtr, interp, objc, objv, CID_ELEM_STRIP);
 }
 
 static int
 ElementOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 {
-    return Blt_ElementOp(graphPtr, interp, objc, objv, graphPtr->classId);
+    return Blt_Graph_ElementOp(graphPtr, interp, objc, objv, graphPtr->classId);
 }
 
 static int
@@ -1202,7 +1257,7 @@ ConfigureOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
             return TCL_ERROR;
         }
         ConfigureGraph(graphPtr);
-        Blt_EventuallyRedrawGraph(graphPtr);
+        Blt_Graph_EventuallyRedraw(graphPtr);
         return TCL_OK;
     }
 }
@@ -1277,16 +1332,16 @@ ExtentsOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 
         listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
         /* x */
-        objPtr = Tcl_NewIntObj(Blt_Legend_X(graphPtr));
+        objPtr = Tcl_NewIntObj(Blt_Graph_GetLegendX(graphPtr));
         Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
         /* y */
-        objPtr = Tcl_NewIntObj(Blt_Legend_Y(graphPtr));
+        objPtr = Tcl_NewIntObj(Blt_Graph_GetLegendY(graphPtr));
         Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
         /* width */
-        objPtr = Tcl_NewIntObj(Blt_Legend_Width(graphPtr));
+        objPtr = Tcl_NewIntObj(Blt_Graph_GetLegendWidth(graphPtr));
         Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
         /* height */
-        objPtr = Tcl_NewIntObj(Blt_Legend_Height(graphPtr));
+        objPtr = Tcl_NewIntObj(Blt_Graph_GetLegendHeight(graphPtr));
         Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
         Tcl_SetObjResult(interp, listObjPtr);
     } else if ((c == 'l') && (length > 2) &&
@@ -1362,6 +1417,8 @@ InsideOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
  *      will contain the error message.  Otherwise interp->result will
  *      contain a TCL list of the x and y coordinates.
  *
+ *      graphName invtransform x y
+ *
  *---------------------------------------------------------------------------
  */
 /*ARGSUSED*/
@@ -1386,7 +1443,7 @@ InvtransformOp(Graph *graphPtr, Tcl_Interp *interp, int objc,
         return TCL_ERROR;
     }
     if (graphPtr->flags & RESET_AXES) {
-        Blt_ResetAxes(graphPtr);
+        Blt_Graph_ResetAxes(graphPtr);
     }
     memset(&args, 0, sizeof(args));
     args.elemPtr = NULL;
@@ -1398,8 +1455,8 @@ InvtransformOp(Graph *graphPtr, Tcl_Interp *interp, int objc,
         return TCL_ERROR;
     }
     /* Default: Use the first x and y axes. */
-    axes.x = Blt_GetFirstAxis(graphPtr->margins[MARGIN_X].axes);
-    axes.y = Blt_GetFirstAxis(graphPtr->margins[MARGIN_Y].axes);
+    axes.x = Blt_Graph_GetFirstAxis(graphPtr->margins[MARGIN_X].axes);
+    axes.y = Blt_Graph_GetFirstAxis(graphPtr->margins[MARGIN_Y].axes);
     /* Override if individual axis is specified. */
     if (args.xAxisPtr != NULL) {
         axes.x = args.xAxisPtr;
@@ -1420,7 +1477,7 @@ InvtransformOp(Graph *graphPtr, Tcl_Interp *interp, int objc,
             (Blt_ExprDoubleFromObj(interp, objv[i+1], &y) != TCL_OK)) {
             return TCL_ERROR;
         }
-        point = Blt_InvMap2D(graphPtr, x, y, &axes);
+        point = Blt_Graph_InvMap2D(graphPtr, x, y, &axes);
         Tcl_ListObjAppendElement(interp, listObjPtr, 
                                  Tcl_NewDoubleObj(point.x));
         Tcl_ListObjAppendElement(interp, listObjPtr, 
@@ -1467,7 +1524,7 @@ TransformOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
         return TCL_ERROR;
     }
     if (graphPtr->flags & RESET_AXES) {
-        Blt_ResetAxes(graphPtr);
+        Blt_Graph_ResetAxes(graphPtr);
     }
     memset(&args, 0, sizeof(args));
     args.elemPtr = NULL;
@@ -1479,8 +1536,8 @@ TransformOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
         return TCL_ERROR;
     }
     /* Default: Use the first x and y axes. */
-    axes.x = Blt_GetFirstAxis(graphPtr->margins[MARGIN_X].axes);
-    axes.y = Blt_GetFirstAxis(graphPtr->margins[MARGIN_Y].axes);
+    axes.x = Blt_Graph_GetFirstAxis(graphPtr->margins[MARGIN_X].axes);
+    axes.y = Blt_Graph_GetFirstAxis(graphPtr->margins[MARGIN_Y].axes);
     /* Override if individual axis is specified. */
     if (args.xAxisPtr != NULL) {
         axes.x = args.xAxisPtr;
@@ -1502,7 +1559,7 @@ TransformOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
             (Blt_ExprDoubleFromObj(interp, objv[i+1], &y) != TCL_OK)) {
             return TCL_ERROR;
         }
-        point = Blt_Map2D(graphPtr, x, y, &axes);
+        point = Blt_Graph_Map2D(graphPtr, x, y, &axes);
         Tcl_ListObjAppendElement(interp, listObjPtr, 
                                  Tcl_NewIntObj(ROUND(point.x)));
         Tcl_ListObjAppendElement(interp, listObjPtr, 
@@ -1795,7 +1852,8 @@ ObjToPixels(
     Tk_Window tkwin;
 
     tkwin = Tk_MainWindow(interp);
-    return Blt_GetPixelsFromObj(interp, tkwin, objPtr, PIXELS_POS,numPixelsPtr);
+    return Blt_GetIntegerPixelsFromObj(interp, tkwin, objPtr, PIXELS_POS,
+        numPixelsPtr);
 }
 
 
@@ -1833,7 +1891,8 @@ ObjToElement(
         *elemPtrPtr = NULL;
         return TCL_OK;
     }
-    if (Blt_GetElement(interp, argsPtr->graphPtr, objPtr, &elemPtr) != TCL_OK) {
+    if (Blt_Graph_GetElement(interp, argsPtr->graphPtr, objPtr, &elemPtr)
+        != TCL_OK) {
         return TCL_ERROR;
     }
     *elemPtrPtr = elemPtr;
@@ -1948,9 +2007,176 @@ ImageChangedProc(ClientData clientData, int x, int y, int w, int h,
 {
     Graph *graphPtr = clientData;
 
-    graphPtr->flags |= CACHE_DIRTY;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+    Blt_Graph_EventuallyRedraw(graphPtr);
 }
+
+static int
+SnapToImage(Tcl_Interp *interp, Graph *graphPtr, const char *imgName, 
+            int destWidth, int destHeight, SnapSwitches *switchesPtr)
+{
+    Tk_Image tkImage;
+    Tk_ImageType *typePtr;
+    char c;
+    Pixmap pixmap;
+    Blt_Picture picture;
+    int isPhoto;
+    
+    tkImage = Tk_GetImage(interp, graphPtr->tkwin, imgName, ImageChangedProc,
+                          graphPtr);
+    if (tkImage == NULL) {
+        return TCL_ERROR;
+    }
+    typePtr = Blt_Image_GetType(tkImage);
+    c = typePtr->name[0];
+    if ((c == 'p') && (strcmp(typePtr->name, "photo") == 0)) {
+        isPhoto = TRUE;
+    } else if ((c == 'p') && (strcmp(typePtr->name, "picture") == 0)) {
+        isPhoto = FALSE;
+    } else  {
+        Tcl_AppendResult(interp, "can't handle \"", typePtr->name,
+                         "\" image type", (char *)NULL);
+        Tk_FreeImage(tkImage);
+        return TCL_ERROR;
+    }
+    Tk_FreeImage(tkImage);
+    /* Always re-compute the layout of the graph before snapping the
+     * picture. */
+    graphPtr->flags |= RESET_WORLD;
+    Blt_Graph_Map(graphPtr);
+            
+    if (graphPtr->cache != None) {
+        /*
+         * Free the pixmap and indicate that there is no backing store.
+         */
+        Tk_FreePixmap(graphPtr->display, graphPtr->cache);
+        graphPtr->cache = None;
+    }
+    /* Create a pixmap the size of the graph window. */
+    pixmap = Blt_GetPixmap(graphPtr->display, Tk_WindowId(graphPtr->tkwin),
+                graphPtr->width, graphPtr->height, Tk_Depth(graphPtr->tkwin));
+    graphPtr->flags |= RESET_WORLD;
+    /* Draw into the pixmap. */
+    GraphToDrawable(graphPtr, pixmap);
+    /* Get a picture from from pixmap. */
+    picture = Blt_DrawableToPicture(graphPtr->tkwin, pixmap, 0, 0,
+                graphPtr->width, graphPtr->height, 1.0);
+    if (switchesPtr->gamma != 1.0) {
+        Blt_GammaCorrectPicture(picture, picture, switchesPtr->gamma);
+    }
+    Blt_FreePixmap(graphPtr->display, pixmap);
+
+    /* Resample the picture if required. */
+    if ((destWidth != graphPtr->width) || (destHeight != graphPtr->height))  {
+        Blt_Picture dest;
+        Blt_ResampleFilter hFilter, vFilter;
+
+        dest = Blt_CreatePicture(destWidth, destHeight);
+        hFilter = vFilter = switchesPtr->filter;
+        if (hFilter == NULL) {
+            hFilter = (destWidth > graphPtr->width)
+                ? bltMitchellFilter : bltBoxFilter;
+        }
+        if (vFilter == NULL) {
+            vFilter = (destHeight > graphPtr->height) 
+                ? bltMitchellFilter : bltBoxFilter;
+        }
+        Blt_ResamplePicture(dest, picture, hFilter, vFilter);
+        Blt_FreePicture(picture);
+        picture = dest;
+    }
+    /* Copy the picture into the given Tk image. */
+    if (isPhoto) {
+        Tk_PhotoHandle photo;  /* The photo image to write into. */
+        
+        photo = Tk_FindPhoto(interp, imgName);
+        Blt_PictureToPhoto(picture, photo);
+    } else {
+        Blt_ResetPicture(interp, imgName, picture);
+    }
+    return TCL_OK;
+}
+
+#ifdef WIN32
+static int
+SnapToMetaFile(Tcl_Interp *interp, Graph *graphPtr, const char *imgName,
+               int destWidth, int destHeight, SnapSwitches *switchesPtr)
+{
+    Drawable drawable;
+    TkWinDC drawableDC;
+    TkWinDCState state;
+    HDC hRefDC, hDC;
+    HENHMETAFILE hMetaFile;
+    Tcl_DString ds;
+    const char *title;
+    int result; 
+
+    /* Always re-compute the layout of the graph before snapping the
+     * picture. */
+    graphPtr->width  = destWidth;
+    graphPtr->height = destHeight;
+    graphPtr->flags |= RESET_WORLD;
+    Blt_Graph_Map(graphPtr);
+
+    drawable = Tk_WindowId(graphPtr->tkwin);
+
+    hRefDC = TkWinGetDrawableDC(graphPtr->display, drawable, &state);
+            
+    Tcl_DStringInit(&ds);
+    Tcl_DStringAppend(&ds, "BLT Graph ", -1);
+    Tcl_DStringAppend(&ds, BLT_VERSION, -1);
+    Tcl_DStringAppend(&ds, "\0", -1);
+    Tcl_DStringAppend(&ds, Tk_PathName(graphPtr->tkwin), -1);
+    Tcl_DStringAppend(&ds, "\0", -1);
+    title = Tcl_DStringValue(&ds);
+    hDC = CreateEnhMetaFile(hRefDC, NULL, NULL, title);
+    Tcl_DStringFree(&ds);
+            
+    if (hDC == NULL) {
+        Tcl_AppendResult(interp, "can't create metafile: ",
+                         Blt_LastError(), (char *)NULL);
+        return TCL_ERROR;
+    }
+    
+    drawableDC.hdc = hDC;
+    drawableDC.type = TWD_WINDC;
+    
+    Blt_Graph_Map(graphPtr);
+    graphPtr->flags |= RESET_WORLD;
+    GraphToDrawable(graphPtr, (Drawable)&drawableDC);
+    hMetaFile = CloseEnhMetaFile(hDC);
+    if (strcmp(imgName, "CLIPBOARD") == 0) {
+        HWND hWnd;
+        
+        hWnd = Tk_GetHWND(drawable);
+        OpenClipboard(hWnd);
+        EmptyClipboard();
+        SetClipboardData(CF_ENHMETAFILE, hMetaFile);
+        CloseClipboard();
+        result = TCL_OK;
+    } else {
+        result = TCL_ERROR;
+        if (switchesPtr->format == FMT_WMF) {
+            APMHEADER mfh;
+            
+            assert(sizeof(mfh) == 22);
+            InitMetaFileHeader(graphPtr->tkwin, destWidth, destHeight, &mfh);
+            result = CreateAPMetaFile(interp, hMetaFile, hRefDC, &mfh, imgName);
+        } else {
+            HENHMETAFILE hMetaFile2;
+            
+            hMetaFile2 = CopyEnhMetaFile(hMetaFile, imgName);
+            if (hMetaFile2 != NULL) {
+                result = TCL_OK;
+                DeleteEnhMetaFile(hMetaFile2); 
+            }
+        }
+        DeleteEnhMetaFile(hMetaFile); 
+    }
+    TkWinReleaseDrawableDC(drawable, hRefDC, &state);
+    return result;
+}
+#endif
 
 /*
  *---------------------------------------------------------------------------
@@ -1971,183 +2197,83 @@ ImageChangedProc(ClientData clientData, int x, int y, int w, int h,
  *              -maxpect
  *              -format 
  *
+ * Notes:
+ *      1. Ignore size of output image (picture or photo). Use either the
+ *         the current graph size or override with -width and -height.
+ *      2. Use the current graph size.  Don't re-map the graph to the
+ *         new size.  The purpose of the snap operation is create a 
+ *         facimile of the current graph view.
+ *      3. Graph is not required to be mapped (on screen) to take a
+ *         snap shot.  Draws into a off-screen pixmap.
+ *      4. Don't know what utility WMF and WEMF formats have any more.
+ *         Possibly to copy the image into the clipboard?  Could I do
+ *         this with a BMP?
+ *x
  *---------------------------------------------------------------------------
  */
 static int
 SnapOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 {
-    Pixmap drawable;
     SnapSwitches args;
     const char *imgName;
     int result;
-    int w, h, reqWidth, reqHeight;
-    
+    int destWidth, destHeight;    
+
     /* Figure out what the current size of the graph is supposed to be. */
     imgName = Tcl_GetString(objv[2]);
     /* Initialize switches and set defaults. */
     memset(&args, 0, sizeof(args));
-    w = Tk_Width(graphPtr->tkwin);
-    if (w < 2) {
-        w = Tk_ReqWidth(graphPtr->tkwin);
-    }
-    if ((w < 2) && (graphPtr->reqWidth > 0)) {
-        w = graphPtr->reqWidth;
-    }
-    h = Tk_Height(graphPtr->tkwin);
-    if (h < 2) {
-        h = Tk_ReqHeight(graphPtr->tkwin);
-    }
-    if ((h < 2) || (graphPtr->reqHeight > 0)) {
-        h = graphPtr->reqHeight;
-    }
+
     args.format = FMT_PICTURE;
+    args.gamma = 1.0;
     if (Blt_ParseSwitches(interp, snapSpecs, objc - 3, objv + 3, &args, 
                 BLT_SWITCH_DEFAULTS) < 0) {
         return TCL_ERROR;
     }
-    /* Base the new size on either the image size or the specified size. */
-    reqWidth = w;
-    reqHeight = h;
-    if ((args.format == FMT_PICTURE) || (args.format == FMT_PHOTO)) {
-        int iw, ih;
-        Tk_Image tkImage;
-        
-        tkImage = Tk_GetImage(interp, graphPtr->tkwin, imgName,
-                              ImageChangedProc, graphPtr);
-        if (tkImage == NULL) {
-            return TCL_ERROR;
-        }
-        Tk_SizeOfImage(tkImage, &iw, &ih);
-        reqWidth = iw;
-        reqHeight = ih;
-        if (args.flags & MAXPECT) {
-            double xs, ys;
-            
-            xs = (double)iw / w;
-            ys = (double)ih / h;
-            if (xs > ys) {
-                reqWidth = (int)(w * ys);
-                reqHeight = (int)(h * ys);
-            } else {
-                reqWidth = (int)(w * xs);
-                reqHeight = (int)(h * xs);
-            }
-        }
+    destWidth = graphPtr->width;
+    if (destWidth <= 1) {
+        destWidth = Tk_ReqWidth(graphPtr->tkwin);
+    }
+    destHeight = graphPtr->height;
+    if (destHeight <= 1) {
+        destHeight = Tk_ReqHeight(graphPtr->tkwin);
     }
     if (args.width > 0) {
-        reqWidth = args.width;
+        destWidth = args.width;
     }
     if (args.height > 0) {
-        reqHeight = args.height;
+        destHeight = args.height;
     }
-    
-    /* Always re-compute the layout of the graph before snapping the
-     * picture. */
-    graphPtr->width  = reqWidth;
-    graphPtr->height = reqHeight;
-    graphPtr->flags |= RESET_WORLD;
-    Blt_MapGraph(graphPtr);
-
-    drawable = Tk_WindowId(graphPtr->tkwin);
+    if (args.flags & MAXPECT) {
+        double xs, ys;
+        
+        xs = (double)graphPtr->width / destWidth;
+        ys = (double)graphPtr->height / destHeight;
+        if (xs > ys) {
+            destWidth = (int)(graphPtr->width * ys);
+            destHeight = (int)(graphPtr->height * ys);
+        } else {
+            destWidth = (int)(graphPtr->width * xs);
+            destHeight = (int)(graphPtr->height * xs);
+        }
+    }
+    if ((destWidth < 1) || (destHeight < 1)) {
+        Tcl_AppendResult(interp, "invalid destination dimensions",
+                         (char *)NULL);
+        return TCL_ERROR;
+    }
+    /* Base the new size on either the image size or the specified size. */
     switch (args.format) {
     case FMT_PICTURE:
     case FMT_PHOTO:
-        {
-            Pixmap pixmap;
-            
-            if (graphPtr->cache != None) {
-                /*
-                 * Free the pixmap and indicate that there is no backing store.
-                 */
-                Tk_FreePixmap(graphPtr->display, graphPtr->cache);
-                graphPtr->cache = None;
-            }
-            pixmap = Blt_GetPixmap(graphPtr->display, drawable, reqWidth, 
-                reqHeight, Tk_Depth(graphPtr->tkwin));
-            graphPtr->flags |= RESET_WORLD;
-            GraphToDrawable(graphPtr, pixmap);
-            if (args.format == FMT_PICTURE) {
-                result = Blt_SnapPicture(interp, graphPtr->tkwin, pixmap, 0, 0, 
-                        reqWidth, reqHeight, reqWidth, reqHeight, imgName, 1.0);
-            } else {
-                result = Blt_SnapPhoto(interp, graphPtr->tkwin, pixmap, 0, 0,
-                        reqWidth, reqHeight, reqWidth, reqHeight, imgName, 1.0);
-            }
-            Blt_FreePixmap(graphPtr->display, pixmap);
-        }
+        result = SnapToImage(interp, graphPtr, imgName, destWidth, destHeight,
+                             &args);
         break;
-
 #ifdef WIN32
-        /* FIXME: Can't snap background from hDC of metafiles. */
     case FMT_WMF:
     case FMT_EMF:
-        {
-            TkWinDC drawableDC;
-            TkWinDCState state;
-            HDC hRefDC, hDC;
-            HENHMETAFILE hMetaFile;
-            Tcl_DString ds;
-            const char *title;
-            
-            hRefDC = TkWinGetDrawableDC(graphPtr->display, drawable, &state);
-            
-            Tcl_DStringInit(&ds);
-            Tcl_DStringAppend(&ds, "BLT Graph ", -1);
-            Tcl_DStringAppend(&ds, BLT_VERSION, -1);
-            Tcl_DStringAppend(&ds, "\0", -1);
-            Tcl_DStringAppend(&ds, Tk_PathName(graphPtr->tkwin), -1);
-            Tcl_DStringAppend(&ds, "\0", -1);
-            title = Tcl_DStringValue(&ds);
-            hDC = CreateEnhMetaFile(hRefDC, NULL, NULL, title);
-            Tcl_DStringFree(&ds);
-            
-            if (hDC == NULL) {
-                Tcl_AppendResult(interp, "can't create metafile: ",
-                                 Blt_LastError(), (char *)NULL);
-                return TCL_ERROR;
-            }
-            
-            drawableDC.hdc = hDC;
-            drawableDC.type = TWD_WINDC;
-            
-            graphPtr->width = reqWidth;
-            graphPtr->height = reqHeight;
-            Blt_MapGraph(graphPtr);
-            graphPtr->flags |= RESET_WORLD;
-            GraphToDrawable(graphPtr, (Drawable)&drawableDC);
-            hMetaFile = CloseEnhMetaFile(hDC);
-            if (strcmp(imgName, "CLIPBOARD") == 0) {
-                HWND hWnd;
-                
-                hWnd = Tk_GetHWND(drawable);
-                OpenClipboard(hWnd);
-                EmptyClipboard();
-                SetClipboardData(CF_ENHMETAFILE, hMetaFile);
-                CloseClipboard();
-                result = TCL_OK;
-            } else {
-                result = TCL_ERROR;
-                if (args.format == FMT_WMF) {
-                    APMHEADER mfh;
-                    
-                    assert(sizeof(mfh) == 22);
-                    InitMetaFileHeader(graphPtr->tkwin, reqWidth,
-                                       reqHeight, &mfh);
-                    result = CreateAPMetaFile(interp, hMetaFile, hRefDC, &mfh, 
-                                              imgName);
-                } else {
-                    HENHMETAFILE hMetaFile2;
-                    
-                    hMetaFile2 = CopyEnhMetaFile(hMetaFile, imgName);
-                    if (hMetaFile2 != NULL) {
-                        result = TCL_OK;
-                        DeleteEnhMetaFile(hMetaFile2); 
-                    }
-                }
-                DeleteEnhMetaFile(hMetaFile); 
-            }
-            TkWinReleaseDrawableDC(drawable, hRefDC, &state);
-        }
+        result = SnapToMetaFile(interp, graphPtr, imgName, destWidth,
+                                destHeight, &args);
         break;
 #endif /*WIN32*/
     default:
@@ -2155,7 +2281,7 @@ SnapOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
         return TCL_ERROR;
     }
     graphPtr->flags |= MAP_WORLD;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return result;
 }
 
@@ -2178,28 +2304,30 @@ SnapOp(Graph *graphPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
  */
 static Blt_OpSpec graphOps[] =
 {
-    {"axis",         1, Blt_VirtualAxisOp, 2, 0, "args ...",},
+    {"axis",         1, Blt_Graph_VirtualAxisOp, 2, 0, "args ...",},
     {"bar",          1, BarOp,             2, 0, "args ...",},
     {"cget",         2, CgetOp,            3, 3, "option",},
     {"configure",    3, ConfigureOp,       2, 0, "?option value ...?",},
-    {"crosshairs",   2, Blt_CrosshairsOp,  2, 0, "args ...",},
+    {"crosshairs",   2, Blt_Graph_CrosshairsOp,  2, 0, "args ...",},
     {"element",      2, ElementOp,         2, 0, "args ...",},
     {"extents",      2, ExtentsOp,         3, 3, "item",},
     {"inside",       3, InsideOp,          4, 4, "x y",},
     {"invtransform", 3, InvtransformOp,    4, 0, "x y ?switches ...?",},
-    {"isoline",      2, Blt_IsolineOp,     2, 0, "args ..."},
-    {"legend",       2, Blt_LegendOp,      2, 0, "args ...",},
+    {"isoline",      2, Blt_Graph_IsolineOp,     2, 0, "args ..."},
+    {"legend",       2, Blt_Graph_LegendOp,      2, 0, "args ...",},
     {"line",         2, LineOp,            2, 0, "args ...",},
-    {"marker",       1, Blt_MarkerOp,      2, 0, "args ...",},
-    {"pen",          2, Blt_PenOp,         2, 0, "args ...",},
-    {"postscript",   2, Blt_PostScriptOp,  2, 0, "args ...",},
+    {"marker",       1, Blt_Graph_MarkerOp,      2, 0, "args ...",},
+    {"pdf",          2, Blt_Graph_PdfOp,   2, 0, "args ...",},
+    {"pen",          2, Blt_Graph_PenOp,   2, 0, "args ...",},
+    {"postscript",   2, Blt_Graph_PostScriptOp,  2, 0, "args ...",},
 #ifndef NO_PRINTER
     {"print1",       6, Print1Op,          2, 3, "?printerName?",},
     {"print2",       6, Print2Op,          2, 3, "?printerName?",},
 #endif /*NO_PRINTER*/
-    {"region",       1, Blt_GraphRegionOp, 2, 0, "oper ?args ...?",},
     {"snap",         2, SnapOp,            3, 0, "imageName ?switches ...?",},
     {"strip",        2, StripOp,           2, 0, "args ...",},
+    {"subset",       2, Blt_Graph_SubsetOp, 2, 0, "oper ?args ...?",},
+    {"svg",          2, Blt_Graph_SvgOp,   2, 0, "args ...",},
     {"transform",    1, TransformOp,       4, 0, "x y ... ?switches ...?",},
     {"x2axis",       2, X2AxisOp,          2, 0, "args ...",},
     {"xaxis",        2, XAxisOp,           2, 0, "args ...",},
@@ -2209,7 +2337,7 @@ static Blt_OpSpec graphOps[] =
 static int numGraphOps = sizeof(graphOps) / sizeof(Blt_OpSpec);
 
 int
-Blt_GraphInstCmdProc(ClientData clientData, Tcl_Interp *interp, int objc,
+Blt_Graph_InstCmdProc(ClientData clientData, Tcl_Interp *interp, int objc,
                      Tcl_Obj *const *objv)
 {
     Tcl_ObjCmdProc *proc;
@@ -2443,19 +2571,18 @@ DrawMargins(Graph *graphPtr, Drawable drawable)
                 graphPtr->y1 - graphPtr->plotBorderWidth,
                 w, h, graphPtr->plotBorderWidth, graphPtr->plotRelief);
     }
-    site = Blt_Legend_Site(graphPtr);
+    site = Blt_Graph_GetLegendSite(graphPtr);
     if (site & LEGEND_MARGIN_MASK) {
         /* Legend is drawn on one of the graph margins */
-        Blt_DrawLegend(graphPtr, drawable);
+        Blt_Graph_DrawLegend(graphPtr, drawable);
     } else if (site == LEGEND_WINDOW) {
-        Blt_Legend_EventuallyRedraw(graphPtr);
+        Blt_Graph_EventuallyRedrawLegend(graphPtr);
     }
     if (graphPtr->title != NULL) {
         Blt_DrawText(graphPtr->tkwin, drawable, graphPtr->title,
             &graphPtr->titleTextStyle, graphPtr->titleX, graphPtr->titleY);
     }
-    Blt_DrawAxes(graphPtr, drawable);
-    graphPtr->flags &= ~DRAW_MARGINS;
+    Blt_Graph_DrawAxes(graphPtr, drawable);
 }
 
 /*
@@ -2493,20 +2620,20 @@ DrawPlot(Graph *graphPtr, Drawable drawable)
                              graphPtr->plotBorderWidth, graphPtr->plotRelief);
     }
     /* Draw the elements, markers, legend, and axis limits. */
-    Blt_DrawMarkers(graphPtr, drawable, MARKER_UNDER);
-    Blt_DrawAxes(graphPtr, drawable);
-    Blt_DrawGrids(graphPtr, drawable);
+    Blt_Graph_DrawMarkers(graphPtr, drawable, MARKER_UNDER);
+    Blt_Graph_DrawAxes(graphPtr, drawable);
+    Blt_Graph_DrawGrids(graphPtr, drawable);
 
-    site = Blt_Legend_Site(graphPtr);
-    if ((site & LEGEND_PLOTAREA_MASK) && (!Blt_Legend_IsRaised(graphPtr))) {
-        Blt_DrawLegend(graphPtr, drawable);
+    site = Blt_Graph_GetLegendSite(graphPtr);
+    if ((site & LEGEND_PLOTAREA_MASK) && (!Blt_Graph_LegendIsRaised(graphPtr))) {
+        Blt_Graph_DrawLegend(graphPtr, drawable);
     } else if (site == LEGEND_WINDOW) {
-        Blt_Legend_EventuallyRedraw(graphPtr);
+        Blt_Graph_EventuallyRedrawLegend(graphPtr);
     }
-    Blt_DrawAxisLimits(graphPtr, drawable);
-    Blt_DrawElements(graphPtr, drawable);
-    if (Blt_GraphType(graphPtr) == CONTOUR) {
-        Blt_DrawAxes(graphPtr, drawable);
+    Blt_Graph_DrawAxisLimits(graphPtr, drawable);
+    Blt_Graph_DrawElements(graphPtr, drawable);
+    if (Blt_Graph_Type(graphPtr) == CONTOUR) {
+        Blt_Graph_DrawAxes(graphPtr, drawable);
 
         /* Draw 3D border around the plotting area */
         if ((w > 0) && (h > 0) && (graphPtr->plotBorderWidth > 0)) {
@@ -2517,24 +2644,25 @@ DrawPlot(Graph *graphPtr, Drawable drawable)
 }
 
 void
-Blt_MapGraph(Graph *graphPtr)
+Blt_Graph_Map(Graph *graphPtr)
 {
     if (graphPtr->flags & RESET_AXES) {
-        Blt_ResetAxes(graphPtr);
+        Blt_Graph_ResetAxes(graphPtr);
     }
-    if (graphPtr->flags & LAYOUT_NEEDED) {
-        Blt_LayoutGraph(graphPtr);
-        graphPtr->flags &= ~LAYOUT_NEEDED;
+    if (graphPtr->flags & LAYOUT) {
+        Blt_Graph_Layout(graphPtr);
+        graphPtr->flags &= ~LAYOUT;
     }
     /* Compute coordinate transformations for graph components */
     if ((graphPtr->vRange > 1) && (graphPtr->hRange > 1)) {
         if (graphPtr->flags & MAP_WORLD) {
-            Blt_MapAxes(graphPtr);
+            Blt_Graph_MapAxes(graphPtr);
         }
-        Blt_MapElements(graphPtr);
-        Blt_MapMarkers(graphPtr);
-        graphPtr->flags &= ~(MAP_ALL);
+        Blt_Graph_MapElements(graphPtr);
+        Blt_Graph_MapMarkers(graphPtr);
+        graphPtr->flags &= ~FULL_MAP;
     }
+    graphPtr->flags &= ~MAP_WORLD;
 }
 
 /*
@@ -2544,9 +2672,9 @@ Blt_MapGraph(Graph *graphPtr)
  *
  *      Draws the entire graph widget into a designated drawable.  This
  *      differs from the DisplayProc procedure in that no caching is done.
- *      The plot area is (elements, markers, etc) is always redrawn.
- *      This is used to create a snapshot of the graph without requiring
- *      the graph to be visible on-screen.
+ *      The plot area is (elements, markers, etc) is always redrawn.  This
+ *      is used to create a snapshot of the graph without requiring the
+ *      graph to be visible on-screen.
  *
  * Results:
  *      None.
@@ -2563,13 +2691,13 @@ GraphToDrawable(Graph *graphPtr, Drawable drawable)
     
     DrawPlot(graphPtr, drawable);
     /* Draw markers above elements */
-    Blt_DrawMarkers(graphPtr, drawable, MARKER_ABOVE);
-    Blt_DrawActiveElements(graphPtr, drawable);
+    Blt_Graph_DrawMarkers(graphPtr, drawable, MARKER_ABOVE);
+    Blt_Graph_DrawActiveElements(graphPtr, drawable);
 
     /* Don't draw legend in the plot area. */
-    if ((Blt_Legend_Site(graphPtr) & LEGEND_PLOTAREA_MASK) && 
-        (Blt_Legend_IsRaised(graphPtr))) {
-        Blt_DrawLegend(graphPtr, drawable);
+    if ((Blt_Graph_GetLegendSite(graphPtr) & LEGEND_PLOTAREA_MASK) && 
+        (Blt_Graph_LegendIsRaised(graphPtr))) {
+        Blt_Graph_DrawLegend(graphPtr, drawable);
     }
     /* Draw 3D border just inside of the focus highlight ring. */
     w = graphPtr->width  - 2 * graphPtr->highlightWidth;
@@ -2649,14 +2777,26 @@ DisplayProc(ClientData clientData)
 #ifdef notdef
     fprintf(stderr, "Calling DisplayProc(%s)\n", Tk_PathName(tkwin));
 #endif
+    /* Use the requested window size if no size has been set yet.  This
+     * allows graph widgets that haven't be mapped on screen to have their
+     * coordinates computed. The unmapped window can then be snapped.
+     */
+    graphPtr->width = Tk_Width(tkwin);
+    if (graphPtr->width <= 1) {
+        graphPtr->width = Tk_ReqWidth(tkwin);
+    }
+    graphPtr->height = Tk_Height(tkwin);
+    if (graphPtr->height <= 1) {
+        graphPtr->height = Tk_ReqHeight(tkwin);
+    }
+    if (graphPtr->flags & MAP_WORLD) {
+        Blt_Graph_Map(graphPtr);
+    }
     if ((Tk_Width(tkwin) <= 1) || (Tk_Height(tkwin) <= 1)) {
-        /* Don't bother computing the layout until the size of the window
-         * is something reasonable. */
+        /* Don't bother drawing the graph until the size of the window is
+         * something reasonable. */
         return;
     }
-    graphPtr->width = Tk_Width(tkwin);
-    graphPtr->height = Tk_Height(tkwin);
-    Blt_MapGraph(graphPtr);
     if (!Tk_IsMapped(tkwin)) {
         /* The graph's window isn't displayed, so don't bother drawing
          * anything.  By getting this far, we've at least computed the
@@ -2682,17 +2822,17 @@ DisplayProc(ClientData clientData)
                 Tk_Depth(tkwin));
             graphPtr->cacheWidth  = graphPtr->width;
             graphPtr->cacheHeight = graphPtr->height;
-            graphPtr->flags |= CACHE_DIRTY;
+            graphPtr->flags |= ELEMENT_CACHE_DIRTY;
         }
     }
 #ifdef WIN32
     assert(drawable != None);
 #endif
     if (graphPtr->flags & BACKING_STORE) {
-        if (graphPtr->flags & CACHE_DIRTY) {
+        if (graphPtr->flags & ELEMENT_CACHE_DIRTY) {
             /* The backing store is new or out-of-date. */
             DrawPlot(graphPtr, graphPtr->cache);
-            graphPtr->flags &= ~CACHE_DIRTY;
+            graphPtr->flags &= ~ELEMENT_CACHE_DIRTY;
         }
         /* Copy the pixmap to the one used for drawing the entire graph. */
         XCopyArea(graphPtr->display, graphPtr->cache, drawable,
@@ -2701,15 +2841,15 @@ DisplayProc(ClientData clientData)
         DrawPlot(graphPtr, drawable);
     }
     /* Draw markers above elements */
-    Blt_DrawMarkers(graphPtr, drawable, MARKER_ABOVE);
-    Blt_DrawActiveElements(graphPtr, drawable);
+    Blt_Graph_DrawMarkers(graphPtr, drawable, MARKER_ABOVE);
+    Blt_Graph_DrawActiveElements(graphPtr, drawable);
     /* Don't draw legend in the plot area. */
-    site = Blt_Legend_Site(graphPtr);
-    if ((site & LEGEND_PLOTAREA_MASK) && (Blt_Legend_IsRaised(graphPtr))) {
-        Blt_DrawLegend(graphPtr, drawable);
+    site = Blt_Graph_GetLegendSite(graphPtr);
+    if ((site & LEGEND_PLOTAREA_MASK) && (Blt_Graph_LegendIsRaised(graphPtr))) {
+        Blt_Graph_DrawLegend(graphPtr, drawable);
     }
     if (site == LEGEND_WINDOW) {
-        Blt_Legend_EventuallyRedraw(graphPtr);
+        Blt_Graph_EventuallyRedrawLegend(graphPtr);
     }
     w = graphPtr->width  - 2 * graphPtr->highlightWidth;
     h = graphPtr->height - 2 * graphPtr->highlightWidth;
@@ -2729,10 +2869,10 @@ DisplayProc(ClientData clientData)
             drawable);
     }
     /* Disable crosshairs before redisplaying to the screen */
-    Blt_DisableCrosshairs(graphPtr);
+    Blt_Graph_DisableCrosshairs(graphPtr);
     XCopyArea(graphPtr->display, drawable, Tk_WindowId(tkwin),
         graphPtr->drawGC, 0, 0, graphPtr->width, graphPtr->height, 0, 0);
-    Blt_EnableCrosshairs(graphPtr);
+    Blt_Graph_EnableCrosshairs(graphPtr);
     if (graphPtr->flags & DOUBLE_BUFFER) {
         Tk_FreePixmap(graphPtr->display, drawable);
     }
@@ -2754,7 +2894,7 @@ Blt_GraphCmdInitProc(Tcl_Interp *interp)
 }
 
 Graph *
-Blt_GetGraphFromWindowData(Tk_Window tkwin)
+Blt_Graph_GetFromWindowData(Tk_Window tkwin)
 {
     while (tkwin != NULL) {
         Graph *graphPtr;
@@ -2769,7 +2909,7 @@ Blt_GetGraphFromWindowData(Tk_Window tkwin)
 }
 
 int
-Blt_GraphType(Graph *graphPtr)
+Blt_Graph_Type(Graph *graphPtr)
 {
     switch (graphPtr->classId) {
     case CID_ELEM_LINE:
@@ -2789,20 +2929,20 @@ Blt_GraphType(Graph *graphPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_ReconfigureGraph --
+ * Blt_Graph_Reconfigure --
  *
  *      Allocates resources for the graph.
  *
  *---------------------------------------------------------------------------
  */
 void
-Blt_ReconfigureGraph(Graph *graphPtr)   
+Blt_Graph_Reconfigure(Graph *graphPtr)   
 {
     ConfigureGraph(graphPtr);
-    Blt_ConfigureLegend(graphPtr);
-    Blt_ConfigureElements(graphPtr);
-    Blt_ConfigureAxes(graphPtr);
-    Blt_ConfigureMarkers(graphPtr);
+    Blt_Graph_ConfigureLegend(graphPtr);
+    Blt_Graph_ConfigureElements(graphPtr);
+    Blt_Graph_ConfigureAxes(graphPtr);
+    Blt_Graph_ConfigureMarkers(graphPtr);
 }
 
 /*
@@ -2846,7 +2986,7 @@ Blt_GraphToPicture(Tcl_Interp *interp, Tk_Window tkwin, float gamma)
     /* Force the graph to be drawn at its normal width and height. */
     graphPtr->width = w;
     graphPtr->height = h;
-    Blt_MapGraph(graphPtr);
+    Blt_Graph_Map(graphPtr);
     graphPtr->flags |= RESET_WORLD;
     GraphToDrawable(graphPtr, pixmap);
     picture = Blt_DrawableToPicture(tkwin, pixmap, 0, 0, w, h, gamma);

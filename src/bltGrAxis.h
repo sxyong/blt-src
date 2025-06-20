@@ -171,7 +171,6 @@ typedef struct {
  */
 typedef struct {
     Blt_Palette palette;                /* Color palette for colorbar. */
-    int thickness;
     XRectangle rect;                    /* Location of colorbar. */
 } Colorbar;
 
@@ -186,7 +185,7 @@ typedef struct {
  *---------------------------------------------------------------------------
  */
 struct _Axis {
-    GraphObj obj;                       /* Must be first field in axis. */
+    GraphObject obj;                    /* Must be first field in axis. */
 
     unsigned int flags;         
 
@@ -329,7 +328,6 @@ struct _Axis {
     float tickAngle;    
     Blt_Font tickFont;
     Tk_Anchor tickAnchor;
-    Tk_Anchor reqTickAnchor;
     XColor *tickColor;
     GC tickGC;                          /* Graphics context for axis and
                                          * tick labels */
@@ -347,8 +345,38 @@ struct _Axis {
     float weight;
 
     Colorbar colorbar;
+    int reqColorbarThickness;           /* Thickness of colorbar. */
+    int colorbarThickness;           /* Thickness of colorbar. */
 };
 
-BLT_EXTERN void Blt_GetAxisGeometry(Graph *graphPtr, Axis *axisPtr);
+BLT_EXTERN void Blt_Graph_GetAxisGeometry(Graph *graphPtr, Axis *axisPtr);
+BLT_EXTERN void Blt_Graph_DestroyAxes(Graph *graphPtr);
+BLT_EXTERN int Blt_Graph_DefaultAxes(Graph *graphPtr);
+BLT_EXTERN Axis *Blt_Graph_GetFirstAxis(Blt_Chain chain);
+
+BLT_EXTERN void Blt_Grapth_DestroyAxes(Graph *graphPtr);
+
+BLT_EXTERN void Blt_Graph_AxesToPostScript(Graph *graphPtr, Blt_Ps ps);
+
+BLT_EXTERN void Blt_Graph_AxisLimitsToPostScript(Graph *graphPtr, Blt_Ps ps);
+
+BLT_EXTERN int Blt_Graph_AxisOp(ClientData clientData, Tcl_Interp *interp,
+        int margin, int objc, Tcl_Obj *const *objv);
+
+BLT_EXTERN double Blt_Graph_InvHMap(Axis *axisPtr, double x);
+
+BLT_EXTERN double Blt_Graph_InvVMap(Axis *axisPtr, double x);
+
+BLT_EXTERN double Blt_Graph_HMap(Axis *axisPtr, double x);
+
+BLT_EXTERN double Blt_Graph_VMap(Axis *axisPtr, double y);
+
+BLT_EXTERN Point2d Blt_Graph_InvMap2D(Graph *graphPtr, double x, double y, 
+        Axis2d *pairPtr);
+
+BLT_EXTERN Point2d Blt_Graph_Map2D(Graph *graphPtr, double x, double y, 
+        Axis2d *pairPtr);
+
+BLT_EXTERN Axis *Blt_Graph_NearestAxis(Graph *graphPtr, int x, int y);
 
 #endif /* _BLT_GR_AXIS_H */

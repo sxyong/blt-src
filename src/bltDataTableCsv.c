@@ -1036,18 +1036,18 @@ blt_table_csv_init(Tcl_Interp *interp)
 {
 #ifdef USE_TCL_STUBS
     if (Tcl_InitStubs(interp, TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
-        return TCL_ERROR;
-    };
+    	return TCL_ERROR;
+    }
 #endif
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
-        return TCL_ERROR;
-    };
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+	return TCL_ERROR;
+    }
 #else
     if (Tcl_PkgRequire(interp, "blt_tcl", BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     }
-#endif    
+#endif
     if (Tcl_PkgProvide(interp, "blt_datatable_csv", BLT_VERSION) != TCL_OK) { 
         return TCL_ERROR;
     }

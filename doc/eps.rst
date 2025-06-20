@@ -24,7 +24,7 @@ either as a solid rectangle or a preview image.  The preview image is
 designated in one of two ways: 1) the EPS file contains an ASCII
 hexidecimal preview, or 2) a Tk photo or BLT picture image.  When the
 canvas generates PostScript output, the EPS will be inserted with the
-proper translation and scaling to match that of the EPS item. So can use
+proper translation and scaling to match that of the EPS item. So you can use
 the canvas widget as a page layout tool.
 
 SYNTAX

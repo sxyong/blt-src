@@ -61,7 +61,6 @@
 #include "bltOp.h"
 #include "bltInitCmd.h"
 
-#define DEBUG                   0
 #define VPORTWIDTH(s)   (Tk_Width((s)->tkwin) - (s)->yScrollbarWidth)
 #define VPORTHEIGHT(s)  (Tk_Height((s)->tkwin) - (s)->xScrollbarHeight)
 #define FCLAMP(x)       ((((x) < 0.0) ? 0.0 : ((x) > 1.0) ? 1.0 : (x)))
@@ -90,10 +89,10 @@
                                          * embedded widget is pending.  */
 #define X_DISPLAY               (1<<9)  /* Display the x-scrollbar. */
 #define Y_DISPLAY               (1<<10) /* Display the y-scrollbar. */
-#define CHILD_XVIEW              (1<<11) /* The embedded widget has a
-                                         * "xview" operation */
-#define CHILD_YVIEW              (1<<12) /* The embedded widget has a
-                                         * "yview" operation. */
+#define CHILD_XVIEW             (1<<11)  /* The embedded widget has a
+                                          * "xview" operation */
+#define CHILD_YVIEW             (1<<12)  /* The embedded widget has a
+                                          * "yview" operation. */
 #define X_STATIC                (1<<13) /* The x-scrollbar should always be
                                          * displayed. */
 #define Y_STATIC                (1<<14) /* The y-scrollbar should always be
@@ -277,7 +276,7 @@ static Blt_ConfigSpec scrollsetSpecs[] =
     {BLT_CONFIG_OBJ, "-xviewcommand", "xViewCommand", "ViewCommand",
         DEF_XVIEWCOMMAND, Blt_Offset(Scrollset, xViewCmdObjPtr), 
         BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_CUSTOM, "-ymode", "xMode", "Mode", DEF_YMODE,
+    {BLT_CONFIG_CUSTOM, "-ymode", "yMode", "Mode", DEF_YMODE,
         Blt_Offset(Scrollset, flags), BLT_CONFIG_DONT_SET_DEFAULT,
         &yModeOption},
     {BLT_CONFIG_OBJ, "-yscrollbar", "yScrollbar", "Scrollbar", DEF_YSCROLLBAR, 
@@ -479,8 +478,8 @@ ObjToLimits(
                 continue;       /* Empty string: use default value */
             }
             limitsFlags |= (1 << i);
-            if (Blt_GetPixelsFromObj(interp, tkwin, objv[i], PIXELS_ANY,
-                                     &size) != TCL_OK) {
+            if (Blt_GetIntegerPixelsFromObj(interp, tkwin, objv[i], PIXELS_ANY,
+                        &size) != TCL_OK) {
                 return TCL_ERROR;
             }
             if ((size < LIMITS_MIN) || (size > LIMITS_MAX)) {
@@ -1169,17 +1168,19 @@ ArrangeWindows(Scrollset *setPtr)
     fprintf(stderr, "ArrangeWindows(%s) w=%d h=%d child(%s) cw=%d ch=%d\n",
             Tk_PathName(setPtr->tkwin), viewWidth, viewHeight,
             Tk_PathName(setPtr->child), childWidth, childHeight);
+    fprintf(stderr, " flags=%x xsbh=%d ysbw=%d\n",
+            setPtr->flags, setPtr->xScrollbarHeight, setPtr->yScrollbarWidth);
 #endif
     /* For non-native scrolling widgets, reset to no scrollbars. */
     if ((setPtr->flags & CHILD_XVIEW) == 0) {
         setPtr->flags &= ~X_DISPLAY;
         setPtr->xScrollbarHeight = 0;
-        setPtr->worldWidth = childWidth;
+        setPtr->worldWidth = Tk_Width(setPtr->child) /*childWidth*/;
     }
     if ((setPtr->flags & CHILD_YVIEW) == 0) {
         setPtr->flags &= ~Y_DISPLAY;
         setPtr->yScrollbarWidth = 0;
-        setPtr->worldHeight = childHeight;
+        setPtr->worldHeight = Tk_Height(setPtr->child) /*childHeight*/;
     }
     /* Step 1. If scrollbars are static, set them now. */
     if ((setPtr->xScrollbar != NULL) && (setPtr->flags & X_STATIC)){
@@ -1194,7 +1195,6 @@ ArrangeWindows(Scrollset *setPtr)
         childHeight = viewHeight;
         setPtr->flags |= Y_DISPLAY;
     }
-
     /* Step 2: For non-native scrolling widgets, compare the requested
      *         size of the embedded window versus the viewport size. */
     if ((setPtr->xScrollbar != NULL) &&
@@ -1203,7 +1203,9 @@ ArrangeWindows(Scrollset *setPtr)
         /* Reduce the viewport height by the height of the x-scrollbar. */
         setPtr->xScrollbarHeight = Tk_ReqHeight(setPtr->xScrollbar);
         viewHeight -= setPtr->xScrollbarHeight;
+#ifdef notdef
         childWidth = viewWidth;
+#endif
         setPtr->flags |= X_DISPLAY;
     } 
     if ((setPtr->yScrollbar != NULL) &&
@@ -1212,10 +1214,11 @@ ArrangeWindows(Scrollset *setPtr)
         /* Reduce the viewport width by the width of the y-scrollbar. */
         setPtr->yScrollbarWidth = Tk_ReqWidth(setPtr->yScrollbar);
         viewWidth -= setPtr->yScrollbarWidth;
+#ifdef notdef
         childHeight = viewHeight;
+#endif
         setPtr->flags |= Y_DISPLAY;
     }
-
     /* Step 3: Did the addition of a scrollbar affect the size in the other
      *         dimension? Limit this to non-native scrolling widgets. We'll
      *         let the "set" callback tell us if a scrollbar is needed for
@@ -1236,7 +1239,6 @@ ArrangeWindows(Scrollset *setPtr)
         childHeight = viewHeight;
         setPtr->flags |= Y_DISPLAY;
     }
-
     /* Step 4: If the embedded widget is smaller than the viewport, adjust
      *         the size of the child to fill the viewport. */
     if (viewWidth > childWidth) {
@@ -1263,14 +1265,16 @@ ArrangeWindows(Scrollset *setPtr)
     }
     /* Throbbing */
     if ((setPtr->xScrollbar != NULL) &&
-        ((setPtr->flags & (X_DISPLAY|CHILD_XVIEW)) == (X_DISPLAY|CHILD_XVIEW))) {
+        ((setPtr->flags & (X_DISPLAY|CHILD_XVIEW|X_STATIC)) ==
+         (X_DISPLAY|CHILD_XVIEW))) {
         viewHeight -= setPtr->xScrollbarHeight;
         if (childHeight > viewHeight) {
             childHeight = viewHeight;
         }
     }
     if ((setPtr->yScrollbar != NULL) &&
-        ((setPtr->flags & (Y_DISPLAY|CHILD_YVIEW)) == (Y_DISPLAY|CHILD_YVIEW))) {
+        ((setPtr->flags & (Y_DISPLAY|CHILD_YVIEW|Y_STATIC)) ==
+         (Y_DISPLAY|CHILD_YVIEW))) {
         viewWidth -= setPtr->yScrollbarWidth;
         if (childWidth > viewWidth) {
             childWidth = viewWidth;
@@ -1316,11 +1320,15 @@ ArrangeWindows(Scrollset *setPtr)
     /* For non-scrolling widgets, adjust the scroll offsets to put as much
      * of the child widget in view as possible. */
     if ((setPtr->flags & CHILD_YVIEW) == 0) {
-        childHeight = setPtr->worldHeight;
+#ifdef notdef
+        childHeight = Tk_Height(setPtr->tkwin) - setPtr->xScrollbarHeight;
+#endif
         setPtr->flags |= Y_SCROLL;
     }
     if ((setPtr->flags & CHILD_XVIEW) == 0) {
-        childWidth = setPtr->worldWidth;
+#ifdef notdef
+        childWidth = Tk_Width(setPtr->tkwin) - setPtr->yScrollbarWidth;
+#endif
         setPtr->flags |= X_SCROLL;
     }
     /*
@@ -1335,7 +1343,6 @@ ArrangeWindows(Scrollset *setPtr)
             Tk_UnmapWindow(setPtr->child);
         }
     } else {
-        
         if (setPtr->xOffset > 0) {
             x -= setPtr->xOffset;
         }
@@ -1351,9 +1358,11 @@ ArrangeWindows(Scrollset *setPtr)
                 (childHeight != Tk_Height(setPtr->child))) {
                 
 #ifdef notdef
-            fprintf(stderr, "x=%d,y=%d, childX=%d childY=%d childWidth=%d childHeight=%d, vw=%d vh=%d\n",
-                    x, y, Tk_X(setPtr->child), Tk_Y(setPtr->child),
-                    childWidth, childHeight, viewWidth, viewHeight);
+                fprintf(stderr, "child (%s) old %d,%d %dx%d new %d,%d %dx%d vw=%d vh=%d\n",
+                Tk_PathName(setPtr->child),
+                Tk_X(setPtr->child), Tk_Y(setPtr->child),
+                Tk_Width(setPtr->child), Tk_Height(setPtr->child),
+                        x, y, childWidth, childHeight, viewWidth, viewHeight);
 #endif
                 Tk_MoveResizeWindow(setPtr->child, x, y, 
                                     childWidth, childHeight);
@@ -1384,7 +1393,8 @@ ArrangeWindows(Scrollset *setPtr)
             (x != Tk_X(setPtr->yScrollbar)) || 
             (y != Tk_Y(setPtr->yScrollbar))) {
             Tk_MoveResizeWindow(setPtr->yScrollbar, x, y, 
-                                setPtr->yScrollbarWidth, yScrollbarHeight);
+                                setPtr->yScrollbarWidth,
+                                yScrollbarHeight);
         }
         if (!Tk_IsMapped(setPtr->yScrollbar)) {
             Tk_MapWindow(setPtr->yScrollbar);
@@ -1402,6 +1412,12 @@ ArrangeWindows(Scrollset *setPtr)
         
         x = 0;
         y = VPORTHEIGHT(setPtr);
+#ifdef notdef
+        fprintf(stderr, "Xscrollbar x=%d,y=%d, sbX=%d sbY=%d sbWidth=%d sbartkw=%d sbHeight=%d, sbartkh=%d\n",
+                x, y, Tk_Y(setPtr->xScrollbar), Tk_Y(setPtr->xScrollbar),
+                setPtr->xScrollbarWidth, Tk_Height(setPtr->xScrollbar),
+                xScrollbarHeight, Tk_Height(setPtr->xScrollbar));
+#endif
         if ((Tk_Width(setPtr->xScrollbar) != xScrollbarWidth) ||
             (Tk_Height(setPtr->xScrollbar) != setPtr->xScrollbarHeight) ||
             (x != Tk_X(setPtr->xScrollbar)) || 
@@ -1756,12 +1772,12 @@ CgetOp(Scrollset *setPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
  *
  * SetOp --
  *
- *      This command is only for embedded widgets that have scrolling
- *      capabilities: ie. the child will issue "set" commands to what it
- *      thinks is its scrollbar. This procedure acts as a relay the "set"
- *      operation from the child widget to scrollbar.  This routine checks
- *      to see if the first/last values are 0 and 1 respectively,
- *      indicating no scrollbar is necessary.
+ *      This operation is only for embedded widgets that have native
+ *      scrolling capabilities (xview, yview)): ie. the child will issue
+ *      "set" commands to what it thinks is its scrollbar. This procedure
+ *      acts as a relay the "set" operation from the child widget to
+ *      scrollbar.  This routine checks to see if the first/last values are
+ *      0 and 1 respectively, indicating no scrollbar is necessary.
  *
  *      Because the Tk_GeometryRequest call for the scrollset is deferred
  *      until the embedded widget has been created, it is possible for a

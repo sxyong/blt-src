@@ -1,4 +1,5 @@
 
+package require Tk
 package require BLT
 
 set src [image create picture -height 30 -width 100]

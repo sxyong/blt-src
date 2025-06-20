@@ -55,19 +55,61 @@
 #include "bltChain.h"
 #include "bltOp.h"
 #include "bltBind.h"
+#include "bltPdfInt.h"
 #include "bltPs.h"
+#include "bltSvg.h"
 #include "bltBg.h"
+#include "tkDisplay.h"
 #include "bltPicture.h"
+#include "bltPainter.h"
 #include "bltTags.h"
 #include "bltGraph.h"
+#include "bltGrElem.h"
 #include "bltGrAxis.h"
+#include "bltGrIsoline.h"
 #include "bltGrLegd.h"
 #include "bltDataTable.h"
 
 #define GRAPH_KEY               "BLT Graph Data"
 
+#define MAX_DRAWPOINTS(d)       Blt_MaxRequestSize(d, sizeof(XPoint))
+#define MAX_DRAWLINES(d)        Blt_MaxRequestSize(d, sizeof(XPoint))
+#define MAX_DRAWPOLYGON(d)      Blt_MaxRequestSize(d, sizeof(XPoint))
+#define MAX_DRAWSEGMENTS(d)     Blt_MaxRequestSize(d, sizeof(XSegment))
+#define MAX_DRAWRECTANGLES(d)   Blt_MaxRequestSize(d, sizeof(XRectangle))
+#define MAX_DRAWARCS(d)         Blt_MaxRequestSize(d, sizeof(XArc))
+
+#define PLAYING(t,i) \
+    ((!(t)->elemPtr->obj.graphPtr->subset.enabled) || \
+     (((i) >= (t)->elemPtr->obj.graphPtr->subset.t1) && \
+      ((i) <= (t)->elemPtr->obj.graphPtr->subset.t2)))
+
+#define DRAWN(t,f)     (((f) & (t)->drawFlags) == (t)->drawFlags)
+
+
+#define SIN15           0.2588190451
+#define COS15           0.96592582628
+#define SIN18           0.3090169
+#define COS18           0.90929
+#define COS30           0.86602540378443871
+#define COS36           0.8090169
+#define COS45           0.7071067
+#define COS72           0.3090169
+#define SIN30           0.5
+#define SIN36           0.5877852
+#define SIN45           0.7071067
+#define SIN72           0.9510565
+#define SQRT_PI         1.77245385090552
+#define S_RATIO         0.886226925452758
+
+#define TAN36           0.7265425
+#define TAN72           3.0776835
+#define TAN18           0.3249196
+
 /* Ignore elements that aren't in the display list. */
 #define IGNORE_ELEMENT(e) ((e)->link == NULL)
+
+typedef struct _Blt_Picture Pict;
 
 typedef struct {
     BLT_TABLE table;
@@ -159,6 +201,14 @@ Blt_CustomOption bltContourElementOption =
     (ClientData)CID_ELEM_CONTOUR
 };
 
+static Blt_OptionFreeProc FreeSymbol;
+static Blt_OptionParseProc ObjToSymbol;
+static Blt_OptionPrintProc SymbolToObj;
+Blt_CustomOption bltElementSymbolOption =
+{
+    ObjToSymbol, SymbolToObj, FreeSymbol, (ClientData)0
+};
+
 #include "bltGrElem.h"
 
 static Blt_VectorChangedProc VectorChangedProc;
@@ -173,22 +223,240 @@ static Tcl_FreeProc FreeElement;
 static int GetElementFromObj(Tcl_Interp *interp, Graph *graphPtr,
         Tcl_Obj *objPtr, Element **elemPtrPtr);
 
+#define SYMBOL_MASKED   (1<<0)
+#define SYMBOL_BITMAP   (1<<1)
+
+static SymbolTable symbolTable[] = {
+    { "arrow",    1, SYMBOL_ARROW,      "Ar" },
+    { "circle",   2, SYMBOL_CIRCLE,     "Ci" },
+    { "cross",    2, SYMBOL_CROSS,      "Cr" }, 
+    { "diamond",  1, SYMBOL_DIAMOND,    "Di" }, 
+    { "image",    1, SYMBOL_IMAGE,      "Im" }, 
+    { "none",     1, SYMBOL_NONE,       NULL }, 
+    { "hexagon",  1, SYMBOL_HEXAGON,    "He" }, 
+    { "plus",     1, SYMBOL_PLUS,       "Pl" }, 
+    { "scross",   2, SYMBOL_SCROSS,     "Sc" }, 
+    { "splus",    2, SYMBOL_SPLUS,      "Sp" }, 
+    { "square",   2, SYMBOL_SQUARE,     "Sq" }, 
+    { "star",     2, SYMBOL_STAR,       "St" }, 
+    { "triangle", 1, SYMBOL_TRIANGLE,   "Tr" }, 
+    { NULL,       0, 0,                  NULL }, 
+};
+
+
 static void
 FreeElement(DestroyData data)
 {
     Blt_Free(data);
 }
 
+
+/*
+ *---------------------------------------------------------------------------
+ * Custom option parse and print procedures
+ *---------------------------------------------------------------------------
+ */
+
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_DestroyTableClients --
+ * ImageChangedProc
+ *
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+/* ARGSUSED */
+static void
+ImageChangedProc(
+    ClientData clientData,
+    int x, int y, int w, int h,         /* Not used. */
+    int imageWidth, int imageHeight)    /* Not used. */
+{
+    Element *elemPtr;
+    Graph *graphPtr;
+
+    elemPtr = clientData;
+    elemPtr->flags |= MAP_PENDING;
+    graphPtr = elemPtr->obj.graphPtr;
+    graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+    Blt_Graph_EventuallyRedraw(graphPtr);
+}
+
+const char *
+Blt_Graph_NameOfSymbol(Symbol *symbolPtr)
+{
+    SymbolTable *p;
+    
+    for (p = symbolTable; p->name != NULL; p++) {
+        if (p->type == symbolPtr->type) {
+            return p->name;
+        }
+    }
+    return NULL;
+}
+
+const char *
+Blt_Graph_MacroOfSymbol(Symbol *symbolPtr)
+{
+    SymbolTable *p;
+    
+    for (p = symbolTable; p->name != NULL; p++) {
+        if (p->type == symbolPtr->type) {
+            return p->macro;
+        }
+    }
+    return NULL;
+}
+
+static void
+DestroySymbol(Display *display, Symbol *symbolPtr)
+{
+    if (symbolPtr->tkImage != NULL) {
+        Tk_FreeImage(symbolPtr->tkImage);
+        symbolPtr->tkImage = NULL;
+    }
+    symbolPtr->type = SYMBOL_NONE;
+}
+
+
+/*ARGSUSED*/
+static void
+FreeSymbol(
+    ClientData clientData,              /* Not used. */
+    Display *display,                   /* Not used. */
+    char *widgRec,
+    int offset)
+{
+    Symbol *symbolPtr = (Symbol *)(widgRec + offset);
+
+    DestroySymbol(display, symbolPtr);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ObjToSymbol --
+ *
+ *      Convert the string representation of a line style or symbol name
+ *      into its numeric form.
+ *
+ * Results:
+ *      The return value is a standard TCL result.  The symbol type is
+ *      written into the widget record.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+ObjToSymbol(
+    ClientData clientData,              /* Not used. */
+    Tcl_Interp *interp,                 /* Interpreter to report results */
+    Tk_Window tkwin,                    /* Not used. */
+    Tcl_Obj *objPtr,                    /* String representing symbol type */
+    char *widgRec,                      /* Element information record */
+    int offset,                         /* Offset to field in structure */
+    int flags)                          /* Not used. */
+{
+    Symbol *symbolPtr = (Symbol *)(widgRec + offset);
+    const char *string;
+    SymbolTable *p;
+    int length;
+    char c;
+
+    string = Tcl_GetStringFromObj(objPtr, &length);
+    if (length == 0) {
+        /* Empty string means to symbol. */
+        DestroySymbol(Tk_Display(tkwin), symbolPtr);
+        symbolPtr->type = SYMBOL_NONE;
+        return TCL_OK;
+    }
+    c = string[0];
+    if (c == '@') {
+        Tk_Image tkImage;
+        Element *elemPtr = (Element *)widgRec;
+        
+        /* Must be an image. */
+        tkImage = Tk_GetImage(interp, tkwin, string+1, ImageChangedProc, 
+                elemPtr);
+        if (tkImage == NULL) {
+            return TCL_ERROR;
+        }
+        DestroySymbol(Tk_Display(tkwin), symbolPtr);
+        symbolPtr->tkImage = tkImage;
+        symbolPtr->type = SYMBOL_IMAGE;
+        return TCL_OK;
+    }
+
+    for (p = symbolTable; p->name != NULL; p++) {
+        if ((length < p->minChars) || (p->minChars == 0)) {
+            continue;
+        }
+        if ((c == p->name[0]) && (strncmp(string, p->name, length) == 0)) {
+            DestroySymbol(Tk_Display(tkwin), symbolPtr);
+            symbolPtr->type = p->type;
+            return TCL_OK;
+        }
+    }
+    Tcl_AppendResult(interp, "bad symbol type \"", string, 
+        "\": should be arrow, circle, cross, square, diamond, hexagon, "
+        "plus, scross, splus, star, triangle, @imageName, or none",
+        (char *)NULL);
+    return TCL_ERROR;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * SymbolToObj --
+ *
+ *      Convert the symbol value into a string.
+ *
+ * Results:
+ *      The string representing the symbol type or line style is returned.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static Tcl_Obj *
+SymbolToObj(
+    ClientData clientData,              /* Not used. */
+    Tcl_Interp *interp,
+    Tk_Window tkwin,
+    char *widgRec,                      /* Element information record */
+    int offset,                         /* Offset to field in structure */
+    int flags)                          /* Not used. */
+{
+    Symbol *symbolPtr = (Symbol *)(widgRec + offset);
+    SymbolTable *p;
+
+    if (symbolPtr->type == SYMBOL_IMAGE) {
+        Tcl_Obj *objPtr;
+
+        objPtr = Tcl_NewStringObj("@", 1);
+        Tcl_AppendToObj(objPtr, Blt_Image_Name(symbolPtr->tkImage), -1);
+        return objPtr;
+    }
+    for (p = symbolTable; p->name != NULL; p++) {
+        if (p->type == symbolPtr->type) {
+            return Tcl_NewStringObj(p->name, -1);
+        }
+    }
+    return Tcl_NewStringObj("?unknown symbol type?", -1);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_Graph_DestroyTableClients --
  *
  *---------------------------------------------------------------------------
  */
 /* ARGSUSED */
 void
-Blt_DestroyTableClients(Graph *graphPtr)
+Blt_Graph_DestroyTableClients(Graph *graphPtr)
 {
     Blt_HashEntry *hPtr;
     Blt_HashSearch iter;
@@ -231,7 +499,7 @@ GetPenStyleFromObj(Tcl_Interp *interp, Graph *graphPtr, Tcl_Obj *objPtr,
         }
         return TCL_ERROR;
     }
-    if (Blt_GetPenFromObj(interp, graphPtr, objv[0], classId, &penPtr) 
+    if (Blt_Graph_GetPenFromObj(interp, graphPtr, objv[0], classId, &penPtr) 
         != TCL_OK) {
         return TCL_ERROR;
     }
@@ -329,13 +597,13 @@ VectorChangedProc(Tcl_Interp *interp, ClientData clientData,
     {
         Element *elemPtr = valuesPtr->elemPtr;
         Graph *graphPtr;
-        
+
         graphPtr = elemPtr->obj.graphPtr;
-        graphPtr->flags |= RESET_AXES;
-        elemPtr->flags |= MAP_ITEM;
+        graphPtr->flags |= MAP_WORLD;
+        elemPtr->flags |= MAP_PENDING;
         if (!IGNORE_ELEMENT(elemPtr)) {
-            graphPtr->flags |= CACHE_DIRTY;
-            Blt_EventuallyRedrawGraph(graphPtr);
+            graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+            Blt_Graph_EventuallyRedraw(graphPtr);
         }
     }
 }
@@ -464,10 +732,10 @@ TableNotifyProc(ClientData clientData, BLT_TABLE_NOTIFY_EVENT *eventPtr)
     } 
     /* Always redraw the element. */
     graphPtr->flags |= RESET_AXES;
-    elemPtr->flags |= MAP_ITEM;
+    elemPtr->flags |= MAP_PENDING;
     if (!IGNORE_ELEMENT(elemPtr)) {
-        graphPtr->flags |= CACHE_DIRTY;
-        Blt_EventuallyRedrawGraph(graphPtr);
+        graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+        Blt_Graph_EventuallyRedraw(graphPtr);
     }
     return TCL_OK;
 }
@@ -502,10 +770,10 @@ TableTraceProc(ClientData clientData, BLT_TABLE_TRACE_EVENT *eventPtr)
         return TCL_ERROR;
     }
     graphPtr->flags |= RESET_AXES;
-    elemPtr->flags |= MAP_ITEM;
+    elemPtr->flags |= MAP_PENDING;
     if (!IGNORE_ELEMENT(elemPtr)) {
-        graphPtr->flags |= CACHE_DIRTY;
-        Blt_EventuallyRedrawGraph(graphPtr);
+        graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+        Blt_Graph_EventuallyRedraw(graphPtr);
     }
     return TCL_OK;
 }
@@ -668,7 +936,7 @@ FindRange(ElemValues *valuesPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_FindElemValuesMinimum --
+ * Blt_Graph_FindElemValuesMinimum --
  *
  *      Find the minimum, positive minimum, and maximum values in a given
  *      vector and store the results in the vector structure.
@@ -683,7 +951,7 @@ FindRange(ElemValues *valuesPtr)
  *---------------------------------------------------------------------------
  */
 double
-Blt_FindElemValuesMinimum(ElemValues *valuesPtr, double minLimit)
+Blt_Graph_FindElemValuesMinimum(ElemValues *valuesPtr, double minLimit)
 {
     int i;
     double min;
@@ -754,7 +1022,7 @@ ObjToValues(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     if (Tcl_ListObjGetElements(interp, objPtr, &objc, &objv) != TCL_OK) {
         return TCL_ERROR;
     }
-    elemPtr->flags |= MAP_ITEM;
+    elemPtr->flags |= MAP_PENDING;
 
     /* Release the current data sources. */
     FreeDataValues(valuesPtr);
@@ -1046,7 +1314,7 @@ AlongToObj(
 }
 
 void
-Blt_FreeStyles(Blt_Chain styles)
+Blt_Graph_FreeStyles(Blt_Chain styles)
 {
     Blt_ChainLink link;
 
@@ -1061,7 +1329,7 @@ Blt_FreeStyles(Blt_Chain styles)
 
             next = Blt_Chain_NextLink(link);
             stylePtr = Blt_Chain_GetValue(link);
-            Blt_FreePen(stylePtr->penPtr);
+            Blt_Graph_FreePen(stylePtr->penPtr);
             Blt_Chain_DeleteLink(styles, link);
         }
     }
@@ -1077,7 +1345,7 @@ FreeStyles(
 {
     Blt_Chain styles = *(Blt_Chain *)(widgRec + offset);
 
-    Blt_FreeStyles(styles);
+    Blt_Graph_FreeStyles(styles);
 }
 
 /*
@@ -1112,7 +1380,7 @@ ObjToStyles(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     }
     /* Reserve the first entry for the "normal" pen. We'll set the
      * style later */
-    Blt_FreeStyles(styles);
+    Blt_Graph_FreeStyles(styles);
     link = Blt_Chain_FirstLink(styles);
     if (link == NULL) {
         link = Blt_Chain_AllocLink(size);
@@ -1128,7 +1396,7 @@ ObjToStyles(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
         stylePtr->weight.range = 1.0;
         if (GetPenStyleFromObj(interp, elemPtr->obj.graphPtr, objv[i], 
                 elemPtr->obj.classId, (PenStyle *)stylePtr) != TCL_OK) {
-            Blt_FreeStyles(styles);
+            Blt_Graph_FreeStyles(styles);
             return TCL_ERROR;
         }
         Blt_Chain_LinkAfter(styles, link, NULL);
@@ -1174,7 +1442,7 @@ StylesToObj(
             stylePtr = Blt_Chain_GetValue(link);
             subListObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
             Tcl_ListObjAppendElement(interp, subListObjPtr, 
-                Tcl_NewStringObj(stylePtr->penPtr->name, -1));
+                Tcl_NewStringObj(stylePtr->penPtr->obj.name, -1));
             Tcl_ListObjAppendElement(interp, subListObjPtr, 
                                      Tcl_NewDoubleObj(stylePtr->weight.min));
             Tcl_ListObjAppendElement(interp, subListObjPtr, 
@@ -1349,9 +1617,9 @@ ObjToElement(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
 {
     Element **elemPtrPtr = (Element **)(widgRec + offset);
     Element *elemPtr;
-    GraphObj *graphObjPtr = (GraphObj *)widgRec;
+    GraphObject *graphObjPtr = (GraphObject *)widgRec;
     Graph *graphPtr;
-    ClassId classId = (ClassId)clientData; /* Element type. */
+    ClassId classId = (ClassId)(intptr_t)clientData; /* Element type. */
 
     graphPtr = graphObjPtr->graphPtr;
     if (GetElementFromObj(interp, graphPtr, objPtr, &elemPtr) != TCL_OK) {
@@ -1360,8 +1628,8 @@ ObjToElement(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     if ((classId != CID_NONE) && (elemPtr->obj.classId != classId)) {
         Tcl_AppendResult(interp, "element \"", elemPtr->obj.name, 
                 "\" is the wrong type (is \"", 
-                Blt_GraphClassName(elemPtr->obj.classId), "\"", ", wanted \"", 
-                Blt_GraphClassName(classId), "\")", (char *)NULL);
+                Blt_Graph_ClassName(elemPtr->obj.classId), "\"", ", wanted \"", 
+                Blt_Graph_ClassName(classId), "\")", (char *)NULL);
         return TCL_ERROR;
     }
     *elemPtrPtr = elemPtr;
@@ -1400,7 +1668,7 @@ ElementToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_StyleMap --
+ * Blt_Graph_StyleMap --
  *
  *      Creates an array of style indices and fills it based on the weight
  *      of each data point.
@@ -1415,7 +1683,7 @@ ElementToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
  */
 
 PenStyle **
-Blt_StyleMap(Element *elemPtr)
+Blt_Graph_StyleMap(Element *elemPtr)
 {
     int i;
     int numWeights;                     /* Number of weights to be examined.
@@ -1548,7 +1816,6 @@ FirstTaggedElement(ElementIterator *iterPtr)
     return NULL;
 }
 
-
 /*
  *---------------------------------------------------------------------------
  *
@@ -1579,7 +1846,6 @@ GetElementByName(Tcl_Interp *interp, Graph *graphPtr, const char *name,
     *elemPtrPtr = Blt_GetHashValue(hPtr);
     return TCL_OK;
 }
-
 
 /*
  *---------------------------------------------------------------------------
@@ -1634,13 +1900,12 @@ GetElementIterator(Tcl_Interp *interp, Graph *graphPtr, Tcl_Obj *objPtr,
         iterPtr->type  = ITER_ALL;
         iterPtr->tablePtr = &graphPtr->elements.nameTable;
     } else if ((c == 'c') && (strcmp(string, "current") == 0)) {
-        GraphObj *objPtr;
+        GraphObject *objPtr;
 
         objPtr = Blt_GetCurrentItem(graphPtr->bindTable);
         /* Report only on elements. */
-        if ((objPtr != NULL) && (!objPtr->deleted) &&
-            (objPtr->classId >= CID_ELEM_BAR) &&
-            (objPtr->classId <= CID_ELEM_STRIP)) {
+        if ((objPtr != NULL) && (!objPtr->isDeleted) &&
+            (objPtr->classId & CID_ELEM_MASK)) {
             iterPtr->type = ITER_SINGLE;
             iterPtr->elemPtr = (Element *)objPtr;
         }
@@ -1755,7 +2020,7 @@ GetIndex(Tcl_Interp *interp, Element *elemPtr, Tcl_Obj *objPtr, int *indexPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_GetElement --
+ * Blt_Graph_GetElement --
  *
  *      Find the element represented the given name, returning a pointer to
  *      its data structure via elemPtrPtr.
@@ -1766,7 +2031,7 @@ GetIndex(Tcl_Interp *interp, Element *elemPtr, Tcl_Obj *objPtr, int *indexPtr)
  *---------------------------------------------------------------------------
  */
 int
-Blt_GetElement(Tcl_Interp *interp, Graph *graphPtr, Tcl_Obj *objPtr, 
+Blt_Graph_GetElement(Tcl_Interp *interp, Graph *graphPtr, Tcl_Obj *objPtr, 
                Element **elemPtrPtr)
 {
     return GetElementFromObj(interp, graphPtr, objPtr, elemPtrPtr);
@@ -1789,7 +2054,7 @@ DestroyElement(Element *elemPtr)
 {
     Graph *graphPtr = elemPtr->obj.graphPtr;
 
-    elemPtr->obj.deleted = TRUE;        /* Mark it as deleted. */
+    elemPtr->obj.isDeleted = TRUE;        /* Mark it as deleted. */
 
     /* Remove the element for the graph's hash table of elements */
     if (elemPtr->hashPtr != NULL) {
@@ -1799,12 +2064,9 @@ DestroyElement(Element *elemPtr)
     if (elemPtr->link != NULL) {
         Blt_Chain_DeleteLink(graphPtr->elements.displayList, elemPtr->link);
     }
-    if (elemPtr->obj.classId == CID_ELEM_CONTOUR) {
-        Blt_ClearIsolines(graphPtr, elemPtr);
-    }
     Blt_Tags_ClearTagsFromItem(&graphPtr->elements.tags, elemPtr);
     Blt_DeleteBindings(graphPtr->bindTable, elemPtr);
-    Blt_Legend_RemoveElement(graphPtr, elemPtr);
+    Blt_Graph_RemoveLegendElement(graphPtr, elemPtr);
     Blt_DeleteHashTable(&elemPtr->activeTable);
     Blt_FreeOptions(elemPtr->configSpecs, (char *)elemPtr,graphPtr->display, 0);
     /*
@@ -1883,43 +2145,54 @@ CreateElement(Graph *graphPtr, Tcl_Interp *interp, int objc,
     }
     switch (classId) {
     case CID_ELEM_BAR:
-        elemPtr = Blt_BarElement(graphPtr, hPtr);
+        elemPtr = Blt_Graph_BarElement(graphPtr, hPtr);
         break;
     case CID_ELEM_STRIP:
     case CID_ELEM_LINE:
         /* Stripcharts are line graphs with different options. */       
 #ifdef OLDLINES
-        elemPtr = Blt_LineElement(graphPtr, classId, hPtr);
+        elemPtr = Blt_Graph_LineElement(graphPtr, classId, hPtr);
 #else
-        elemPtr = Blt_LineElement2(graphPtr, classId, hPtr);
+        elemPtr = Blt_Graph_LineElement2(graphPtr, classId, hPtr);
 #endif
         break;
     case CID_ELEM_CONTOUR:
-        elemPtr = Blt_ContourElement(graphPtr, classId, hPtr);
+        elemPtr = Blt_Graph_ContourElement(graphPtr, classId, hPtr);
         break;
     default:
         return TCL_ERROR;
     }
     Blt_InitHashTable(&elemPtr->activeTable, BLT_ONE_WORD_KEYS);
     elemPtr->numActiveIndices = -1;
+    /* Establish the default configuration options first. */
     if (Blt_ConfigureComponentFromObj(interp, graphPtr->tkwin, 
-        elemPtr->obj.name, "Element", elemPtr->configSpecs, objc-3, objv+3,
+        elemPtr->obj.name, "Element", elemPtr->configSpecs, 0, NULL,
         (char *)elemPtr, 0) != TCL_OK) {
         DestroyElement(elemPtr);
         return TCL_ERROR;
     }
-    (*elemPtr->procsPtr->configProc) (graphPtr, elemPtr);
+    /* Then let the user configuration options override. */
+    if (Blt_ConfigureComponentFromObj(interp, graphPtr->tkwin, 
+        elemPtr->obj.name, "Element", elemPtr->configSpecs, objc-3, objv+3,
+        (char *)elemPtr, BLT_CONFIG_OBJV_ONLY) != TCL_OK) {
+        DestroyElement(elemPtr);
+        return TCL_ERROR;
+    }
+    if ((*elemPtr->procsPtr->configProc) (graphPtr, elemPtr) != TCL_OK) {
+        DestroyElement(elemPtr);
+        return TCL_ERROR;
+    }
     elemPtr->link = Blt_Chain_Append(graphPtr->elements.displayList, elemPtr);
-    graphPtr->flags |= CACHE_DIRTY;
-    Blt_EventuallyRedrawGraph(graphPtr);
-    elemPtr->flags |= MAP_ITEM;
+    graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+    Blt_Graph_EventuallyRedraw(graphPtr);
+    elemPtr->flags |= MAP_PENDING;
     graphPtr->flags |= RESET_AXES;
     Tcl_SetStringObj(Tcl_GetObjResult(interp), elemPtr->obj.name, -1);
     return TCL_OK;
 }
 
 void
-Blt_DestroyElementTags(Graph *graphPtr)
+Blt_Graph_DestroyElementTags(Graph *graphPtr)
 {
     Blt_Tags_Reset(&graphPtr->elements.tags);
 }
@@ -1941,27 +2214,23 @@ Blt_DestroyElementTags(Graph *graphPtr)
  *---------------------------------------------------------------------------
  */
 void
-Blt_DestroyElements(Graph *graphPtr)
+Blt_Graph_DestroyElements(Graph *graphPtr)
 {
     Blt_HashEntry *hPtr;
     Blt_HashSearch iter;
 
     for (hPtr = Blt_FirstHashEntry(&graphPtr->elements.nameTable, &iter);
-         hPtr != NULL; hPtr = Blt_NextHashEntry(&iter)) {
+         hPtr != NULL;  hPtr = Blt_NextHashEntry(&iter)) {
         Element *elemPtr;
 
         elemPtr = Blt_GetHashValue(hPtr);
         elemPtr->hashPtr = NULL;
         DestroyElement(elemPtr);
     }
-    Blt_DeleteHashTable(&graphPtr->elements.nameTable);
-    Blt_DeleteHashTable(&graphPtr->elements.bindTagTable);
-    Blt_Tags_Reset(&graphPtr->elements.tags);
-    Blt_Chain_Destroy(graphPtr->elements.displayList);
 }
 
 void
-Blt_ConfigureElements(Graph *graphPtr)
+Blt_Graph_ConfigureElements(Graph *graphPtr)
 {
     Blt_ChainLink link;
 
@@ -1975,25 +2244,24 @@ Blt_ConfigureElements(Graph *graphPtr)
 }
 
 void
-Blt_MapElements(Graph *graphPtr)
+Blt_Graph_MapElements(Graph *graphPtr)
 {
     Blt_ChainLink link;
 
     if (graphPtr->mode != BARS_INFRONT) {
-        Blt_ResetBarGroups(graphPtr);
+        Blt_Graph_ResetBarGroups(graphPtr);
     }
-    /* Map elements in the order that they are drawn. */
-    for (link = Blt_Chain_LastLink(graphPtr->elements.displayList); 
-         link != NULL; link = Blt_Chain_PrevLink(link)) {
+    for (link = Blt_Chain_FirstLink(graphPtr->elements.displayList); 
+         link != NULL; link = Blt_Chain_NextLink(link)) {
         Element *elemPtr;
 
         elemPtr = Blt_Chain_GetValue(link);
         if (IGNORE_ELEMENT(elemPtr)) {
             continue;
         }
-        if ((graphPtr->flags & MAP_ALL) || (elemPtr->flags & MAP_ITEM)) {
+        if ((graphPtr->flags & FULL_MAP) || (elemPtr->flags & MAP_PENDING)) {
             (*elemPtr->procsPtr->mapProc) (graphPtr, elemPtr);
-            elemPtr->flags &= ~MAP_ITEM;
+            elemPtr->flags &= ~MAP_PENDING;
         }
     }
 }
@@ -2001,7 +2269,7 @@ Blt_MapElements(Graph *graphPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_DrawElements --
+ * Blt_Graph_DrawElements --
  *
  *      Calls the individual element drawing routines for each element.
  *
@@ -2015,7 +2283,7 @@ Blt_MapElements(Graph *graphPtr)
  *---------------------------------------------------------------------------
  */
 void
-Blt_DrawElements(Graph *graphPtr, Drawable drawable)
+Blt_Graph_DrawElements(Graph *graphPtr, Drawable drawable)
 {
     Blt_ChainLink link;
 
@@ -2025,6 +2293,20 @@ Blt_DrawElements(Graph *graphPtr, Drawable drawable)
         Element *elemPtr;
 
         elemPtr = Blt_Chain_GetValue(link);
+        if ((elemPtr->state == STATE_DISABLED) && 
+            ((elemPtr->flags & HIDDEN) == 0)) {
+            (*elemPtr->procsPtr->drawNormalProc)(graphPtr, drawable, elemPtr);
+        }
+    }
+    /* Draw with respect to the stacking order. */
+    for (link = Blt_Chain_LastLink(graphPtr->elements.displayList); 
+         link != NULL; link = Blt_Chain_PrevLink(link)) {
+        Element *elemPtr;
+
+        elemPtr = Blt_Chain_GetValue(link);
+        if (elemPtr->state == STATE_DISABLED) {
+            continue;
+        }
         if ((elemPtr->flags & HIDDEN) == 0) {
             (*elemPtr->procsPtr->drawNormalProc)(graphPtr, drawable, elemPtr);
         }
@@ -2034,7 +2316,7 @@ Blt_DrawElements(Graph *graphPtr, Drawable drawable)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_DrawActiveElements --
+ * Blt_Graph_DrawActiveElements --
  *
  *      Calls the individual element drawing routines to display the active
  *      colors for each element.
@@ -2049,7 +2331,7 @@ Blt_DrawElements(Graph *graphPtr, Drawable drawable)
  *---------------------------------------------------------------------------
  */
 void
-Blt_DrawActiveElements(Graph *graphPtr, Drawable drawable)
+Blt_Graph_DrawActiveElements(Graph *graphPtr, Drawable drawable)
 {
     Blt_ChainLink link;
 
@@ -2067,7 +2349,7 @@ Blt_DrawActiveElements(Graph *graphPtr, Drawable drawable)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_ElementsToPostScript --
+ * Blt_Graph_ElementsToPostScript --
  *
  *      Generates PostScript output for each graph element in the element
  *      display list.
@@ -2075,7 +2357,7 @@ Blt_DrawActiveElements(Graph *graphPtr, Drawable drawable)
  *---------------------------------------------------------------------------
  */
 void
-Blt_ElementsToPostScript(Graph *graphPtr, Blt_Ps ps)
+Blt_Graph_ElementsToPostScript(Graph *graphPtr, Blt_Ps ps)
 {
     Blt_ChainLink link;
 
@@ -2089,19 +2371,20 @@ Blt_ElementsToPostScript(Graph *graphPtr, Blt_Ps ps)
         }
         /* Comment the PostScript to indicate the start of the element */
         Blt_Ps_Format(ps, "\n%% Element \"%s\"\n\n", elemPtr->obj.name);
-        (*elemPtr->procsPtr->printNormalProc) (graphPtr, ps, elemPtr);
+        (*elemPtr->procsPtr->psPrintNormalProc) (graphPtr, ps, elemPtr);
     }
 }
+
 
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_ActiveElementsToPostScript --
+ * Blt_Graph_ActiveElementsToPostScript --
  *
  *---------------------------------------------------------------------------
  */
 void
-Blt_ActiveElementsToPostScript( Graph *graphPtr, Blt_Ps ps)
+Blt_Graph_ActiveElementsToPostScript( Graph *graphPtr, Blt_Ps ps)
 {
     Blt_ChainLink link;
 
@@ -2113,11 +2396,129 @@ Blt_ActiveElementsToPostScript( Graph *graphPtr, Blt_Ps ps)
         if ((elemPtr->flags & (HIDDEN|ACTIVE)) == ACTIVE) {
             Blt_Ps_Format(ps, "\n%% Active Element \"%s\"\n\n", 
                 elemPtr->obj.name);
-            (*elemPtr->procsPtr->printActiveProc)(graphPtr, ps, elemPtr);
+            (*elemPtr->procsPtr->psPrintActiveProc)(graphPtr, ps, elemPtr);
         }
     }
 }
 
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_Graph_ElementsToPdf --
+ *
+ *      Prints graph element in the display list.
+ *
+ *---------------------------------------------------------------------------
+ */
+void
+Blt_Graph_ElementsToPdf(Graph *graphPtr, Blt_Pdf pdf)
+{
+    Blt_ChainLink link;
+
+    for (link = Blt_Chain_LastLink(graphPtr->elements.displayList); 
+         link != NULL; link = Blt_Chain_PrevLink(link)) {
+        Element *elemPtr;
+
+        elemPtr = Blt_Chain_GetValue(link);
+        if (elemPtr->procsPtr->pdfPrintNormalProc == NULL)  {
+            continue;
+        }
+        if (elemPtr->flags & HIDDEN) {
+            continue;
+        }
+        /* Comment the PostScript to indicate the start of the element */
+        Blt_Pdf_Format(pdf, "\n%% Element \"%s\"\n\n", elemPtr->obj.name);
+        (*elemPtr->procsPtr->pdfPrintNormalProc)(graphPtr, pdf, elemPtr);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_Graph_ActiveElementsToPdf --
+ *
+ *---------------------------------------------------------------------------
+ */
+void
+Blt_Graph_ActiveElementsToPdf(Graph *graphPtr, Blt_Pdf pdf)
+{
+    Blt_ChainLink link;
+
+    for (link = Blt_Chain_LastLink(graphPtr->elements.displayList); 
+         link != NULL; link = Blt_Chain_PrevLink(link)) {
+        Element *elemPtr;
+
+        elemPtr = Blt_Chain_GetValue(link);
+        if (elemPtr->procsPtr->pdfPrintActiveProc == NULL) {
+            continue;
+        }
+        if ((elemPtr->flags & (HIDDEN|ACTIVE)) == ACTIVE) {
+            Blt_Pdf_Format(pdf, "\n%% Active Element \"%s\"\n\n", 
+                elemPtr->obj.name);
+            (*elemPtr->procsPtr->pdfPrintActiveProc)(graphPtr, pdf, elemPtr);
+        }
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_Graph_ElementsToSvg --
+ *
+ *      Prints graph element in the display list.
+ *
+ *---------------------------------------------------------------------------
+ */
+void
+Blt_Graph_ElementsToSvg(Graph *graphPtr, Blt_Svg svg)
+{
+    Blt_ChainLink link;
+
+    for (link = Blt_Chain_LastLink(graphPtr->elements.displayList); 
+         link != NULL; link = Blt_Chain_PrevLink(link)) {
+        Element *elemPtr;
+
+        elemPtr = Blt_Chain_GetValue(link);
+        if (elemPtr->procsPtr->svgPrintNormalProc == NULL)  {
+            continue;
+        }
+        if (elemPtr->flags & HIDDEN) {
+            continue;
+        }
+        /* Comment the PostScript to indicate the start of the element */
+        Blt_Svg_Format(svg, "<!-- Element \"%s\" -->\n\n", elemPtr->obj.name);
+        (*elemPtr->procsPtr->svgPrintNormalProc)(graphPtr, svg, elemPtr);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_Graph_ActiveElementsToSvg --
+ *
+ *---------------------------------------------------------------------------
+ */
+void
+Blt_Graph_ActiveElementsToSvg(Graph *graphPtr, Blt_Svg svg)
+{
+    Blt_ChainLink link;
+
+    for (link = Blt_Chain_LastLink(graphPtr->elements.displayList); 
+         link != NULL; link = Blt_Chain_PrevLink(link)) {
+        Element *elemPtr;
+
+        elemPtr = Blt_Chain_GetValue(link);
+        if (elemPtr->procsPtr->svgPrintActiveProc == NULL) {
+            continue;
+        }
+        if ((elemPtr->flags & (HIDDEN|ACTIVE)) == ACTIVE) {
+            Blt_Svg_Format(svg, "\n%% Active Element \"%s\"\n\n", 
+                elemPtr->obj.name);
+            (*elemPtr->procsPtr->svgPrintActiveProc)(graphPtr, svg, elemPtr);
+        }
+    }
+}
 
 
 /*
@@ -2153,7 +2554,7 @@ ActiveClearOp(ClientData clientData, Tcl_Interp *interp, int objc,
         Blt_InitHashTable(&elemPtr->activeTable, BLT_ONE_WORD_KEYS);
         elemPtr->numActiveIndices = 0;
         elemPtr->flags |= (ACTIVE | ACTIVE_PENDING);
-        Blt_EventuallyRedrawGraph(graphPtr);
+        Blt_Graph_EventuallyRedraw(graphPtr);
     }
     return TCL_OK;
 }
@@ -2243,7 +2644,7 @@ ActiveSetOp(ClientData clientData, Tcl_Interp *interp, int objc,
     }
     elemPtr->flags |= (ACTIVE | ACTIVE_PENDING);
     elemPtr->numActiveIndices = elemPtr->activeTable.numEntries;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
@@ -2297,7 +2698,7 @@ ActiveToggleOp(ClientData clientData, Tcl_Interp *interp, int objc,
     }
     elemPtr->flags |= (ACTIVE | ACTIVE_PENDING);
     elemPtr->numActiveIndices = elemPtr->activeTable.numEntries;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
@@ -2343,7 +2744,7 @@ ActiveUnsetOp(ClientData clientData, Tcl_Interp *interp, int objc,
     }
     elemPtr->flags |= (ACTIVE | ACTIVE_PENDING);
     elemPtr->numActiveIndices = elemPtr->activeTable.numEntries;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
@@ -2443,14 +2844,14 @@ ActivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
             Blt_InitHashTable(&elemPtr->activeTable, BLT_ONE_WORD_KEYS);
             elemPtr->numActiveIndices = -1;
             elemPtr->flags |= ACTIVE | ACTIVE_PENDING;
-            Blt_EventuallyRedrawGraph(graphPtr);
+            Blt_Graph_EventuallyRedraw(graphPtr);
         }
     } else if (objc > 4) {
         int i;
         int numIndices;
         Element *elemPtr;
 
-        if (Blt_GetElement(NULL, graphPtr, objv[3], &elemPtr) != TCL_OK) {
+        if (Blt_Graph_GetElement(NULL, graphPtr, objv[3], &elemPtr) != TCL_OK) {
             return TCL_OK;              /* Can't find named tag or element.
                                          * Just ignore the request. */
         }
@@ -2472,13 +2873,13 @@ ActivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
         numIndices = elemPtr->activeTable.numEntries;
         elemPtr->numActiveIndices = numIndices;
         elemPtr->flags |= ACTIVE | ACTIVE_PENDING;
-        Blt_EventuallyRedrawGraph(graphPtr);
+        Blt_Graph_EventuallyRedraw(graphPtr);
     }
     return TCL_OK;
 }
 
 ClientData
-Blt_MakeElementTag(Graph *graphPtr, const char *tagName)
+Blt_Graph_MakeElementTag(Graph *graphPtr, const char *tagName)
 {
     Blt_HashEntry *hPtr;
     int isNew;
@@ -2523,7 +2924,7 @@ BindOp(ClientData clientData, Tcl_Interp *interp, int objc,
         return TCL_OK;
     }
     return Blt_ConfigureBindingsFromObj(interp, graphPtr->bindTable,
-        Blt_MakeElementTag(graphPtr, Tcl_GetString(objv[3])), 
+        Blt_Graph_MakeElementTag(graphPtr, Tcl_GetString(objv[3])), 
         objc - 4, objv + 4);
 }
 
@@ -2605,12 +3006,12 @@ CgetOp(ClientData clientData, Tcl_Interp *interp, int objc,
  */
 
 static Blt_ConfigSpec nearestSpecs[] = {
+    {BLT_CONFIG_CUSTOM, "-along", (char *)NULL, (char *)NULL,
+        (char *)NULL, Blt_Offset(NearestElement, along), 0, &alongOption},
     {BLT_CONFIG_PIXELS_NNEG, "-halo", (char *)NULL, (char *)NULL,
         (char *)NULL, Blt_Offset(NearestElement, halo), 0},
     {BLT_CONFIG_BOOLEAN, "-interpolate", (char *)NULL, (char *)NULL,
         (char *)NULL, Blt_Offset(NearestElement, mode), 0 }, 
-    {BLT_CONFIG_CUSTOM, "-along", (char *)NULL, (char *)NULL,
-        (char *)NULL, Blt_Offset(NearestElement, along), 0, &alongOption},
     {BLT_CONFIG_END, (char *)NULL, (char *)NULL, (char *)NULL,
         (char *)NULL, 0, 0}
 };
@@ -2625,7 +3026,7 @@ NearestOp(ClientData clientData, Tcl_Interp *interp, int objc,
     int i, x, y;
 
     if (graphPtr->flags & RESET_AXES) {
-        Blt_ResetAxes(graphPtr);
+        Blt_Graph_ResetAxes(graphPtr);
     }
     if (Tcl_GetIntFromObj(interp, objv[3], &x) != TCL_OK) {
         Tcl_AddErrorInfo(interp, "\n    (bad window x-coordinate)");
@@ -2680,7 +3081,7 @@ NearestOp(ClientData clientData, Tcl_Interp *interp, int objc,
                 if (IGNORE_ELEMENT(elemPtr)) {
                     continue;
                 }
-                if (elemPtr->flags & (HIDDEN|MAP_ITEM)) {
+                if (elemPtr->flags & (HIDDEN|MAP_PENDING)) {
                     continue;
                 }
                 (*elemPtr->procsPtr->nearestProc) (graphPtr, elemPtr, &nearest);
@@ -2699,7 +3100,7 @@ NearestOp(ClientData clientData, Tcl_Interp *interp, int objc,
             Element *elemPtr;
 
             elemPtr = Blt_Chain_GetValue(link);
-            if (elemPtr->flags & (HIDDEN|MAP_ITEM)) {
+            if (elemPtr->flags & (HIDDEN|MAP_PENDING)) {
                 continue;
             }
             (*elemPtr->procsPtr->nearestProc)(graphPtr, elemPtr, &nearest);
@@ -2792,7 +3193,7 @@ ClosestOp(ClientData clientData, Tcl_Interp *interp, int objc,
     int i, x, y;
 
     if (graphPtr->flags & RESET_AXES) {
-        Blt_ResetAxes(graphPtr);
+        Blt_Graph_ResetAxes(graphPtr);
     }
     if (Tcl_GetIntFromObj(interp, objv[3], &x) != TCL_OK) {
         Tcl_AddErrorInfo(interp, "\n    (bad window x-coordinate)");
@@ -2849,7 +3250,7 @@ ClosestOp(ClientData clientData, Tcl_Interp *interp, int objc,
                 if (IGNORE_ELEMENT(elemPtr)) {
                     continue;
                 }
-                if (elemPtr->flags & (HIDDEN|MAP_ITEM)) {
+                if (elemPtr->flags & (HIDDEN|MAP_PENDING)) {
                     continue;
                 }
                 (*elemPtr->procsPtr->nearestProc) (graphPtr, elemPtr, &nearest);
@@ -2869,7 +3270,7 @@ ClosestOp(ClientData clientData, Tcl_Interp *interp, int objc,
             Element *elemPtr;
 
             elemPtr = Blt_Chain_GetValue(link);
-            if (elemPtr->flags & (HIDDEN|MAP_ITEM)) {
+            if (elemPtr->flags & (HIDDEN|MAP_PENDING)) {
                 continue;
             }
             (*elemPtr->procsPtr->nearestProc)(graphPtr, elemPtr, &nearest);
@@ -2976,7 +3377,7 @@ ConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
         }
         if (Blt_ConfigModified(elemPtr->configSpecs, "-hide", (char *)NULL)) {
             graphPtr->flags |= RESET_AXES;
-            elemPtr->flags |= MAP_ITEM;
+            elemPtr->flags |= MAP_PENDING;
         }
         /* If data points or axes have changed, reset the axes (may affect
          * autoscaling) and recalculate the screen points of the element. */
@@ -2984,16 +3385,17 @@ ConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
         if (Blt_ConfigModified(elemPtr->configSpecs, "-*data", "-map*", "-x",
                 "-y", (char *)NULL)) {
             graphPtr->flags |= RESET_WORLD;
-            elemPtr->flags |= MAP_ITEM;
+            elemPtr->flags |= MAP_PENDING;
         }
         /* The new label may change the size of the legend */
         if (Blt_ConfigModified(elemPtr->configSpecs, "-label", (char *)NULL)) {
             graphPtr->flags |= (MAP_WORLD | REDRAW_WORLD);
         }
+            elemPtr->flags |= MAP_PENDING;
     }
     /* Update the pixmap if any configuration option changed */
-    graphPtr->flags |= CACHE_DIRTY;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    graphPtr->flags |= ELEMENT_CACHE_DIRTY | REDRAW_WORLD;
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
@@ -3022,7 +3424,7 @@ CutlineOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Element *elemPtr;
     Segment2d cutline;
 
-    if (Blt_GetElement(interp, graphPtr, objv[3], &elemPtr) != TCL_OK) {
+    if (Blt_Graph_GetElement(interp, graphPtr, objv[3], &elemPtr) != TCL_OK) {
         return TCL_ERROR;               /* Can't find named element */
     }
     if (elemPtr->obj.classId != CID_ELEM_CONTOUR) {
@@ -3040,7 +3442,7 @@ CutlineOp(ClientData clientData, Tcl_Interp *interp, int objc,
         (Blt_GetVectorFromObj(interp, objv[9], &yv) != TCL_OK))  {
         return TCL_ERROR;               /* Unknown vectors. */
     }
-    Blt_ContourCutline(elemPtr, &cutline,  xv, yv);
+    Blt_Graph_ContourCutline(elemPtr, &cutline,  xv, yv);
     return TCL_OK;
 }
 
@@ -3083,7 +3485,7 @@ DeactivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
             elemPtr->numActiveIndices = -1;
         }
     }
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
@@ -3142,7 +3544,7 @@ DeleteOp(ClientData clientData, Tcl_Interp *interp, int objc,
         elemPtr = Blt_GetHashValue(hPtr);
         DestroyElement(elemPtr);
         graphPtr->flags |= RESET_WORLD;
-        Blt_EventuallyRedrawGraph(graphPtr);
+        Blt_Graph_EventuallyRedraw(graphPtr);
     }
     Blt_DeleteHashTable(&selected);
     return TCL_OK;
@@ -3200,7 +3602,7 @@ FindOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Element *elemPtr;
     Graph *graphPtr = clientData;
 
-    if (Blt_GetElement(interp, graphPtr, objv[3], &elemPtr) != TCL_OK) {
+    if (Blt_Graph_GetElement(interp, graphPtr, objv[3], &elemPtr) != TCL_OK) {
         return TCL_ERROR;               /* Can't find named element */
     }
     if (objc == 7) {
@@ -3286,13 +3688,12 @@ GetOp(ClientData clientData, Tcl_Interp *interp, int objc,
 
     string = Tcl_GetString(objv[3]);
     if ((string[0] == 'c') && (strcmp(string, "current") == 0)) {
-        GraphObj *objPtr;
+        GraphObject *objPtr;
 
         objPtr = Blt_GetCurrentItem(graphPtr->bindTable);
         /* Report only on elements. */
-        if ((objPtr != NULL) && (!objPtr->deleted) &&
-            (objPtr->classId >= CID_ELEM_BAR) &&
-            (objPtr->classId <= CID_ELEM_STRIP)) {
+        if ((objPtr != NULL) && (!objPtr->isDeleted) &&
+            (objPtr->classId & CID_ELEM_MASK)) {
             Tcl_SetStringObj(Tcl_GetObjResult(interp), objPtr->name, -1);
         }
     }
@@ -3377,7 +3778,7 @@ LowerOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Blt_Chain_Destroy(chain);
     Tcl_SetObjResult(interp, DisplayListObj(graphPtr));
     graphPtr->flags |= RESET_WORLD;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
@@ -3501,7 +3902,7 @@ RaiseOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Blt_Chain_Destroy(chain);
     Tcl_SetObjResult(interp, DisplayListObj(graphPtr));
     graphPtr->flags |= RESET_WORLD;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
@@ -3578,7 +3979,7 @@ ShowOp(ClientData clientData, Tcl_Interp *interp, int objc,
         elemPtr->link = link;
     }
     graphPtr->flags |= RESET_WORLD;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     Tcl_SetObjResult(interp, DisplayListObj(graphPtr));
     return TCL_OK;
  error:
@@ -4168,7 +4569,7 @@ static int numElemOps = sizeof(elemOps) / sizeof(Blt_OpSpec);
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_ElementOp --
+ * Blt_Graph_ElementOp --
  *
  *      This procedure is invoked to process the TCL command that
  *      corresponds to a widget managed by this module.  See the user
@@ -4183,7 +4584,7 @@ static int numElemOps = sizeof(elemOps) / sizeof(Blt_OpSpec);
  *---------------------------------------------------------------------------
  */
 int
-Blt_ElementOp(Graph *graphPtr, Tcl_Interp *interp, int objc,
+Blt_Graph_ElementOp(Graph *graphPtr, Tcl_Interp *interp, int objc,
               Tcl_Obj *const *objv, ClassId classId)
 {
     void *ptr;
@@ -4208,7 +4609,7 @@ Blt_ElementOp(Graph *graphPtr, Tcl_Interp *interp, int objc,
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_GraphExtents --
+ * Blt_Graph_Extents --
  *
  *      Generates a bounding box representing the plotting area of the
  *      graph. This data structure is used to clip the points and line
@@ -4229,7 +4630,7 @@ Blt_ElementOp(Graph *graphPtr, Tcl_Interp *interp, int objc,
  *---------------------------------------------------------------------------
  */
 void
-Blt_GraphExtents(void *ptr, Region2d *r)
+Blt_Graph_Extents(void *ptr, Region2d *r)
 {
     Element *elemPtr = (Element *)ptr;
     Graph *graphPtr;
@@ -4251,7 +4652,7 @@ Blt_GraphExtents(void *ptr, Region2d *r)
 }
 
 Element *
-Blt_NearestElement(Graph *graphPtr, int x, int y)
+Blt_Graph_NearestElement(Graph *graphPtr, int x, int y)
 {
     NearestElement nearest;
     Blt_ChainLink link;
@@ -4269,7 +4670,7 @@ Blt_NearestElement(Graph *graphPtr, int x, int y)
         Element *elemPtr;
 
         elemPtr = Blt_Chain_GetValue(link);
-        if (elemPtr->flags & (HIDDEN|MAP_ITEM)) {
+        if (elemPtr->flags & (HIDDEN|MAP_PENDING)) {
             continue;
         }
         (*elemPtr->procsPtr->nearestProc)(graphPtr, elemPtr, &nearest);
@@ -4281,29 +4682,2405 @@ Blt_NearestElement(Graph *graphPtr, int x, int y)
     return NULL;
 }
 
-void
-Blt_RemoveIsoline(Element *elemPtr, Isoline *isoPtr)
-{
-    Blt_HashEntry *hPtr;
+#ifdef WIN32
 
-    hPtr = Blt_FindHashEntry(&elemPtr->isoTable, (char *)isoPtr);
-    if (hPtr != NULL) {
-        Blt_DeleteHashEntry(&elemPtr->isoTable, hPtr);
-    }
-    Blt_EventuallyRedrawGraph(elemPtr->obj.graphPtr);
-}
-
-void
-Blt_AddIsoline(Element *elemPtr, Isoline *isoPtr)
+/* 
+ * DrawCircleSymbols --
+ *
+ *      Draws the symbols of the trace as circles.  The outlines of circles
+ *      are drawn after circles are filled.  This is speed tradeoff: drawn
+ *      many circles at once, or drawn one symbol at a time.
+ *
+ *      Symbols are only drawn at the knots of the trace (i.e. original
+ *      points, not generated).  The "play" function can limit what circles
+ *      are drawn.
+ *
+ */
+static void
+DrawCircleSymbols(Graph *graphPtr, Drawable drawable, ElementTrace *tracePtr, 
+                  Symbol *symbolPtr, int size)
 {
-    Blt_HashEntry *hPtr;
-    int isNew;
+    HBRUSH brush, oldBrush;
+    HPEN pen, oldPen;
+    HDC dc;
+    TkWinDCState state;
+    int r;
+    TracePoint *p;
+    GC fillGC, outlineGC;
     
-    hPtr = Blt_CreateHashEntry(&elemPtr->isoTable, (char *)isoPtr, &isNew);
-    if (isNew) {
-        Blt_SetHashValue(hPtr, isoPtr);
+    fillGC = symbolPtr->fillGC;
+    outlineGC = symbolPtr->outlineGC;
+    if (tracePtr->elemPtr->state == STATE_DISABLED) {
+        fillGC = symbolPtr->disabledFillGC;
+        outlineGC = symbolPtr->disabledOutlineGC;
     }
-    Blt_EventuallyRedrawGraph(elemPtr->obj.graphPtr);
+    r = (int)ceil(size * 0.5);
+    if (drawable == None) {
+        return;                         /* Huh? */
+    }
+    if ((fillGC == NULL) && (symbolPtr->outlineWidth == 0)) {
+        return;
+    }
+    dc = TkWinGetDrawableDC(graphPtr->display, drawable, &state);
+    /* SetROP2(dc, tkpWinRopModes[symbolPtr->fillGC->function]); */
+    if (symbolPtr->fillGC != NULL) {
+        brush = CreateSolidBrush(fillGC->foreground);
+    } else {
+        brush = GetStockBrush(NULL_BRUSH);
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        pen = Blt_GCToPen(dc, outlineGC);
+    } else {
+        pen = GetStockPen(NULL_PEN);
+    }
+    oldPen = SelectPen(dc, pen);
+    oldBrush = SelectBrush(dc, brush);
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        int rx, ry;
+
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        if (!PLAYING(tracePtr, p->index)) {
+            continue;
+        }
+        rx = ROUND(p->x);
+        ry = ROUND(p->y);
+        Ellipse(dc, rx - r, ry - r, rx + r + 1, ry + r + 1);
+    }
+    DeleteBrush(SelectBrush(dc, oldBrush));
+    DeletePen(SelectPen(dc, oldPen));
+    TkWinReleaseDrawableDC(drawable, dc, &state);
+}
+
+#else
+
+/* 
+ * DrawCircleSymbols --
+ *
+ *      Draws the symbols of the trace as circles.  The outlines of circles
+ *      are drawn after circles are filled.  This is speed tradeoff: draw
+ *      many circles at once, or drawn one symbol at a time.
+ *
+ *      Symbols are only drawn at the knots of the trace (i.e. original
+ *      points, not generated).  The "play" function can limit what circles
+ *      are drawn.
+ *
+ */
+static void
+DrawCircleSymbols(Graph *graphPtr, Drawable drawable, ElementTrace *tracePtr, 
+                  Symbol *symbolPtr, int size)
+{
+    XArc *arcs;
+    TracePoint *p;
+    int r, s;
+    size_t numMax, numReq, count;
+    GC fillGC, outlineGC;
+    
+    fillGC = symbolPtr->fillGC;
+    outlineGC = symbolPtr->outlineGC;
+    if (tracePtr->elemPtr->state == STATE_DISABLED) {
+        fillGC = symbolPtr->disabledFillGC;
+        outlineGC = symbolPtr->disabledOutlineGC;
+    }
+
+    numReq = tracePtr->numPoints;
+    numMax = MAX_DRAWARCS(graphPtr->display);
+    if ((numMax == 0) || (numMax > numReq)) {
+        numMax = numReq;
+    }
+    arcs = Blt_Malloc(numMax * sizeof(XArc));
+    if (arcs == NULL) {
+        return;
+    }
+    r = (int)ceil(size * 0.5);
+    s = r + r;
+    count = 0;                          /* Counter for arcs. */
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        if (!PLAYING(tracePtr, p->index)) {
+            continue;
+        }
+        arcs[count].x = ROUND(p->x - r);
+        arcs[count].y = ROUND(p->y - r);
+        arcs[count].width = (unsigned short)s;
+        arcs[count].height = (unsigned short)s;
+        arcs[count].angle1 = 0;
+        arcs[count].angle2 = 23040;
+        count++;
+        if (count >= numMax) {
+            if (symbolPtr->fillGC != NULL) {
+                XFillArcs(graphPtr->display, drawable, fillGC, arcs, count);
+            }
+            if (symbolPtr->outlineWidth > 0) {
+                XDrawArcs(graphPtr->display, drawable, outlineGC, arcs, count);
+            }
+            count = 0;
+        }
+    }
+    if (count > 0) {
+        if (symbolPtr->fillGC != NULL) {
+            XFillArcs(graphPtr->display, drawable, fillGC, arcs, count);
+        }
+        if (symbolPtr->outlineWidth > 0) {
+            XDrawArcs(graphPtr->display, drawable, outlineGC, arcs, count);
+        }
+    }
+    Blt_Free(arcs);
+}
+
+#endif
+
+/* 
+ * DrawSquareSymbols --
+ *
+ *      Draws the symbols of the trace as squares.  The outlines of squares
+ *      are drawn after squares are filled.  This is speed tradeoff: draw
+ *      many squares at once, or drawn one symbol at a time.
+ *
+ *      Symbols are only drawn at the knots of the trace (i.e. original
+ *      points, not generated).  The "play" function can limit what squares
+ *      are drawn.
+ *
+ */
+static void
+DrawSquareSymbols(Graph *graphPtr, Drawable drawable, ElementTrace *tracePtr, 
+                  Symbol *symbolPtr, int size)
+{
+    XRectangle *rectangles;
+    TracePoint *p;
+    size_t numMax, numReq, count;
+    double r, o, a;
+    int s;
+    GC fillGC, outlineGC;
+    
+    fillGC = symbolPtr->fillGC;
+    outlineGC = symbolPtr->outlineGC;
+    if (tracePtr->elemPtr->state == STATE_DISABLED) {
+        fillGC = symbolPtr->disabledFillGC;
+        outlineGC = symbolPtr->disabledOutlineGC;
+    }
+
+    numReq = tracePtr->numPoints;
+    numMax = MAX_DRAWRECTANGLES(graphPtr->display);
+    if ((numMax == 0) || (numMax > numReq)) {
+        numMax = numReq;
+    } 
+    rectangles = Blt_Malloc(numMax * sizeof(XRectangle));
+    if (rectangles == NULL) {
+        return;
+    }
+
+    r = size * 0.5;
+    a = r * COS45;
+    o = r * SIN45;
+    s = ROUND(a + o);
+    
+    count = 0;                          /* Counter for rectangles. */
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        if (!PLAYING(tracePtr, p->index)) {
+            continue;
+        }
+        rectangles[count].x = ROUND(p->x - o);
+        rectangles[count].y = ROUND(p->y - o);
+        rectangles[count].width = s;
+        rectangles[count].height = s;
+        count++;
+        if (count >= numMax) {
+            if (fillGC != NULL) {
+                XFillRectangles(graphPtr->display, drawable, fillGC,
+                                rectangles, count);
+            }
+            if (symbolPtr->outlineWidth > 0) {
+                XDrawRectangles(graphPtr->display, drawable, outlineGC,
+                                rectangles, count);
+            }
+            count = 0;
+        }
+    }
+    if (count > 0) {
+        if (symbolPtr->fillGC != NULL) {
+            XFillRectangles(graphPtr->display, drawable, fillGC, rectangles,
+                            count);
+        }
+        if (symbolPtr->outlineWidth > 0) {
+            XDrawRectangles(graphPtr->display, drawable, outlineGC, rectangles,
+                            count);
+        }
+    }
+    Blt_Free(rectangles);
+}
+
+/* 
+ * DrawSkinnyCrossPlusSymbols --
+ *
+ *      Draws the symbols of the trace as single line crosses or pluses.  
+ *
+ *      Symbols are only drawn at the knots of the trace (i.e. original
+ *      points, not generated).  The "play" function can limit what symbols
+ *      are drawn.
+ */
+static void
+DrawSkinnyCrossPlusSymbols(Graph *graphPtr, Drawable drawable,
+                           ElementTrace *tracePtr, Symbol *symbolPtr, int size)
+{
+    TracePoint *p;
+    XPoint pattern[4];                  /* Template for polygon symbols */
+    XSegment *segments;
+    size_t numMax, numReq, count;
+    int r;
+    GC outlineGC;
+    
+    outlineGC = symbolPtr->outlineGC;
+    if (tracePtr->elemPtr->state == STATE_DISABLED) {
+        outlineGC = symbolPtr->disabledOutlineGC;
+    }
+
+    /* Two line segments for each point in the trace. */
+    numReq = tracePtr->numPoints * 2;
+    /* Limit the size of the segment array to the maximum request size of
+     * the X11 server. */
+    numMax = MAX_DRAWSEGMENTS(graphPtr->display);
+    numMax &= ~0x1;             /* Max # segments must be even. */
+    if ((numMax == 0) || (numMax > numReq)) {
+        numMax = numReq;
+    }
+    segments = Blt_Malloc(numMax * sizeof(XSegment));
+    if (segments == NULL) {
+        return;
+    }
+    r = (int)(size * 0.5);
+    if (symbolPtr->type == SYMBOL_SCROSS) {
+        int o;
+        
+        o = (int)ROUND((double)r * COS45);
+        pattern[3].y = pattern[2].x = pattern[0].x = pattern[0].y = -o;
+        pattern[3].x = pattern[2].y = pattern[1].y = pattern[1].x = o;
+        pattern[3].y -= 1;
+        pattern[3].x += 1;
+        pattern[1].x += 1;
+        pattern[1].y += 1;
+    } else {
+        pattern[0].y = pattern[1].y = pattern[2].x = pattern[3].x = 0;
+        pattern[0].x = pattern[2].y = -r;
+        pattern[1].x = pattern[3].y = r;
+    }
+    count = 0;                          /* Counter for segments. */
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        if (!PLAYING(tracePtr, p->index)) {
+            continue;
+        }
+        segments[count].x1 = ROUND(pattern[0].x + p->x);
+        segments[count].y1 = ROUND(pattern[0].y + p->y);
+        segments[count].x2 = ROUND(pattern[1].x + p->x);
+        segments[count].y2 = ROUND(pattern[1].y + p->y);
+    count++;
+        segments[count].x1 = ROUND(pattern[2].x + p->x);
+        segments[count].y1 = ROUND(pattern[2].y + p->y);
+        segments[count].x2 = ROUND(pattern[3].x + p->x);
+        segments[count].y2 = ROUND(pattern[3].y + p->y);
+        count++;
+        if (count >= numMax) {
+            XDrawSegments(graphPtr->display, drawable, outlineGC, segments,
+                          count);
+            count = 0;
+        }
+    }
+    if (count > 0) {
+        XDrawSegments(graphPtr->display, drawable, outlineGC, segments, count);
+    }
+    Blt_Free(segments);
+}
+
+static void
+TrianglePattern(double r, Point2d *pattern)
+{
+    double o, a;
+
+    a = r * COS30;
+    o = r * SIN30;
+    r = ROUND(r);
+    a = ROUND(a);
+    o = ROUND(o);
+        
+    /*
+     *
+     *                      The triangle symbol is a closed polygon
+     *           0,3         of 3 points. The diagram to the left
+     *                      represents the positions of the points
+     *           x,y        which are computed below. The extra
+     *                      (fourth) point connects the first and
+     *      2           1   last points.
+     *
+     */
+    pattern[3].x = pattern[0].x = 0;
+    pattern[3].y = pattern[0].y = -r;
+    pattern[1].x = a;
+    pattern[2].y = pattern[1].y = o;
+    pattern[2].x = -a;
+}
+
+static void
+ArrowPattern(double r, Point2d *pattern)
+{
+    double o, a;
+
+    a = r * COS30;
+    o = r * SIN30;
+    r = ROUND(r);
+    a = ROUND(a);
+    o = ROUND(o);
+        
+    /*
+     *
+     *                      The triangle symbol is a closed polygon
+     *           0,3         of 3 points. The diagram to the left
+     *                      represents the positions of the points
+     *           x,y        which are computed below. The extra
+     *                      (fourth) point connects the first and
+     *      2           1   last points.
+     *
+     */
+    
+    pattern[3].x = pattern[0].x = 0;
+    pattern[3].y = pattern[0].y = r;
+    pattern[1].x = a;
+    pattern[2].y = pattern[1].y = -o;
+    pattern[2].x = -a;
+}
+
+static void
+DiamondPattern(double r, Point2d *pattern)
+{
+    /*
+     *
+     *                      The diamond symbol is a closed polygon
+     *            1         of 4 points. The diagram to the left
+     *                      represents the positions of the points
+     *       0,4 x,y  2     which are computed below. The extra
+     *                      (fifth) point connects the first and
+     *            3         last points.
+     *
+     */
+    pattern[1].y = pattern[0].x = -r;
+    pattern[2].y = pattern[3].x = pattern[0].y = pattern[1].x = 0;
+    pattern[3].y = pattern[2].x = r;
+}
+    
+static void
+PlusPattern(double r, Point2d *pattern)
+{
+    double s, o;
+    double cosTheta, theta;
+
+    s = r * 0.2;
+    cosTheta = s / r;
+    theta = acos(cosTheta);
+    o = r * sin(theta);
+    
+    r = ROUND(r);
+    s = ROUND(s);
+    o = ROUND(o);
+    
+    /*
+     *
+     *          2   3       The plus/cross symbol is a closed polygon
+     *                      of 12 points. The diagram to the left
+     *    0,12  1   4    5  represents the positions of the points
+     *           x,y        which are computed below. The extra
+     *     11  10   7    6  (thirteenth) point connects the first and
+     *                      last points.
+     *          9   8
+     */
+    pattern[0].x = pattern[11].x = pattern[12].x = -o;
+    pattern[2].x = pattern[1].x = pattern[10].x = pattern[9].x = -s;
+    pattern[3].x = pattern[4].x = pattern[7].x = pattern[8].x = s;
+    pattern[5].x = pattern[6].x = o;
+    pattern[2].y = pattern[3].y = -o;
+    pattern[0].y = pattern[1].y = pattern[4].y = pattern[5].y =
+        pattern[12].y = -s;
+    pattern[11].y = pattern[10].y = pattern[7].y = pattern[6].y = s;
+    pattern[9].y = pattern[8].y = o;
+
+}
+
+static void
+DrawCrossPlusSymbols(Graph *graphPtr, Drawable drawable,
+                     ElementTrace *tracePtr, Symbol *symbolPtr, int size)
+{
+    TracePoint *p;
+    XPoint polygon[13];
+    Point2d pattern[13];
+    GC fillGC, outlineGC;
+    double r;
+    
+    fillGC = symbolPtr->fillGC;
+    outlineGC = symbolPtr->outlineGC;
+    if (tracePtr->elemPtr->state == STATE_DISABLED) {
+        fillGC = symbolPtr->disabledFillGC;
+        outlineGC = symbolPtr->disabledOutlineGC;
+    }
+    r = size * 0.5;
+    PlusPattern(r, pattern);
+    if (symbolPtr->type == SYMBOL_CROSS) {
+        int i;
+
+        /* For the cross symbol, rotate the points by 45 degrees. */
+        for (i = 0; i < 12; i++) {
+            double dx, dy;
+            
+            dx = (double)pattern[i].x * M_SQRT1_2;
+            dy = (double)pattern[i].y * M_SQRT1_2;
+            pattern[i].x = ROUND(dx - dy);
+            pattern[i].y = ROUND(dx + dy);
+        }
+        pattern[12] = pattern[0];
+    }
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        int rx, ry;
+        int i;
+
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        if (!PLAYING(tracePtr, p->index)) {
+            continue;
+        }
+        rx = ROUND(p->x);
+        ry = ROUND(p->y);
+        for (i = 0; i < 13; i++) {
+            polygon[i].x = pattern[i].x + rx;
+            polygon[i].y = pattern[i].y + ry;
+        }
+        if (symbolPtr->fillGC != NULL) {
+            XFillPolygon(graphPtr->display, drawable, fillGC, polygon, 13,
+                         Complex, CoordModeOrigin);
+        }
+        if (symbolPtr->outlineWidth > 0) {
+            XDrawLines(graphPtr->display, drawable, outlineGC, polygon, 13,
+                       CoordModeOrigin);
+        }
+    }
+}
+
+static void
+HexagonPattern(double r, Point2d *pattern)
+{
+    double o, a;
+
+    /* 
+     *                a    b
+     *
+     *             g           c    
+     *
+     *                e    d 
+     */
+
+    o = SIN30 * r; 
+   a = COS30 * r;
+    pattern[0].x = -o;  pattern[0].y = -a;
+    pattern[1].x =  o;  pattern[1].y = -a;
+    pattern[2].x =  r;  pattern[2].y =  0;
+    pattern[3].x =  o;  pattern[3].y =  a;
+    pattern[4].x = -o;  pattern[4].y =  a;
+    pattern[5].x = -r;  pattern[5].y =  0;
+    pattern[6] = pattern[0];
+}
+
+static void
+DrawHexagonSymbols(Graph *graphPtr, Drawable drawable, ElementTrace *tracePtr, 
+                   Symbol *symbolPtr, int size)
+{
+    Point2d pattern[7];
+    TracePoint *p;
+    GC fillGC, outlineGC;
+    double r;
+
+    r = size * 0.5;
+    HexagonPattern(r, pattern);
+
+    fillGC = symbolPtr->fillGC;
+    outlineGC = symbolPtr->outlineGC;
+    if (tracePtr->elemPtr->state == STATE_DISABLED) {
+        fillGC = symbolPtr->disabledFillGC;
+        outlineGC = symbolPtr->disabledOutlineGC;
+    }
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        XPoint polygon[7];
+        int i;
+
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        if (!PLAYING(tracePtr, p->index)) {
+            continue;
+        }
+        for (i = 0; i < 7; i++) {
+            polygon[i].x = ROUND(pattern[i].x + p->x);
+            polygon[i].y = ROUND(pattern[i].y + p->y);
+        }
+        if (symbolPtr->fillGC != NULL) {
+            XFillPolygon(graphPtr->display, drawable, fillGC, polygon, 6,
+                         Complex, CoordModeOrigin);
+        }
+        if (symbolPtr->outlineWidth > 0) {
+            XDrawLines(graphPtr->display, drawable, outlineGC, polygon, 7,
+                       CoordModeOrigin);
+        }
+    }
+}
+
+static void
+StarPattern(double r, Point2d *pattern)
+{
+    double la ,ld, lb, lc, nf, an, ae, ag, as, se;
+
+    /* 
+     *                  b
+     *
+     *                     
+     *       j      k   l   c       d
+     * 
+     *                  a   m  
+     *             i    s     e
+     *
+     *                  g
+     *
+     *          h       n       f   
+     */
+    la = COS72 * r;
+    ld = SIN72 * r;
+    lb = r - la;
+    lc = TAN18 * lb;  
+    nf = SIN36 * r;
+    an = COS36 * r;
+    ae = ag = 2*lc;
+    as = COS72 * ae;
+    se = SIN72 * ae;
+
+    pattern[0].x = -ld; pattern[0].y = -la;
+    pattern[1].x = -lc; pattern[1].y = -la;
+    pattern[2].x = 0;   pattern[2].y = -r;
+    pattern[3].x = lc;  pattern[3].y = -la;
+    pattern[4].x = ld;  pattern[4].y = -la;
+    pattern[5].x = se;  pattern[5].y = as;
+    pattern[6].x = nf;  pattern[6].y = an;
+    pattern[7].x = 0;   pattern[7].y = ag;
+    pattern[8].x = -nf; pattern[8].y = an;
+    pattern[9].x = -se; pattern[9].y = as;
+    pattern[10].x = -ld; pattern[10].y = -la;
+}
+
+static void
+DrawStarSymbols(Graph *graphPtr, Drawable drawable, ElementTrace *tracePtr, 
+                Symbol *symbolPtr, int size)
+{
+    Point2d pattern[11];
+    TracePoint *p;
+    GC fillGC, outlineGC;
+    double r;
+
+    r = size * 0.5;
+    StarPattern(r, pattern);
+
+    fillGC = symbolPtr->fillGC;
+    outlineGC = symbolPtr->outlineGC;
+    if (tracePtr->elemPtr->state == STATE_DISABLED) {
+        fillGC = symbolPtr->disabledFillGC;
+        outlineGC = symbolPtr->disabledOutlineGC;
+    }
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        XPoint polygon[11];
+        int i;
+
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        if (!PLAYING(tracePtr, p->index)) {
+            continue;
+        }
+        for (i = 0; i < 11; i++) {
+            polygon[i].x = ROUND(pattern[i].x + p->x);
+            polygon[i].y = ROUND(pattern[i].y + p->y);
+        }
+        if (symbolPtr->fillGC != NULL) {
+            XFillPolygon(graphPtr->display, drawable, fillGC, polygon, 10,
+                         Complex, CoordModeOrigin);
+        }
+        if (symbolPtr->outlineWidth > 0) {
+            XDrawLines(graphPtr->display, drawable, outlineGC, polygon, 11,
+                       CoordModeOrigin);
+        }
+    }
+}
+
+static void
+DrawArrowTriangleSymbols(Graph *graphPtr, Drawable drawable,
+                         ElementTrace *tracePtr, Symbol *symbolPtr, int size)
+{
+    Point2d pattern[4];
+    TracePoint *p;
+    GC fillGC, outlineGC;
+    double r;
+
+    fillGC = symbolPtr->fillGC;
+    outlineGC = symbolPtr->outlineGC;
+    if (tracePtr->elemPtr->state == STATE_DISABLED) {
+        fillGC = symbolPtr->disabledFillGC;
+        outlineGC = symbolPtr->disabledOutlineGC;
+    }
+
+    /*
+     *
+     *                      The triangle symbol is a closed polygon
+     *           0,3        of 3 points. The diagram to the left
+     *                      represents the positions of the points
+     *           x,y        which are computed below. The extra
+     *                      (fourth) point connects the first and
+     *      2           1   last points.
+     *
+     */
+    r = size * 0.5;
+    if (symbolPtr->type == SYMBOL_ARROW) {
+        ArrowPattern(r, pattern);
+    } else {
+        TrianglePattern(r, pattern);
+    }
+    pattern[3] = pattern[0];
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        XPoint polygon[4];
+        int i;
+
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        if (!PLAYING(tracePtr, p->index)) {
+            continue;
+        }
+        for (i = 0; i < 4; i++) {
+            polygon[i].x = ROUND(pattern[i].x + p->x);
+            polygon[i].y = ROUND(pattern[i].y + p->y);
+        }
+        if (symbolPtr->fillGC != NULL) {
+            XFillPolygon(graphPtr->display, drawable, fillGC, polygon, 4,
+                         Complex, CoordModeOrigin);
+        }
+        if (symbolPtr->outlineWidth > 0) {
+            XDrawLines(graphPtr->display, drawable, outlineGC, polygon, 4,
+                       CoordModeOrigin);
+        }
+    }
 }
 
 
+static void
+DrawDiamondSymbols(Graph *graphPtr, Drawable drawable, ElementTrace *tracePtr, 
+                   Symbol *symbolPtr, int size)
+{
+    TracePoint *p;
+    Point2d pattern[5];
+    GC fillGC, outlineGC;
+    double r;
+    
+    fillGC = symbolPtr->fillGC;
+    outlineGC = symbolPtr->outlineGC;
+    if (tracePtr->elemPtr->state == STATE_DISABLED) {
+        fillGC = symbolPtr->disabledFillGC;
+        outlineGC = symbolPtr->disabledOutlineGC;
+    }
+    r = size * 0.5;
+    DiamondPattern(r, pattern);
+    pattern[4] = pattern[0];
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        XPoint polygon[5];
+        int i;
+
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        if (!PLAYING(tracePtr, p->index)) {
+            continue;
+        }
+        for (i = 0; i < 5; i++) {
+            polygon[i].x = ROUND(pattern[i].x + p->x);
+            polygon[i].y = ROUND(pattern[i].y + p->y);
+        }
+        if (symbolPtr->fillGC != NULL) {
+            XFillPolygon(graphPtr->display, drawable, fillGC, polygon, 5,
+                         Complex, CoordModeOrigin);
+        }
+        if (symbolPtr->outlineWidth > 0) {
+            XDrawLines(graphPtr->display, drawable, outlineGC, polygon, 5,
+                       CoordModeOrigin);
+        }
+    } 
+}
+
+static void
+ChangeColors(Pict *srcPtr, XColor *bgColor, XColor *fgColor) 
+{
+    Blt_Pixel fg, bg;
+    int y;
+    Blt_Pixel *srcRowPtr;
+    
+    fg.u32 = Blt_XColorToPixel(fgColor);
+    bg.u32 = Blt_XColorToPixel(bgColor);
+
+    if (srcPtr->flags & BLT_PIC_PREMULT_COLORS) {
+        Blt_UnmultiplyColors(srcPtr);
+    }
+    srcRowPtr = srcPtr->bits;
+    for (y = 0; y < srcPtr->height; y++) {
+        Blt_Pixel *sp, *send;
+        
+        for (sp = srcRowPtr, send = sp + srcPtr->width; sp < send; sp++) {
+            if (sp->Alpha == 0x0) {
+                continue;
+            }
+            if (sp->Red == 0x00) {
+                sp->u32 = fg.u32;
+            } else {
+                sp->u32 = bg.u32;
+            }
+        }
+        srcRowPtr += srcPtr->pixelsPerRow;
+    }
+}
+    
+static void
+DrawImageSymbols(Graph *graphPtr, Drawable drawable, ElementTrace *tracePtr, 
+                 Symbol *symbolPtr, int size)
+{
+    int w, h;
+    int dx, dy;
+    TracePoint *p;
+    Pict *srcPtr, *iconPtr;
+    Blt_Painter painter;
+    double xScale, yScale, scale, s;
+    /* Set line and foreground attributes */
+
+    srcPtr = Blt_GetPictureFromTkImage(graphPtr->interp, symbolPtr->tkImage);
+    painter = Blt_GetPainter(graphPtr->tkwin, 1.0);
+    if (srcPtr->flags & BLT_PIC_BITMAP) {
+        Pict *destPtr;
+
+        if (srcPtr->flags & BLT_PIC_DISPOSABLE) {
+            destPtr = srcPtr;
+        } else {
+            destPtr = Blt_ClonePicture(srcPtr);
+            destPtr->flags |= BLT_PIC_DISPOSABLE;
+        }
+        if (tracePtr->elemPtr->state == STATE_DISABLED) {
+           ChangeColors(destPtr, tracePtr->penPtr->disabledColor,
+                        tracePtr->penPtr->disabledColor);
+        } else {
+            ChangeColors(destPtr, symbolPtr->fillColor,
+                         symbolPtr->outlineColor);
+        }
+        srcPtr = destPtr;
+    } 
+    s = (double)size;
+    xScale = s / srcPtr->width;
+    yScale = s / srcPtr->height;
+    scale = MIN(xScale, yScale);
+    w = (int)ROUND(srcPtr->width * scale);
+    h = (int)ROUND(srcPtr->height * scale);
+    w |= 1;
+    h |= 1;
+    iconPtr = Blt_CreatePicture(w, h);
+    Blt_ResamplePicture(iconPtr, srcPtr, bltBoxFilter, bltBoxFilter);
+    if (Blt_Picture_IsDisposable(srcPtr)) {
+        Blt_FreePicture(srcPtr);
+    }
+    srcPtr = iconPtr;
+    dx = srcPtr->width / 2;
+    dy = srcPtr->height / 2;
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        int x, y;
+
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        if (!PLAYING(tracePtr, p->index)) {
+            continue;
+        }
+        x = ROUND(p->x) - dx;
+        y = ROUND(p->y) - dy;
+        Blt_PaintPicture(painter, drawable, srcPtr, 0, 0, srcPtr->width,
+                         srcPtr->height, x, y);
+    }
+    Blt_FreePicture(iconPtr);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_Graph_DrawSymbols --
+ *
+ *      Draw the symbols centered at the each given x,y coordinate in the
+ *      array of points.
+ *
+ * Results:
+ *      None.
+ *
+ * Side Effects:
+ *      Draws a symbol at each coordinate given.  If active, only those
+ *      coordinates which are currently active are drawn.
+ *
+ *---------------------------------------------------------------------------
+ */
+void
+Blt_Graph_DrawSymbols(Graph *graphPtr, Drawable drawable,
+                      ElementTrace *tracePtr, Symbol *symbolPtr, double size)
+{
+    switch (symbolPtr->type) {
+    case SYMBOL_NONE:
+        break;
+        
+    case SYMBOL_SQUARE:
+        DrawSquareSymbols(graphPtr, drawable, tracePtr, symbolPtr, size);
+        break;
+        
+    case SYMBOL_CIRCLE:
+        DrawCircleSymbols(graphPtr, drawable, tracePtr, symbolPtr, size);
+        break;
+
+    case SYMBOL_STAR:
+        DrawStarSymbols(graphPtr, drawable, tracePtr, symbolPtr, size);
+        break;
+        
+    case SYMBOL_SPLUS:
+    case SYMBOL_SCROSS:
+        DrawSkinnyCrossPlusSymbols(graphPtr, drawable, tracePtr, symbolPtr,
+                                   size);
+        break;
+        
+    case SYMBOL_PLUS:
+    case SYMBOL_CROSS:
+        DrawCrossPlusSymbols(graphPtr, drawable, tracePtr, symbolPtr, size);
+        break;
+        
+    case SYMBOL_DIAMOND:
+        DrawDiamondSymbols(graphPtr, drawable, tracePtr, symbolPtr, size);
+        break;
+        
+    case SYMBOL_HEXAGON:
+        DrawHexagonSymbols(graphPtr, drawable, tracePtr, symbolPtr, size);
+        break;
+        
+    case SYMBOL_TRIANGLE:
+    case SYMBOL_ARROW:
+        DrawArrowTriangleSymbols(graphPtr, drawable, tracePtr, symbolPtr, size);
+        break;
+        
+    case SYMBOL_IMAGE:
+        DrawImageSymbols(graphPtr, drawable, tracePtr, symbolPtr, size);
+        break;
+        
+    }
+}
+
+#ifdef WIN32
+/* 
+ *---------------------------------------------------------------------------
+ *
+ * DrawCircleSymbol --
+ *
+ *      Draws a circle symbol centered at x, y.  The outlines of circles
+ *      are drawn after circles are filled.  This is speed tradeoff: draw
+ *      many circles at once, or drawn one symbol at a time.
+ *
+ *      Symbols are only drawn at the knots of the trace (i.e. original
+ *      points, not generated).  The "play" function can limit what circles
+ *      are drawn.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+DrawCircleSymbol(Graph *graphPtr, Drawable drawable, Symbol *symbolPtr, 
+                 int x, int y, int size)
+{
+    HBRUSH brush, oldBrush;
+    HPEN pen, oldPen;
+    HDC dc;
+    TkWinDCState state;
+    int r;
+
+    r = (int)ceil(size * 0.5);
+    if (drawable == None) {
+        return;                         /* Huh? */
+    }
+    if ((symbolPtr->fillGC == NULL) && 
+        (symbolPtr->outlineWidth == 0)) {
+        return;
+    }
+    dc = TkWinGetDrawableDC(graphPtr->display, drawable, &state);
+    /* SetROP2(dc, tkpWinRopModes[symbolPtr->fillGC->function]); */
+    if (symbolPtr->fillGC != NULL) {
+        brush = CreateSolidBrush(symbolPtr->fillGC->foreground);
+    } else {
+        brush = GetStockBrush(NULL_BRUSH);
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        pen = Blt_GCToPen(dc, symbolPtr->outlineGC);
+    } else {
+        pen = GetStockPen(NULL_PEN);
+    }
+    oldPen = SelectPen(dc, pen);
+    oldBrush = SelectBrush(dc, brush);
+    Ellipse(dc, x - r, y - r, x + r + 1, y + r + 1);
+    DeleteBrush(SelectBrush(dc, oldBrush));
+    DeletePen(SelectPen(dc, oldPen));
+    TkWinReleaseDrawableDC(drawable, dc, &state);
+}
+
+#else
+
+/* 
+ *---------------------------------------------------------------------------
+ *
+ * DrawCircleSymbol --
+ *
+ *      Draws a circle symbol centered at x, y.  The outlines of circles
+ *      are drawn after circles are filled.  This is speed tradeoff: draw
+ *      many circles at once, or drawn one symbol at a time.
+ *
+ *      Symbols are only drawn at the knots of the trace (i.e. original
+ *      points, not generated).  The "play" function can limit what circles
+ *      are drawn.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+DrawCircleSymbol(Graph *graphPtr, Drawable drawable, Symbol *symbolPtr, 
+                 int x, int y, int size)
+{
+    int r, s;
+
+    r = (int)ceil(size * 0.5);
+    s = r + r;
+    if (symbolPtr->fillGC != NULL) {
+        XFillArc(graphPtr->display, drawable, symbolPtr->fillGC, 
+                  x - r, y - r,  s,  s, 0, 23040);
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        XDrawArc(graphPtr->display, drawable, symbolPtr->outlineGC, 
+                  x - r, y - r,  s,  s, 0, 23040);
+    }
+}
+
+#endif  /* WIN32 */
+
+/* 
+ *---------------------------------------------------------------------------
+ *
+ * DrawSquareSymbol --
+ *
+ *      Draws a square plus symbol centered at x, y.  The outlines of
+ *      squares are drawn after squares are filled.  This is speed
+ *      tradeoff: draw many squares at once, or drawn one symbol at a time.
+ *
+ *      Symbols are only drawn at the knots of the trace (i.e. original
+ *      points, not generated).  The "play" function can limit what squares
+ *      are drawn.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+DrawSquareSymbol(Graph *graphPtr, Drawable drawable, Symbol *symbolPtr, 
+                 int x, int y, int size)
+{
+    int r, s, a;
+
+    r = size * 0.5;
+    a = r * COS45;
+    s = a + a;
+    s = ROUND(s);
+    a = ROUND(a);
+    if (symbolPtr->fillGC != NULL) {
+        XFillRectangle(graphPtr->display, drawable, symbolPtr->fillGC, 
+                        x - a, y - a,  s, s);
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        XDrawRectangle(graphPtr->display, drawable, symbolPtr->outlineGC, 
+                        x - a, y - a,  s, s);
+    }
+}
+
+/* 
+ *---------------------------------------------------------------------------
+ *
+ * DrawSkinnyCrossPlusSymbol --
+ *
+ *      Draws a single line cross or plus symbol centered at x, y. 
+ *
+ *      Symbols are only drawn at the knots of the trace (i.e. original
+ *      points, not generated).  The "play" function can limit what symbols
+ *      are drawn.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+DrawSkinnyCrossPlusSymbol(Graph *graphPtr, Drawable drawable, Symbol *symbolPtr,
+                          int x, int y, int size)
+{
+    int r;
+
+    r = (int)ceil((size+1) * 0.5);
+    if (symbolPtr->type == SYMBOL_SCROSS) {
+        int s;
+        
+        s = ROUND((double)r * COS45);
+        XDrawLine(graphPtr->display, drawable, symbolPtr->outlineGC,
+                  x - s, y - s, x + s + 1, y + s + 1);
+        XDrawLine(graphPtr->display, drawable, symbolPtr->outlineGC,
+                  x - s, y + s, x + s + 1, y - s - 1);
+    } else {
+        XDrawLine(graphPtr->display, drawable, symbolPtr->outlineGC,
+                  x, y - r, x, y + r);
+        XDrawLine(graphPtr->display, drawable, symbolPtr->outlineGC,
+                  x - r, y, x + r, y);
+    }
+}
+
+/* 
+ *---------------------------------------------------------------------------
+ *
+ * DrawCrossPlusSymbol --
+ *
+ *      Draws a cross or plus symbol centered at x, y. 
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+DrawCrossPlusSymbol(Graph *graphPtr, Drawable drawable, Symbol *symbolPtr, 
+                    int x, int y, int size)
+{
+    Point2d pattern[13];
+    XPoint polygon[13];
+    double r;
+
+    r = size * 0.5;
+    PlusPattern(r, pattern);
+    if (symbolPtr->type == SYMBOL_CROSS) {
+        int i;
+
+        /* For the cross symbol, rotate the points by 45 degrees. */
+        for (i = 0; i < 12; i++) {
+            double dx, dy;
+            
+            dx = pattern[i].x * M_SQRT1_2;
+            dy = pattern[i].y * M_SQRT1_2;
+            polygon[i].x = ROUND(dx - dy) + x;
+            polygon[i].y = ROUND(dx + dy) + y;
+        }
+    } else {
+        int i;
+
+        for (i = 0; i < 12; i++) {
+            polygon[i].x = ROUND(pattern[i].x + x);
+            polygon[i].y = ROUND(pattern[i].y + y);
+        }
+    }        
+    polygon[12] = polygon[0];
+    if (symbolPtr->fillGC != NULL) {
+        XFillPolygon(graphPtr->display, drawable, symbolPtr->fillGC, 
+             polygon, 13, Complex, CoordModeOrigin);
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        XDrawLines(graphPtr->display, drawable, symbolPtr->outlineGC, 
+           polygon, 13, CoordModeOrigin);
+    }
+}
+
+static void
+DrawStarSymbol(Graph *graphPtr, Drawable drawable, Symbol *symbolPtr, 
+               int x, int y, int size)
+{
+    XPoint polygon[11];
+    int i;
+    Point2d pattern[11];
+    double r;
+
+    r = size * 0.5;
+    StarPattern(r, pattern);
+    for (i = 0; i < 11; i++) {
+        polygon[i].x = ROUND(pattern[i].x + x);
+        polygon[i].y = ROUND(pattern[i].y + y);
+    }
+    if (symbolPtr->fillGC != NULL) {
+        XFillPolygon(graphPtr->display, drawable, symbolPtr->fillGC, polygon,
+                     10, Complex, CoordModeOrigin);
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        XDrawLines(graphPtr->display, drawable, symbolPtr->outlineGC, polygon,
+                   11, CoordModeOrigin);
+    }
+}
+
+static void
+DrawHexagonSymbol(Graph *graphPtr, Drawable drawable, Symbol *symbolPtr, 
+                   int x, int y, int size)
+{
+    XPoint polygon[7];
+    int i;
+    Point2d pattern[7];
+    double r;
+
+    r = size * 0.5;
+    HexagonPattern(r, pattern);
+    for (i = 0; i < 7; i++) {
+        polygon[i].x = ROUND(pattern[i].x + x);
+        polygon[i].y = ROUND(pattern[i].y + y);
+    }
+    if (symbolPtr->fillGC != NULL) {
+        XFillPolygon(graphPtr->display, drawable, symbolPtr->fillGC, polygon,
+                     6, Complex, CoordModeOrigin);
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        XDrawLines(graphPtr->display, drawable, symbolPtr->outlineGC, polygon,
+                   7, CoordModeOrigin);
+    }
+}
+
+/* 
+ *---------------------------------------------------------------------------
+ *
+ * DrawArrowTriangleSymbol --
+ *
+ *      Draws the a triangle or arrow symbol centered at x, y.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+DrawArrowTriangleSymbol(Graph *graphPtr, Drawable drawable, Symbol *symbolPtr, 
+                        int x, int y, int size)
+{
+    Point2d pattern[4];
+    XPoint polygon[4];
+    int i;
+    double r;
+
+    r = size * 0.5;
+    if (symbolPtr->type == SYMBOL_ARROW) {
+        ArrowPattern(r, pattern);
+    } else {
+        TrianglePattern(r, pattern);
+    }
+    pattern[3] = pattern[0];
+    for (i = 0; i < 4; i++) {
+        polygon[i].x = ROUND(pattern[i].x + x);
+        polygon[i].y = ROUND(pattern[i].y + y);
+    }
+    if (symbolPtr->fillGC != NULL) {
+        XFillPolygon(graphPtr->display, drawable, symbolPtr->fillGC, 
+                     polygon, 4, Complex, CoordModeOrigin);
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        XDrawLines(graphPtr->display, drawable, symbolPtr->outlineGC, 
+                   polygon, 4, CoordModeOrigin);
+    }
+}
+
+/* 
+ *---------------------------------------------------------------------------
+ *
+ * DrawDiamondSymbol --
+ *
+ *      Draws a diamond symbol centered at x, y.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+DrawDiamondSymbol(Graph *graphPtr, Drawable drawable, Symbol *symbolPtr, 
+                  int x, int y, int size)
+{
+    XPoint polygon[5];
+    Point2d pattern[5];
+    int i;
+    double r;
+
+    r = size * 0.5;
+    DiamondPattern(r, pattern);
+    pattern[4] = pattern[0];
+    for (i = 0; i < 5; i++) {
+        polygon[i].x = ROUND(pattern[i].x + x);
+        polygon[i].y = ROUND(pattern[i].y + y);
+    }
+    if (symbolPtr->fillGC != NULL) {
+        XFillPolygon(graphPtr->display, drawable, symbolPtr->fillGC, 
+                     polygon, 5, Complex, CoordModeOrigin);
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        XDrawLines(graphPtr->display, drawable, symbolPtr->outlineGC, 
+                   polygon, 5, CoordModeOrigin);
+    }
+}
+
+/* 
+ *---------------------------------------------------------------------------
+ *
+ * DrawImageSymbol --
+ *
+ *      Draws the image symbol centered at x, y.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+DrawImageSymbol(Graph *graphPtr, Drawable drawable, Symbol *symbolPtr, 
+                int x, int y, int size)
+{
+    int w, h;
+    Pict *srcPtr, *iconPtr;
+    Blt_Painter painter;
+    double xScale, yScale, scale, s;
+    
+    srcPtr = Blt_GetPictureFromTkImage(graphPtr->interp, symbolPtr->tkImage);
+    if (srcPtr->flags & BLT_PIC_BITMAP) {
+        Pict *destPtr;
+
+        if (srcPtr->flags & BLT_PIC_DISPOSABLE) {
+            destPtr = srcPtr;
+        } else {
+            destPtr = Blt_ClonePicture(srcPtr);
+            destPtr->flags |= BLT_PIC_DISPOSABLE;
+        }
+        ChangeColors(destPtr, symbolPtr->fillColor, symbolPtr->outlineColor);
+        srcPtr = destPtr;
+    } 
+    s = (double)size;
+    xScale = s / srcPtr->width;
+    yScale = s / srcPtr->height;
+    scale = MIN(xScale, yScale);
+    w = (int)ROUND(srcPtr->width * scale);
+    h = (int)ROUND(srcPtr->height * scale);
+    w |= 1;
+    h |= 1;
+    iconPtr = Blt_CreatePicture(w, h);
+    Blt_ResamplePicture(iconPtr, srcPtr, bltBoxFilter, bltBoxFilter);
+    if (Blt_Picture_IsDisposable(srcPtr)) {
+        Blt_FreePicture(srcPtr);
+    }
+    srcPtr = iconPtr;
+    x -= srcPtr->width / 2;
+    y -= srcPtr->height / 2;
+    painter = Blt_GetPainter(graphPtr->tkwin, 1.0);
+    Blt_PaintPicture(painter, drawable, srcPtr, 0, 0, srcPtr->width,
+                     srcPtr->height, x, y);
+    Blt_FreePicture(srcPtr);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_Graph_DrawSymbol --
+ *
+ *      Draw the symbol centered at the each given x,y coordinate in the
+ *      array of points.
+ *
+ *---------------------------------------------------------------------------
+ */
+void
+Blt_Graph_DrawSymbol(
+    Graph *graphPtr,                    /* Graph widget record */
+    Drawable drawable,                  /* Pixmap or window to draw into */
+    Symbol *symbolPtr, 
+    int x, int y, int size)
+{
+    switch (symbolPtr->type) {
+    case SYMBOL_NONE:
+        break;
+        
+    case SYMBOL_SQUARE:
+        DrawSquareSymbol(graphPtr, drawable, symbolPtr, x, y, size);
+        break;
+        
+    case SYMBOL_CIRCLE:
+        DrawCircleSymbol(graphPtr, drawable, symbolPtr, x, y, size);
+        break;
+        
+    case SYMBOL_STAR:
+        DrawStarSymbol(graphPtr, drawable, symbolPtr, x, y, size);
+        break;
+
+    case SYMBOL_HEXAGON:
+        DrawHexagonSymbol(graphPtr, drawable, symbolPtr, x, y, size);
+        break;
+
+    case SYMBOL_SPLUS:
+    case SYMBOL_SCROSS:
+        DrawSkinnyCrossPlusSymbol(graphPtr, drawable, symbolPtr, x, y, size);
+        break;
+        
+    case SYMBOL_PLUS:
+    case SYMBOL_CROSS:
+        DrawCrossPlusSymbol(graphPtr, drawable, symbolPtr, x, y, size);
+        break;
+        
+    case SYMBOL_DIAMOND:
+        DrawDiamondSymbol(graphPtr, drawable, symbolPtr, x, y, size);
+        break;
+        
+    case SYMBOL_TRIANGLE:
+    case SYMBOL_ARROW:
+        DrawArrowTriangleSymbol(graphPtr, drawable, symbolPtr, x, y, size);
+        break;
+        
+    case SYMBOL_IMAGE:
+        DrawImageSymbol(graphPtr, drawable, symbolPtr, x, y, size);
+        break;
+    }
+}
+
+/* PDF Symbol routines. */
+
+static void
+SkinnyCrossSymbolToPdf(Blt_Pdf pdf, Symbol *symbolPtr, double x, double y,
+                       double size)
+{
+    double r, o, a;
+
+    r = size * 0.5;
+    a = r * COS45;
+    o = r * SIN45;
+    size = a + o;
+    
+    /* 
+     *       0.   .2
+     *
+     *       3.   .1
+     */
+    Blt_Pdf_SetStrokeColor(pdf, symbolPtr->outlineColor);
+    Blt_Pdf_Format(pdf,
+                   "  %g %g m\n"
+                   "  %g %g l\n"
+                   "  s\n"
+                   "  %g %g m\n"
+                   "  %g %g l\n"
+                   "  s\n",
+                   x - o, y - o,
+                   x + o, y + o,
+                   x - o, y + o,
+                   x + o, y - o); 
+}
+
+static void
+SkinnyPlusSymbolToPdf(Blt_Pdf pdf, Symbol *symbolPtr, double x, double y,
+                      double size)
+{
+    double r;
+
+    r = size * 0.5;
+    
+    /* 
+     *          0
+     *       2     3
+     *          1
+     */
+    Blt_Pdf_SetStrokeColor(pdf, symbolPtr->outlineColor);
+    Blt_Pdf_Format(pdf,
+                   "  %g %g m\n"
+                   "  %g %g l\n"
+                   "  s\n"
+                   "  %g %g m\n"
+                   "  %g %g l\n"
+                   "  s\n",
+                   x, y - r,
+                   x, y + r,
+                   x - r, y,
+                   x + r, y);
+
+}
+
+                   
+/*
+ *    -l,-l        l,-l
+ *          2   3		The plus/cross symbol is a
+ *				closed polygon of 12 points.
+ *      0   1   4    5          The diagram to the left
+ *           x,y		represents the positions of
+ *     11  10   7    6          the points which are computed
+ *				below.
+ *          9   8
+ *   -l,l           l,l
+ */
+static void
+PlusSymbolToPdf(Blt_Pdf pdf, Symbol *symbolPtr, double x, double y, double size)
+{
+    Point2d pattern[13];
+    int i;
+    double r;
+
+    r = size * 0.5;
+    PlusPattern(r, pattern);
+    for (i = 0; i < 13; i++) {
+        pattern[i].x += x;
+        pattern[i].y += y;
+    }
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Pdf_SetFillColor(pdf, symbolPtr->fillColor);
+        Blt_Pdf_Polyline(pdf, 13, pattern);
+        Blt_Pdf_Format(pdf,
+                       "  b\n");
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        Blt_Pdf_SetStrokeColor(pdf, symbolPtr->outlineColor);
+        Blt_Pdf_Polyline(pdf, 13, pattern);
+        Blt_Pdf_Format(pdf,
+                       "  s\n");
+    }
+}    
+
+static void
+CrossSymbolToPdf(Blt_Pdf pdf, Symbol *symbolPtr, double x, double y,
+                 double size)
+{
+    Blt_Pdf_Format(pdf,
+                   "  q\n"
+                   "    1 0 0 1 %g %g cm\n"
+                   "    0.7071 0.7071 -0.7071 0.7071 0 0 cm\n",
+                   x, y);
+    PlusSymbolToPdf(pdf, symbolPtr, 0, 0, size);
+    Blt_Pdf_Format(pdf,
+                   "  Q\n");
+}    
+
+static void
+SquareSymbolToPdf(Blt_Pdf pdf, Symbol *symbolPtr, double x, double y,
+                  double size)
+{
+    double r, o, a;
+
+    r = size * 0.5;
+    a = r * COS45;
+    o = r * SIN45;
+    size = a + o;
+    
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Pdf_SetFillColor(pdf, symbolPtr->fillColor);
+        Blt_Pdf_Rectangle(pdf, x-a, y-o, a+a, o+o);
+        Blt_Pdf_Format(pdf,
+                       "  f\n");
+    }
+    if (symbolPtr->outlineColor != NULL) {
+        Blt_Pdf_SetStrokeColor(pdf, symbolPtr->outlineColor);
+        Blt_Pdf_Rectangle(pdf, x-a, y-o, a+a, o+o);
+        Blt_Pdf_Format(pdf,
+                       "  s\n");
+    }
+}
+   
+static void
+DiamondSymbolToPdf(Blt_Pdf pdf, Symbol *symbolPtr, double x, double y,
+                   double size)
+{
+    Blt_Pdf_Format(pdf,
+                   "  q\n"
+                   "    1 0 0 1 %g %g cm\n"
+                   "    0.7071 0.7071 -0.7071 0.7071 0 0 cm\n",
+                   x, y);
+    SquareSymbolToPdf(pdf, symbolPtr, 0, 0, size);
+    Blt_Pdf_Format(pdf,
+                   "  Q\n");
+}
+   
+static void
+ArrowTriangleSymbolToPdf(Blt_Pdf pdf, Symbol *symbolPtr, double x, double y,
+                    double size)
+{
+    Point2d pattern[4];
+    int i;
+    double r;
+
+    r = size * 0.5;
+    if (symbolPtr->type == SYMBOL_ARROW) {
+        ArrowPattern(r, pattern);
+    } else {
+        TrianglePattern(r, pattern);
+    }
+    pattern[3] = pattern[0];
+        
+    for (i = 0; i < 4; i++) {
+        pattern[i].x += x;
+        pattern[i].y += y;
+    }
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Pdf_SetFillColor(pdf, symbolPtr->fillColor);
+        Blt_Pdf_Polyline(pdf, 4, pattern);
+        Blt_Pdf_Format(pdf,
+                       "  f\n");
+    }
+    if (symbolPtr->outlineColor != NULL) {
+        Blt_Pdf_SetStrokeColor(pdf, symbolPtr->outlineColor);
+        Blt_Pdf_Polyline(pdf, 4, pattern);
+        Blt_Pdf_Format(pdf,
+                       "  s\n");
+    }
+}
+
+static void
+CircleSymbolToPdf(Blt_Pdf pdf, Symbol *symbolPtr, double cx, double cy,
+                  double s)
+{
+    double r;
+
+    r = s * 0.5;
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Pdf_SetFillColor(pdf, symbolPtr->fillColor);
+        Blt_Pdf_FillCircle(pdf,  cx, cy, r);
+    }
+    if (symbolPtr->outlineColor != NULL) {
+        Blt_Pdf_SetStrokeColor(pdf, symbolPtr->outlineColor);
+        Blt_Pdf_DrawCircle(pdf,  cx, cy, r);
+    }
+}
+
+static void
+ImageSymbolToPdf(Blt_Pdf pdf, Symbol *symbolPtr, double x, double y,
+                 double size)
+{
+    int id;
+    int xdpi, ydpi;
+    Graph *graphPtr;
+    double w, h, r;
+    int flags;
+    
+    graphPtr = Blt_Pdf_GetClientData(pdf);
+    Blt_ScreenDPI(graphPtr->tkwin, &xdpi, &ydpi);
+    /* FIXME: Assuming square image. */
+    r = size * 0.5;
+    w = h = size;
+    id = Blt_Pdf_GetImageId(pdf, symbolPtr->tkImage);
+    Blt_Pdf_Format(pdf,
+                   "  q\n"
+                   "    %g 0 0 %g %g %g cm\n",
+                   w, -h, x - r, y + r);
+
+    flags = Blt_Pdf_GetImageFlags(pdf, symbolPtr->tkImage);
+    if (flags & XOBJECT_BITMAP) {
+        if ((flags & XOBJECT_MASKED) && (symbolPtr->fillColor != NULL)) {
+            Blt_Pdf_SetFillColor(pdf, symbolPtr->fillColor);
+            Blt_Pdf_Format(pdf, 
+                           "/Imm%d Do\n",
+                           id);
+        }
+        if (symbolPtr->outlineColor != NULL) {
+            Blt_Pdf_SetFillColor(pdf, symbolPtr->outlineColor);
+            Blt_Pdf_Format(pdf, 
+                           "/Im%d Do\n",
+                           id);
+        }
+    } else {
+        Blt_Pdf_Format(pdf,
+                       "    /Im%d Do\n",
+                       id);
+    }
+    Blt_Pdf_Append(pdf,
+                   "  Q\n");
+}
+
+static void
+StarSymbolToPdf(Blt_Pdf pdf, Symbol *symbolPtr, double x, double y, double size)
+{
+    Point2d pattern[11];
+    double r;
+    int i;
+    
+    r = size * 0.5;
+    StarPattern(r, pattern);
+    for (i = 0; i < 11; i++) {
+        pattern[i].x += x;
+        pattern[i].y += y;
+    }
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Pdf_SetFillColor(pdf, symbolPtr->fillColor);
+        Blt_Pdf_Polyline(pdf, 10, pattern);
+        Blt_Pdf_Append(pdf, "  f\n");
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        Blt_Pdf_SetStrokeColor(pdf, symbolPtr->outlineColor);
+        Blt_Pdf_Polyline(pdf, 10, pattern);
+        Blt_Pdf_Append(pdf, "  s\n");
+    }
+}
+
+static void
+HexagonSymbolToPdf(Blt_Pdf pdf, Symbol *symbolPtr, double x, double y,
+                    double size)
+{
+    Point2d pattern[7];
+    double r;
+    int i;
+    
+    r = size * 0.5;
+    HexagonPattern(r, pattern);
+    for (i = 0; i < 7; i++) {
+        pattern[i].x += x;
+        pattern[i].y += y;
+    }
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Pdf_SetFillColor(pdf, symbolPtr->fillColor);
+        Blt_Pdf_Polyline(pdf, 6, pattern);
+        Blt_Pdf_Append(pdf, "  f\n");
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        Blt_Pdf_SetStrokeColor(pdf, symbolPtr->outlineColor);
+        Blt_Pdf_Polyline(pdf, 7, pattern);
+        Blt_Pdf_Append(pdf, "  s\n");
+    }
+}
+
+void
+Blt_Graph_SymbolToPdf(Blt_Pdf pdf, Symbol *symbolPtr, double x, double y,
+                      double size)
+{
+    Blt_Pdf_Format(pdf, "%%     Symbol is %s (%g)\n",
+                   Blt_Graph_NameOfSymbol(symbolPtr), size);
+    switch (symbolPtr->type) {
+    case SYMBOL_ARROW:
+    case SYMBOL_TRIANGLE:
+        ArrowTriangleSymbolToPdf(pdf, symbolPtr, x, y, size);
+        break;
+    case SYMBOL_CIRCLE:
+        CircleSymbolToPdf(pdf, symbolPtr, x, y, size);
+        break;
+    case SYMBOL_CROSS:
+        CrossSymbolToPdf(pdf, symbolPtr, x, y, size);
+        break;
+    case SYMBOL_DIAMOND:
+        DiamondSymbolToPdf(pdf, symbolPtr, x, y, size);
+        break;
+    case SYMBOL_IMAGE:
+        ImageSymbolToPdf(pdf, symbolPtr, x, y, size);
+        break;
+    case SYMBOL_PLUS:
+        PlusSymbolToPdf(pdf, symbolPtr, x, y, size);
+        break;
+    case SYMBOL_SCROSS:
+        SkinnyCrossSymbolToPdf(pdf, symbolPtr, x, y, size);
+        break;
+    case SYMBOL_SPLUS:
+        SkinnyPlusSymbolToPdf(pdf, symbolPtr, x, y, size);
+        break;
+    case SYMBOL_SQUARE:
+        SquareSymbolToPdf(pdf, symbolPtr, x, y, size);
+        break;
+    case SYMBOL_HEXAGON:
+        HexagonSymbolToPdf(pdf, symbolPtr, x, y, size);
+        break;
+    case SYMBOL_STAR:
+        StarSymbolToPdf(pdf, symbolPtr, x, y, size);
+        break;
+    default:
+        break;
+    }
+}
+
+/* Postscript Symbol routines. */
+
+static void
+SkinnyCrossSymbolToPostScript(Blt_Ps ps, Symbol *symbolPtr, double size)
+{
+    double r, o, a;
+
+    r = size * 0.5;
+    a = r * COS45;
+    o = r * SIN45;
+    size = a + o;
+    
+    /* 
+     *       0.   .2
+     *
+     *       3.   .1
+     */
+    Blt_Ps_SetStrokeColor(ps, symbolPtr->outlineColor);
+    Blt_Ps_Format(ps,
+                   "%g %g moveto\n"
+                   "%g %g lineto\n"
+                   "stroke\n"
+                   "%g %g moveto\n"
+                   "%g %g lineto\n"
+                   "stroke\n",
+                   -o, -o,
+                   o,  o,
+                   -o, o,
+                   o, -o); 
+}
+
+static void
+SkinnyPlusSymbolToPostScript(Blt_Ps ps, Symbol *symbolPtr, double size)
+{
+    double r;
+
+    r = size * 0.5;
+    
+    /* 
+     *          0
+     *       2     3
+     *          1
+     */
+    Blt_Ps_SetStrokeColor(ps, symbolPtr->outlineColor);
+    Blt_Ps_Format(ps,
+                   "0 %g moveto\n"
+                   "0 %g lineto\n"
+                   "stroke\n"
+                   "%g 0 moveto\n"
+                   "%g 0 lineto\n"
+                   "stroke\n",
+                   -r, r, -r, r);
+
+}
+
+                   
+/*
+ *    -l,-l        l,-l
+ *          2   3		The plus/cross symbol is a
+ *				closed polygon of 12 points.
+ *      0   1   4    5          The diagram to the left
+ *           x,y		represents the positions of
+ *     11  10   7    6          the points which are computed
+ *				below.
+ *          9   8
+ *   -l,l           l,l
+ */
+static void
+PlusSymbolToPostScript(Blt_Ps ps, Symbol *symbolPtr, double size)
+{
+    Point2d pattern[13];
+    double r;
+
+    r = size * 0.5;
+    PlusPattern(r, pattern);
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Ps_SetFillColor(ps, symbolPtr->fillColor);
+        Blt_Ps_Polyline(ps, 13, pattern);
+        Blt_Ps_Format(ps,
+                       "fill\n");
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        Blt_Ps_SetStrokeColor(ps, symbolPtr->outlineColor);
+        Blt_Ps_Polyline(ps, 13, pattern);
+        Blt_Ps_Format(ps,
+                      "stroke\n");
+    }
+}    
+
+static void
+CrossSymbolToPostScript(Blt_Ps ps, Symbol *symbolPtr, double size)
+{
+    Blt_Ps_Format(ps,
+                  "gsave\n"
+                  "  45 rotate\n");
+    PlusSymbolToPostScript(ps, symbolPtr, size);
+    Blt_Ps_Format(ps,
+                  "grestore\n");
+}    
+
+static void
+SquareSymbolToPostScript(Blt_Ps ps, Symbol *symbolPtr, double size)
+{
+    double r, o, a;
+
+    r = size * 0.5;
+    a = r * COS45;
+    o = r * SIN45;
+    size = a + o;
+    
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Ps_SetFillColor(ps, symbolPtr->fillColor);
+        Blt_Ps_Rectangle(ps, -a, -o, a+a, o+o);
+        Blt_Ps_Format(ps,
+                       "fill\n");
+    }
+    if (symbolPtr->outlineColor != NULL) {
+        Blt_Ps_SetStrokeColor(ps, symbolPtr->outlineColor);
+        Blt_Ps_Rectangle(ps, -a, -o, a+a, o+o);
+        Blt_Ps_Format(ps,
+                       "stroke\n");
+    }
+}
+   
+static void
+DiamondSymbolToPostScript(Blt_Ps ps, Symbol *symbolPtr, double size)
+{
+    Blt_Ps_Format(ps,
+                  "gsave\n"
+                  "  45 rotate\n");
+    SquareSymbolToPostScript(ps, symbolPtr, size);
+    Blt_Ps_Format(ps,
+                  "grestore\n");
+}
+   
+static void
+TriangleSymbolToPostScript(Blt_Ps ps, Symbol *symbolPtr, double size)
+{
+    double r, o, a;
+
+    r = size * 0.5;
+    a = r * COS30;
+    o = r * SIN30;
+    
+    /* 
+     *          0
+     *          |
+     *      2   |   1
+     *      --------- b
+     *          h
+     */     
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Ps_SetFillColor(ps, symbolPtr->fillColor);
+        Blt_Ps_Format(ps,
+                       "newpath\n"
+                       "  0 %g moveto\n"       /* top */
+                       "  %g %g lineto\n"       /* right */
+                       "  %g %g lineto\n"       /* left */
+                       "closepath\n"
+                       "fill\n",
+                       -r,              /* 0 */
+                       a, o,            /* 1 */
+                       -a, o);          /* 2 */
+    }
+    if (symbolPtr->outlineColor != NULL) {
+        Blt_Ps_SetStrokeColor(ps, symbolPtr->outlineColor);
+        Blt_Ps_Format(ps,
+                       "newpath\n"       /* top */
+                       "  0 %g moveto\n"       /* top */
+                       "  %g %g lineto\n"       /* right */
+                       "  %g %g lineto\n"       /* left */
+                       "closepath\n"
+                       "stroke\n",
+                       -r,              /* 0 */
+                       a, o,            /* 1 */
+                       -a, o);          /* 2 */
+    }
+}
+
+
+static void
+ArrowSymbolToPostScript(Blt_Ps ps, Symbol *symbolPtr, double size)
+{
+    double r, o, a;
+
+    r = size * 0.5;
+    a = r * COS30;
+    o = r * SIN30;
+
+    /* 
+     *          h
+     *      --------- b
+     *      2   |   1
+     *          |
+     *          0
+     */     
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Ps_SetFillColor(ps, symbolPtr->fillColor);
+        Blt_Ps_Format(ps,
+                      "newpath\n"      /* bottom */
+                      "  %g %g moveto\n"      /* bottom */
+                      "  %g %g lineto\n"      /* left */
+                      "  %g %g lineto\n"      /* right */
+                      "closepath\n"
+                      "fill\n",
+                      0.0, r,           /* 0 */
+                      a, -o,          /* 1 */
+                      -a, -o);        /* 2 */
+    }
+    if (symbolPtr->outlineColor != NULL) {
+        Blt_Ps_SetStrokeColor(ps, symbolPtr->outlineColor);
+        Blt_Ps_Format(ps,
+                       "newpath\n"      /* bottom */
+                       "  %g %g moveto\n"      /* bottom */
+                       "  %g %g lineto\n"      /* left */
+                       "  %g %g lineto\n"      /* right */
+                       "closepath\n"
+                       "stroke\n",
+                       0.0, r,           /* 0 */
+                       a, -o,          /* 1 */
+                       -a, -o);        /* 2 */
+    }
+}
+
+static void
+CircleSymbolToPostScript(Blt_Ps ps, Symbol *symbolPtr, double s)
+{
+    double r;
+
+    r = s * 0.5;
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Ps_SetFillColor(ps, symbolPtr->fillColor);
+        Blt_Ps_DrawCircle(ps, 0.0, 0.0, r);
+        Blt_Ps_Append(ps,
+                      "fill\n");
+    }
+    if (symbolPtr->outlineColor != NULL) {
+        Blt_Ps_SetStrokeColor(ps, symbolPtr->outlineColor);
+        Blt_Ps_DrawCircle(ps, 0.0, 0.0, r);
+        Blt_Ps_Append(ps,
+                      "stroke\n");
+    }
+}
+
+static void
+ImageSymbolToPostScript(Blt_Ps ps, Symbol *symbolPtr, double size)
+{
+    Graph *graphPtr;
+    Pict *srcPtr;
+    double w, h;
+    
+    graphPtr = Blt_Ps_GetClientData(ps);
+    Blt_Ps_Append(ps, "gsave\n");
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Ps_Append(ps, "/Bg {\n    ");
+        Blt_Ps_XSetBackground(ps, symbolPtr->fillColor);
+        Blt_Ps_Append(ps, "} def\n");
+    }
+    if (symbolPtr->outlineColor != NULL) {
+        Blt_Ps_Append(ps, "/Fg {\n    ");
+        Blt_Ps_XSetBackground(ps, symbolPtr->outlineColor);
+        Blt_Ps_Append(ps, "} def\n");
+    }
+    srcPtr = Blt_GetPictureFromTkImage(graphPtr->interp, symbolPtr->tkImage);
+
+    w = h = size;
+    Blt_Ps_Format(ps,
+                  "  %g %g translate\n"
+                  "  %g %g scale\n",
+                  -w * 0.5,
+                  h * 0.5,
+                  w, -h);
+    Blt_Ps_DrawPicture(ps, srcPtr);
+
+    if (Blt_Picture_IsDisposable(srcPtr)) {
+        Blt_FreePicture(srcPtr);
+    }
+    Blt_Ps_Append(ps, "grestore\n");
+}
+
+static void
+StarSymbolToPostScript(Blt_Ps ps, Symbol *symbolPtr, double size)
+{
+    Point2d pattern[11];
+    double r;
+    
+    r = size * 0.5;
+    StarPattern(r, pattern);
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Ps_SetFillColor(ps, symbolPtr->fillColor);
+        Blt_Ps_Polyline(ps, 10, pattern);
+        Blt_Ps_Append(ps,
+                      "closepath\n"
+                      "fill\n");
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        Blt_Ps_SetStrokeColor(ps, symbolPtr->outlineColor);
+        Blt_Ps_Polyline(ps, 10, pattern);
+        Blt_Ps_Append(ps,
+                      "closepath\n"
+                      "stroke\n");
+    }
+}
+
+static void
+HexagonSymbolToPostScript(Blt_Ps ps, Symbol *symbolPtr, double size)
+{
+    Point2d pattern[7];
+    double r;
+    
+    r = size * 0.5;
+    HexagonPattern(r, pattern);
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Ps_SetFillColor(ps, symbolPtr->fillColor);
+        Blt_Ps_Polyline(ps, 6, pattern);
+        Blt_Ps_Append(ps, "  fill\n");
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        Blt_Ps_SetStrokeColor(ps, symbolPtr->outlineColor);
+        Blt_Ps_Polyline(ps, 7, pattern);
+        Blt_Ps_Append(ps,
+                      "closepath\n"
+                      "stroke\n");
+    }
+}
+
+void
+Blt_Graph_SymbolToPostScript(Blt_Ps ps, Symbol *symbolPtr, double size)
+{
+    Blt_Ps_Format(ps, "%% Symbol is %s (%g)\n",
+                   Blt_Graph_NameOfSymbol(symbolPtr), size);
+    switch (symbolPtr->type) {
+    case SYMBOL_ARROW:
+        ArrowSymbolToPostScript(ps, symbolPtr, size);
+        break;
+    case SYMBOL_CIRCLE:
+        CircleSymbolToPostScript(ps, symbolPtr, size);
+        break;
+    case SYMBOL_CROSS:
+        CrossSymbolToPostScript(ps, symbolPtr, size);
+        break;
+    case SYMBOL_DIAMOND:
+        DiamondSymbolToPostScript(ps, symbolPtr, size);
+        break;
+    case SYMBOL_IMAGE:
+        ImageSymbolToPostScript(ps, symbolPtr, size);
+        break;
+    case SYMBOL_PLUS:
+        PlusSymbolToPostScript(ps, symbolPtr, size);
+        break;
+    case SYMBOL_SCROSS:
+        SkinnyCrossSymbolToPostScript(ps, symbolPtr, size);
+        break;
+    case SYMBOL_SPLUS:
+        SkinnyPlusSymbolToPostScript(ps, symbolPtr, size);
+        break;
+    case SYMBOL_SQUARE:
+        SquareSymbolToPostScript(ps, symbolPtr, size);
+        break;
+    case SYMBOL_TRIANGLE:
+        TriangleSymbolToPostScript(ps, symbolPtr, size);
+        break;
+    case SYMBOL_HEXAGON:
+        HexagonSymbolToPostScript(ps, symbolPtr, size);
+        break;
+    case SYMBOL_STAR:
+        StarSymbolToPostScript(ps, symbolPtr, size);
+        break;
+    default:
+        break;
+    }
+}
+
+/* SVG Symbol routines. */
+
+static void
+SkinnyCrossSymbolToSvg(Blt_Svg svg, Symbol *symbolPtr, double size)
+{
+    double r, o, a;
+
+    r = size * 0.5;
+    a = r * COS45;
+    o = r * SIN45;
+    size = a + o;
+    
+    /* 
+     *       0.   .2
+     *
+     *       3.   .1
+     */
+    Blt_Svg_SetStrokeColor(svg, symbolPtr->outlineColor);
+    Blt_Svg_Format(svg,
+                   "<path d=\"M %g %g L %g %g M %g %g L %g %g\"\n"
+                   "%s\n"
+                   "/>\n",
+                   -o, -o, o,  o,
+                   -o,  o, o, -o,
+                   Blt_Svg_GetAttributes(svg)); 
+    Blt_Svg_ResetAttributes(svg);
+}
+
+static void
+SkinnyPlusSymbolToSvg(Blt_Svg svg, Symbol *symbolPtr, double size)
+{
+    double r;
+
+    r = size * 0.5;
+    
+    /* 
+     *          0
+     *       2     3
+     *          1
+     */
+    Blt_Svg_SetStrokeColor(svg, symbolPtr->outlineColor);
+    Blt_Svg_XSetLineWidth(svg, symbolPtr->outlineWidth);
+    Blt_Svg_Format(svg,
+                   "<path d=\"M 0 %g L 0 %g M %g L %g 0\""
+                   "%s\n"
+                   "/>\n",
+                   -r, r, -r, r,
+                   Blt_Svg_GetAttributes(svg)); 
+    Blt_Svg_ResetAttributes(svg);
+}
+
+                   
+/*
+ *    -l,-l        l,-l
+ *          2   3		The plus/cross symbol is a
+ *				closed polygon of 12 points.
+ *      0   1   4    5          The diagram to the left
+ *           x,y		represents the positions of
+ *     11  10   7    6          the points which are computed
+ *				below.
+ *          9   8
+ *   -l,l           l,l
+ */
+static void
+PlusSymbolToSvg(Blt_Svg svg, Symbol *symbolPtr, double size)
+{
+    Point2d pattern[13];
+    double r;
+
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Svg_SetFillColor(svg, symbolPtr->fillColor);
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        Blt_Svg_SetStrokeColor(svg, symbolPtr->outlineColor);
+    }
+    r = size * 0.5;
+    PlusPattern(r, pattern);
+    Blt_Svg_Polygon(svg, 13, pattern);
+}    
+
+static void
+CrossSymbolToSvg(Blt_Svg svg, Symbol *symbolPtr, double size)
+{
+    Blt_Svg_Format(svg,
+                   "<g transform=\"rotate(45)\" %s>\n",
+                   Blt_Svg_GetAttributes(svg));
+    Blt_Svg_ResetAttributes(svg);
+    PlusSymbolToSvg(svg, symbolPtr, size);
+    Blt_Svg_Format(svg,
+                  "</g>\n");
+}    
+
+static void
+SquareSymbolToSvg(Blt_Svg svg, Symbol *symbolPtr, double size)
+{
+    double r, o, a;
+
+    r = size * 0.5;
+    a = r * COS45;
+    o = r * SIN45;
+    size = a + o;
+    
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Svg_SetFillColor(svg, symbolPtr->fillColor);
+    }
+    if (symbolPtr->outlineColor != NULL) {
+        Blt_Svg_SetStrokeColor(svg, symbolPtr->outlineColor);
+    }
+    Blt_Svg_Rectangle(svg, -a, -o, a+a, o+o);
+}
+   
+static void
+DiamondSymbolToSvg(Blt_Svg svg, Symbol *symbolPtr, double size)
+{
+    Blt_Svg_Format(svg,
+                   "<g transform=\"rotate(45)\" %s>\n",
+                   Blt_Svg_GetAttributes(svg));
+    Blt_Svg_ResetAttributes(svg);
+    SquareSymbolToSvg(svg, symbolPtr, size);
+    Blt_Svg_Format(svg,
+                  "</g>\n");
+}
+   
+static void
+TriangleSymbolToSvg(Blt_Svg svg, Symbol *symbolPtr, double size)
+{
+    double r, o, a;
+
+    r = size * 0.5;
+    a = r * COS30;
+    o = r * SIN30;
+    
+    /* 
+     *          0
+     *          |
+     *      2   |   1
+     *      --------- b
+     *          h
+     */     
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Svg_SetFillColor(svg, symbolPtr->fillColor);
+    }
+    if (symbolPtr->outlineColor != NULL) {
+        Blt_Svg_SetStrokeColor(svg, symbolPtr->outlineColor);
+    }
+    Blt_Svg_Format(svg,
+                   "<path d=\"M 0 %g L %g %g L %g %g Z\"\n"
+                   "%s\n"
+                   "/>\n",
+                   -r,              /* 0 */
+                   a, o,            /* 1 */
+                   -a, o,           /* 2 */
+                   Blt_Svg_GetAttributes(svg)); 
+    Blt_Svg_ResetAttributes(svg);
+    
+}
+
+
+static void
+ArrowSymbolToSvg(Blt_Svg svg, Symbol *symbolPtr, double size)
+{
+    double r, o, a;
+
+    r = size * 0.5;
+    a = r * COS30;
+    o = r * SIN30;
+
+    /* 
+     *          h
+     *      --------- b
+     *      2   |   1
+     *          |
+     *          0
+     */     
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Svg_SetFillColor(svg, symbolPtr->fillColor);
+    }
+    if (symbolPtr->outlineColor != NULL) {
+        Blt_Svg_SetStrokeColor(svg, symbolPtr->outlineColor);
+    }
+    Blt_Svg_Format(svg,
+                   "<path d=\"M %g %g L %g %g L %g %g Z\"\n"
+                   "%s\n"
+                   "/>\n",
+                   0.0, r,              /* 0 */
+                   a, -o,               /* 1 */
+                   -a, -o,              /* 2 */
+                   Blt_Svg_GetAttributes(svg)); 
+    Blt_Svg_ResetAttributes(svg);
+}
+
+static void
+CircleSymbolToSvg(Blt_Svg svg, Symbol *symbolPtr, double s)
+{
+    double r;
+
+    r = s * 0.5;
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Svg_SetFillColor(svg, symbolPtr->fillColor);
+    }
+    if (symbolPtr->outlineColor != NULL) {
+        Blt_Svg_SetStrokeColor(svg, symbolPtr->outlineColor);
+    }
+    Blt_Svg_Circle(svg, 0.0, 0.0, r);
+}
+
+static void
+ImageSymbolToSvg(Blt_Svg svg, Symbol *symbolPtr, double size)
+{
+    Graph *graphPtr;
+    Pict *srcPtr;
+    double w, h;
+    double xs, ys, s;
+    
+    graphPtr = Blt_Svg_GetClientData(svg);
+    srcPtr = Blt_GetPictureFromTkImage(graphPtr->interp, symbolPtr->tkImage);
+    if (srcPtr->flags & BLT_PIC_BITMAP) {
+        Blt_Picture colorized;
+        
+        colorized = Blt_ClonePicture(srcPtr);
+        Blt_ChangeBitmapColors(colorized, symbolPtr->fillColor,
+                                symbolPtr->outlineColor);
+        if (Blt_Picture_IsDisposable(srcPtr)) {
+            Blt_FreePicture(srcPtr);
+        }
+        srcPtr = colorized;
+    }
+
+    xs = size / (double)srcPtr->width;
+    ys = size / (double)srcPtr->height;
+    s = MIN(xs,ys);
+    w = srcPtr->width * s;
+    h = srcPtr->height * s;
+    Blt_Svg_Format(svg,
+                   "<g transform=\"translate(%g,%g) scale(%g,%g)\"\n"
+                   "%s\n"
+                   ">\n",
+                   w * -0.5, h * -0.5,
+                   s, s,
+                   Blt_Svg_GetAttributes(svg));
+    Blt_Svg_DrawPicture(svg, srcPtr);
+    Blt_Svg_Append(svg, "</g>\n");
+    if (Blt_Picture_IsDisposable(srcPtr)) {
+        Blt_FreePicture(srcPtr);
+    }
+}
+
+static void
+StarSymbolToSvg(Blt_Svg svg, Symbol *symbolPtr, double size)
+{
+    Point2d pattern[11];
+    double r;
+    
+    r = size * 0.5;
+    StarPattern(r, pattern);
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Svg_SetFillColor(svg, symbolPtr->fillColor);
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        Blt_Svg_SetStrokeColor(svg, symbolPtr->outlineColor);
+    }
+    Blt_Svg_Polygon(svg, 10, pattern);
+}
+
+static void
+HexagonSymbolToSvg(Blt_Svg svg, Symbol *symbolPtr, double size)
+{
+    Point2d pattern[7];
+    double r;
+    
+    r = size * 0.5;
+    HexagonPattern(r, pattern);
+    if (symbolPtr->fillColor != NULL) {
+        Blt_Svg_SetFillColor(svg, symbolPtr->fillColor);
+    }
+    if (symbolPtr->outlineWidth > 0) {
+        Blt_Svg_SetStrokeColor(svg, symbolPtr->outlineColor);
+    }
+    Blt_Svg_Polygon(svg, 6, pattern);
+}
+
+void
+Blt_Graph_SymbolToSvg(Blt_Svg svg, Symbol *symbolPtr, double size)
+{
+    Blt_Svg_Format(svg, "<!-- Symbol is %s (%g) -->\n",
+                   Blt_Graph_NameOfSymbol(symbolPtr), size);
+    switch (symbolPtr->type) {
+    case SYMBOL_ARROW:
+        ArrowSymbolToSvg(svg, symbolPtr, size);
+        break;
+    case SYMBOL_CIRCLE:
+        CircleSymbolToSvg(svg, symbolPtr, size);
+        break;
+    case SYMBOL_CROSS:
+        CrossSymbolToSvg(svg, symbolPtr, size);
+        break;
+    case SYMBOL_DIAMOND:
+        DiamondSymbolToSvg(svg, symbolPtr, size);
+        break;
+    case SYMBOL_IMAGE:
+        ImageSymbolToSvg(svg, symbolPtr, size);
+        break;
+    case SYMBOL_PLUS:
+        PlusSymbolToSvg(svg, symbolPtr, size);
+        break;
+    case SYMBOL_SCROSS:
+        SkinnyCrossSymbolToSvg(svg, symbolPtr, size);
+        break;
+    case SYMBOL_SPLUS:
+        SkinnyPlusSymbolToSvg(svg, symbolPtr, size);
+        break;
+    case SYMBOL_SQUARE:
+        SquareSymbolToSvg(svg, symbolPtr, size);
+        break;
+    case SYMBOL_TRIANGLE:
+        TriangleSymbolToSvg(svg, symbolPtr, size);
+        break;
+    case SYMBOL_HEXAGON:
+        HexagonSymbolToSvg(svg, symbolPtr, size);
+        break;
+    case SYMBOL_STAR:
+        StarSymbolToSvg(svg, symbolPtr, size);
+        break;
+    default:
+        break;
+    }
+}

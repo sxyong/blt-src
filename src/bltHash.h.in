@@ -119,13 +119,14 @@ typedef union {			/* Key has one of these forms: */
 				 * actual size will be as large as
 				 * necessary for this table's keys. */
 #endif    
-    char string[4];		/* String for key.  The actual size will be as
-				 * large as needed to hold the key. */
+    char string[4];		/* String for key.  The actual size will be
+				 * as large as needed to hold the key. */
 } Blt_HashKey;
 
 /*
  * Structure definition for an entry in a hash table.  No one outside BLT
- * should access any of these fields directly; use the macros defined below.
+ * should access any of these fields directly; use the macros defined
+ * below.
  */
 typedef struct Blt_HashEntry {
     struct Blt_HashEntry *nextPtr; /* Pointer to next entry in this hash
@@ -160,24 +161,24 @@ typedef struct Blt_HashTable {
 				 * Designed to use high- order bits of
 				 * randomized keys. */
     size_t keyType;		/* Type of keys used in this table.  It's
-				 * either BLT_STRING_KEYS, BLT_ONE_WORD_KEYS,
-				 * or an integer giving the number of ints
-				 * that is the size of the key. */
+				 * either BLT_STRING_KEYS,
+				 * BLT_ONE_WORD_KEYS, or an integer giving
+				 * the number of ints that is the size of
+				 * the key. */
     Blt_HashEntry *(*findProc)(struct Blt_HashTable *tablePtr, const void *key);
     Blt_HashEntry *(*createProc)(struct Blt_HashTable *tablePtr, 
 	const void *key, int *newPtr);
 
     Blt_Pool hPool;		/* Pointer to the pool allocator used for
 				 * entries in this hash table. If NULL, the
-				 * standard Tcl_Alloc, Tcl_Free routines will
-				 * be used instead. */
+				 * BLT memory allocation routines will be
+				 * used instead. */
 } Blt_HashTable;
 
 /*
- * Structure definition for information used to keep track of searches through
- * hash tables:
+ * Structure definition for information used to keep track of searches
+ * through hash tables:
  */
-
 typedef struct {
     Blt_HashTable *tablePtr;	/* Table being searched. */
 #  if (SIZEOF_VOID_P == 8)
@@ -187,8 +188,8 @@ typedef struct {
     uint32_t nextIndex;         /* Index of next bucket to be enumerated
 				 * after present one. */
 #endif    
-    Blt_HashEntry *nextEntryPtr; /* Next entry to be enumerated in the current
-				  * bucket. */
+    Blt_HashEntry *nextEntryPtr; /* Next entry to be enumerated in the
+				  * current bucket. */
 } Blt_HashSearch;
 
 /*
@@ -202,8 +203,8 @@ typedef struct {
      (void *)(h)->key.oneWordValue : (h)->key.string))
 
 /*
- * Macros to use for clients to use to invoke find and create procedures for
- * hash tables:
+ * Macros to use for clients to use to invoke find and create procedures
+ * for hash tables:
  */
 #define Blt_FindHashEntry(tablePtr, key) \
     (*((tablePtr)->findProc))(tablePtr, (const char *)key)

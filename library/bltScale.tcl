@@ -201,7 +201,7 @@ proc blt::Scale::PostEditor { w } {
         return
     }
     foreach { x1 y1 x2 y2 } [$w bbox value -root] break
-    $editor post -align right -box [list $x1 $y1 $x2 $y2] \
+    $editor post -align left -box [list $x1 $y1 $x2 $y2] \
         -command [list blt::Scale::ImportFromEditor $w value] \
         -text [$w get mark]
     blt::grab push $editor

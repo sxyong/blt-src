@@ -347,7 +347,13 @@ BLT_EXTERN int Blt_ObjIsOption(Blt_ConfigSpec *specs, Tcl_Obj *objPtr,
         int flags);
 
 BLT_EXTERN int Blt_GetPixelsFromObj(Tcl_Interp *interp, Tk_Window tkwin, 
+        Tcl_Obj *objPtr, double *valuePtr);
+
+BLT_EXTERN int Blt_GetIntegerPixelsFromObj(Tcl_Interp *interp, Tk_Window tkwin, 
         Tcl_Obj *objPtr, int flags, int *valuePtr);
+
+BLT_EXTERN int Blt_GetDoublePixelsFromObj(Tcl_Interp *interp, Tk_Window tkwin, 
+        Tcl_Obj *objPtr, int flags, double *valuePtr);
 
 BLT_EXTERN int Blt_GetPadFromObj(Tcl_Interp *interp, Tk_Window tkwin, 
         Tcl_Obj *objPtr, Blt_Pad *padPtr);

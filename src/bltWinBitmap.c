@@ -101,7 +101,8 @@ Blt_PhotoImageMask(
         bm.bmBits = destBits;
         hBitmap = CreateBitmapIndirect(&bm);
 
-        twdPtr = Blt_AssertMalloc(sizeof(TkWinBitmap));
+        /* Tk will deallocate the bitmap. So use the TCL memory allocator. */
+        twdPtr = (TkWinBitmap *)Tcl_Alloc(sizeof(TkWinBitmap));
         twdPtr->type = TWD_BITMAP;
         twdPtr->handle = hBitmap;
         twdPtr->depth = 1;
@@ -162,7 +163,8 @@ Blt_PictureMask(
         bm.bmBits = destBits;
         hBitmap = CreateBitmapIndirect(&bm);
 
-        twdPtr = Blt_AssertMalloc(sizeof(TkWinBitmap));
+        /* Tk will deallocate the bitmap. So use the TCL memory allocator. */
+        twdPtr = (TkWinBitmap *)Tcl_Alloc(sizeof(TkWinBitmap));
         twdPtr->type = TWD_BITMAP;
         twdPtr->handle = hBitmap;
         twdPtr->depth = 1;
@@ -221,7 +223,7 @@ Blt_RotateBitmap(
     unsigned long pixel;
     HBITMAP hBitmap;
     int result;
-    struct MonoBitmap {
+    struct MonochromeBitmap {
         BITMAPINFOHEADER bi;
         RGBQUAD colors[2];
     } mb;
@@ -240,6 +242,7 @@ Blt_RotateBitmap(
     if (destBitmap == None) {
         return None;            /* Can't allocate pixmap. */
     }
+
     srcBits = Blt_GetBitmapData(display, srcBitmap, srcWidth, srcHeight,
         &srcBytesPerRow);
     if (srcBits == NULL) {
@@ -676,7 +679,7 @@ Blt_ScaleRotateBitmapArea(
         HBITMAP hBitmap;
         HDC hDC;
         TkWinDCState state;
-        struct MonoBitmap {
+        struct MonochromeBitmap {
             BITMAPINFOHEADER bmiHeader;
             RGBQUAD colors[2];
         } mb;
@@ -711,5 +714,4 @@ Blt_ScaleRotateBitmapArea(
     }
     return destBitmap;
 }
-
 

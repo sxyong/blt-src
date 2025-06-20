@@ -1,3 +1,5 @@
+
+package require Tk
 package require BLT
 
 set normalBg [blt::background create linear \

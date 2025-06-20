@@ -44,7 +44,7 @@
  *         use arguments with -nargs > 1 (such as "-origin 0 0").  But I
  *         don't typically use -long=value syntax either.
  *      
- *      2. No "-s0" or "-abcde".
+ *      2. No "-s0" or "-abcde" combined flags.
  *
  *         Can't distinguish between -de (same as -d -e) and -debug with
  *         abbreviations.  Short switches can be longer than one character
@@ -153,7 +153,9 @@ typedef struct _ArgType {
 #define TYPE_INT              (1<<1)    /* Value is an integer. */
 #define TYPE_DOUBLE           (1<<2)    /* Value is a real number. */
 #define TYPE_BOOLEAN          (1<<3)    /* Value is a boolean. */
-#define TYPE_MASK             (TYPE_STRING|TYPE_INT|TYPE_DOUBLE|TYPE_BOOLEAN)
+#define TYPE_SUBCOMMAND       (1<<4)
+#define TYPE_MASK             (TYPE_STRING|TYPE_INT|TYPE_DOUBLE|\
+                               TYPE_BOOLEAN|TYPE_SUBCOMMAND)
 
 #define ACTION_STORE          (1<<10)   /* Store the value. */
 #define ACTION_APPEND         (1<<11)   /* Append the value */
@@ -175,6 +177,10 @@ typedef struct _ArgType {
                                          * start with prefix chars that
                                          * normally distinguish them from
                                          * options. */
+#define SET_NUM_ARGS          (1<<25)   /* Indicates the -nargs option was
+                                         * set. */
+typedef struct _Argument Argument;
+
 typedef struct {
     unsigned int flags;
     Tcl_Interp *interp;                 /* Interpreter associated with this
@@ -200,6 +206,7 @@ typedef struct {
                                          * arguments in the parser. This
                                          * can be overridden by the
                                          * argument's default value. */
+    Argument *subCmdArgPtr;
     Blt_Chain args;			/* Linked list of arguments. */
 } Parser;
 
@@ -234,8 +241,6 @@ static Blt_SwitchSpec cmdSpecs[] =
         USE_QUESTION_MARK},
     {BLT_SWITCH_END}
 };
-
-typedef struct _Argument Argument;
 
 struct _Argument {
     const char *name;			/* Name of the argument. */
@@ -413,6 +418,20 @@ DefaultValue(Argument *argPtr)
     return argPtr->parserPtr->defValueObjPtr;
 }
 
+static const char *
+NumArgs(int numArgs)
+{
+    const char *string;
+
+    switch (numArgs) {
+    case NARGS_ZERO_OR_ONE:     string = "zero or one";         break;
+    case NARGS_ZERO_OR_MORE:    string = "zero or more";        break;
+    case NARGS_ONE_OR_MORE:     string = "one or more";         break;
+    default:                    string = Blt_Itoa(numArgs);     break;
+    }
+    return string;
+}
+
 static void
 ProgramName(Tcl_Interp *interp, Parser *parserPtr, Tcl_DString *resultPtr)
 {
@@ -466,18 +485,9 @@ FindSwitch(Tcl_Interp *interp, Parser *parserPtr, Tcl_Obj *objPtr,
     Blt_Chain matches;
     Argument *argPtr;
     int numMatches;
-    char c;
     
     string = Tcl_GetStringFromObj(objPtr, &length);
-    c = string[0];
     *argPtrPtr = NULL;
-    if (strchr(parserPtr->prefixChars, c) == NULL) {
-        if (interp != NULL) {
-            Tcl_AppendResult(interp, "unknown option \"", string, "\"", 
-                (char *)NULL);
-        }
-        return 0;
-    }
     matches = Blt_Chain_Create();
     /* Loop through the argument list, storing matches. */
     for (link = Blt_Chain_FirstLink(parserPtr->args); link != NULL;
@@ -485,6 +495,16 @@ FindSwitch(Tcl_Interp *interp, Parser *parserPtr, Tcl_Obj *objPtr,
         Argument *argPtr;
 
         argPtr = Blt_Chain_GetValue(link);
+        if (argPtr->flags & TYPE_SUBCOMMAND) {
+            int result;
+            
+            result = strcmp(string, argPtr->name);
+            if (result == 0) {
+                parserPtr->subCmdArgPtr = argPtr;
+                Blt_Chain_Append(matches, argPtr);
+            }                    
+            continue;                   /* Subcommand argument. */
+        }
         if ((argPtr->shortName == NULL) && (argPtr->longName == NULL)) {
             continue;                   /* Positional argument. */
         }
@@ -603,8 +623,8 @@ ObjToAction(ClientData clientData, Tcl_Interp *interp, const char *switchName,
         flag = ACTION_HELP;
     } else {
         Tcl_AppendResult(interp, "unknown action \"", string, "\": ",
-             "should be store, append, store_false, store_true, or help",
-             (char *)NULL);
+                         "should be store, append, store_false, store_true, "
+                         "or help", (char *)NULL);
         return TCL_ERROR;
     }
     *flagsPtr &= ~ACTION_MASK;
@@ -815,6 +835,7 @@ ObjToNumArgs(ClientData clientData, Tcl_Interp *interp, const char *switchName,
         return TCL_ERROR;
     }
     *numArgsPtr = numArgs;
+    argPtr->flags |= SET_NUM_ARGS;
     return TCL_OK;
 }
 
@@ -1056,6 +1077,8 @@ NameOfType(unsigned int flags)
         string = "string";              break;
     case TYPE_BOOLEAN:
         string = "boolean";             break;
+    case TYPE_SUBCOMMAND:
+        string = "subcommand";          break;
     default:
         string = "???";                 break;
     }
@@ -1097,14 +1120,18 @@ ObjToType(ClientData clientData, Tcl_Interp *interp, const char *switchName,
         flag = TYPE_DOUBLE;
     } else if ((c == 'n') && (strncmp(string, "number", length) == 0)) {
         flag = TYPE_DOUBLE;
-    } else if ((c == 's') && (strncmp(string, "string", length) == 0)) {
-        flag = TYPE_STRING;
     } else if ((c == 'b') && (strncmp(string, "boolean", length) == 0)) {
         flag = TYPE_BOOLEAN;
+    } else if ((c == 's') && (length > 2) &&
+               (strncmp(string, "string", length) == 0)) {
+        flag = TYPE_STRING;
+    } else if ((c == 's') && (length > 2) &&
+               (strncmp(string, "subcommand", length) == 0)) {
+        flag = TYPE_SUBCOMMAND;
     } else {
         Tcl_AppendResult(interp, "unknown argument type \"", string, "\": ",
-                         "should be integer, double, string, or boolean",
-                         (char *)NULL);
+                         "should be integer, double, string, boolean ",
+                         "or subcommand", (char *)NULL);
         return TCL_ERROR;
     }
     *flagsPtr &= ~TYPE_MASK;
@@ -1696,7 +1723,6 @@ SetValues(Tcl_Interp *interp, Argument *argPtr, Blt_Chain chain)
     Tcl_Obj *listObjPtr;
     Blt_ChainLink link;
     
-    /* Handle the one element list as a single value. */
     if (Blt_Chain_GetLength(chain) == 1) {
         Tcl_Obj *objPtr;
         
@@ -1866,7 +1892,7 @@ PrintUsageArg(Argument *argPtr, Blt_DBuffer argbuf)
 
 static void
 PrintUsage(Tcl_Interp *interp, Parser *parserPtr, Blt_Chain positionArgs,
-           Blt_Chain switchArgs, Blt_DBuffer dbuffer)
+           Blt_Chain switchArgs, int numSubcommands, Blt_DBuffer dbuffer)
 {
     Blt_ChainLink link;
     Blt_DBuffer argbuf;
@@ -1952,6 +1978,16 @@ PrintUsage(Tcl_Interp *interp, Parser *parserPtr, Blt_Chain positionArgs,
             }
             Blt_DBuffer_SetLength(argbuf, 0);
             PrintUsageArg(argPtr, argbuf);
+            if ((count + Blt_DBuffer_Length(argbuf)) > 75) {
+                Blt_DBuffer_Format(dbuffer, "\n%*.s", indent, "");
+                count = indent;
+            }
+            count += Blt_DBuffer_Length(argbuf);
+            Blt_DBuffer_Concat(dbuffer, argbuf);
+        }
+        if (numSubcommands > 0) {
+            Blt_DBuffer_SetLength(argbuf, 0);
+            Blt_DBuffer_Format(argbuf, " subcommand ... ");
             if ((count + Blt_DBuffer_Length(argbuf)) > 75) {
                 Blt_DBuffer_Format(dbuffer, "\n%*.s", indent, "");
                 count = indent;
@@ -2088,20 +2124,24 @@ static void
 PrintHelp(Tcl_Interp *interp, Parser *parserPtr)
 {
     Blt_ChainLink link;
-    int numRequiredArgs;
+    int numRequiredArgs, numSubcommands;
     Blt_Chain positionArgs, switchArgs;
     Blt_DBuffer dbuffer;
 
     dbuffer = Blt_DBuffer_Create();
     positionArgs = Blt_Chain_Create();
     switchArgs = Blt_Chain_Create();
-    numRequiredArgs = 0;
+    numSubcommands = numRequiredArgs = 0;
     for (link = Blt_Chain_FirstLink(parserPtr->args); link != NULL;
          link = Blt_Chain_NextLink(link)) {
         Argument *argPtr;
 
         argPtr = Blt_Chain_GetValue(link);
         if ((argPtr->flags & (ARG_STATE_HIDDEN|ARG_STATE_DISABLED))) {
+            continue;
+        }
+        if (argPtr->flags & TYPE_SUBCOMMAND) {
+            numSubcommands++;
             continue;
         }
         if ((argPtr->longName == NULL) && (argPtr->shortName == NULL)) {
@@ -2114,7 +2154,8 @@ PrintHelp(Tcl_Interp *interp, Parser *parserPtr)
         }
     }
     Blt_Chain_Sort(switchArgs, CompareSwitches);
-    PrintUsage(interp, parserPtr, positionArgs, switchArgs, dbuffer);
+    PrintUsage(interp, parserPtr, positionArgs, switchArgs, numSubcommands,
+               dbuffer);
 
     if (parserPtr->desc != NULL) {
         char *copy;
@@ -2174,7 +2215,7 @@ PrintHelp(Tcl_Interp *interp, Parser *parserPtr)
             Argument *argPtr;
             
             argPtr = Blt_Chain_GetValue(link);
-            if (argPtr->flags & REQUIRED) {
+            if (argPtr->flags & (TYPE_SUBCOMMAND|REQUIRED)) {
                 continue;
             }
             PrintArgument(argPtr, dbuffer);
@@ -2188,6 +2229,19 @@ PrintHelp(Tcl_Interp *interp, Parser *parserPtr)
                 continue;
             }
             PrintArgument(argPtr, dbuffer);
+        }
+    }
+    /* Step 5. Print the subcommands. */
+    if (numSubcommands > 0) {
+        Blt_DBuffer_Format(dbuffer, "\nsubcommands:\n");
+        for (link = Blt_Chain_FirstLink(parserPtr->args); link != NULL;
+             link = Blt_Chain_NextLink(link)) {
+            Argument *argPtr;
+            
+            argPtr = Blt_Chain_GetValue(link);
+            if (argPtr->flags & TYPE_SUBCOMMAND) {
+                PrintArgument(argPtr, dbuffer);
+            }
         }
     }
     if (parserPtr->epilog != NULL) {
@@ -2240,7 +2294,10 @@ ParseArguments(Tcl_Interp *interp, Parser *parserPtr, Blt_Chain chain)
         if (argPtr->flags & ACTION_HELP) {
             Blt_Chain_Destroy(found);
             PrintHelp(interp, parserPtr);
-            return TCL_BREAK;
+            return TCL_RETURN;
+        }
+        if (argPtr->flags & TYPE_SUBCOMMAND) {
+            goto zeroOrMore;
         }
         /* Zero arguments. */
         if (argPtr->numArgs == 0) {
@@ -2273,21 +2330,26 @@ ParseArguments(Tcl_Interp *interp, Parser *parserPtr, Blt_Chain chain)
         }
         /* Zero or more arguments. */
         if (argPtr->numArgs == NARGS_ZERO_OR_MORE) {
+        zeroOrMore:
             Blt_Chain_Reset(found);
             for (link = next; link != NULL; link = next) {
                 next = Blt_Chain_NextLink(link);
-                objPtr = Blt_Chain_GetValue(link);
-                if (((argPtr->flags & ALLOW_PREFIX_CHARS) == 0) &&
-                    (LooksLikeSwitch(parserPtr, objPtr))) {
-                    next = link;
-                    break;              /* Starting next switch. */
+                if ((argPtr->flags & TYPE_SUBCOMMAND) == 0) {
+                    objPtr = Blt_Chain_GetValue(link);
+                    if (((argPtr->flags & ALLOW_PREFIX_CHARS) == 0) &&
+                        (LooksLikeSwitch(parserPtr, objPtr))) {
+                        next = link;
+                        break;              /* Starting next switch. */
+                    }
                 }
                 if (AddValue(interp, argPtr, link, chain, found) != TCL_OK) {
                     goto error;
                 }
             }
             if (Blt_Chain_GetLength(found) == 0) {
-                if (SetDefaultValue(interp, argPtr) != TCL_OK) {
+                if (argPtr->flags & TYPE_SUBCOMMAND) {
+                    StoreValue(argPtr, Tcl_NewStringObj("", -1));
+                } else if (SetDefaultValue(interp, argPtr) != TCL_OK) {
                     goto error;
                 }
             } else {
@@ -2344,7 +2406,7 @@ ParseArguments(Tcl_Interp *interp, Parser *parserPtr, Blt_Chain chain)
         }
         if (Blt_Chain_GetLength(found) != argPtr->numArgs) {
             Tcl_AppendResult(interp, "argument \"", SwitchName(argPtr), 
-               "\" requires ", Blt_Itoa(argPtr->numArgs), " value(s), ",
+               "\" requires ", NumArgs(argPtr->numArgs), " value(s), ",
               (char *)NULL);
             Tcl_AppendResult(interp, "found ",  
                 Blt_Itoa(Blt_Chain_GetLength(found)), (char *)NULL);
@@ -2360,10 +2422,13 @@ ParseArguments(Tcl_Interp *interp, Parser *parserPtr, Blt_Chain chain)
     for (link2 = Blt_Chain_FirstLink(parserPtr->args); link2 != NULL;
          link2 = Blt_Chain_NextLink(link2)) {
         Argument *argPtr;
-        int count;
+        int count, wrongNumArgs;
         
         argPtr = Blt_Chain_GetValue(link2);
         if ((argPtr->shortName != NULL) || (argPtr->longName != NULL)) {
+            continue;
+        }
+        if (argPtr->flags & TYPE_SUBCOMMAND) {
             continue;
         }
         /* Process argument */
@@ -2454,11 +2519,31 @@ ParseArguments(Tcl_Interp *interp, Parser *parserPtr, Blt_Chain chain)
         if (count == 0) {
             continue;
         }
-        if (count != argPtr->numArgs) {
+        wrongNumArgs = FALSE;
+        switch (argPtr->numArgs) {
+        case NARGS_ZERO_OR_MORE:
+            break;
+        case NARGS_ONE_OR_MORE:
+            if (count < 1) {
+                wrongNumArgs = TRUE;
+            }
+            break;
+        case NARGS_ZERO_OR_ONE:
+            if (count > 1) {
+                wrongNumArgs = TRUE;
+            }
+            break;
+        default:
+            if (count != argPtr->numArgs) {
+                wrongNumArgs = TRUE;
+            }
+            break;
+        }
+        if (wrongNumArgs) {
             Tcl_AppendResult(interp, "found ", Blt_Itoa(count),
                  " value(s) for \"", SwitchName(argPtr), "\"", (char *)NULL);
-            Tcl_AppendResult(interp, ", requires ", Blt_Itoa(argPtr->numArgs), 
-                             "value(s)",(char *)NULL);
+            Tcl_AppendResult(interp, ", requires ", NumArgs(argPtr->numArgs), 
+                             " value(s)",(char *)NULL);
             goto error;
         } else {
             if (SetValues(interp, argPtr, found) != TCL_OK) {
@@ -2704,6 +2789,17 @@ UpdateVariables(Tcl_Interp *interp, Parser *parserPtr, Tcl_Obj *varNameObjPtr)
             }
         }
     }        
+    /* Set the global array variable if one was specified. */
+    if (parserPtr->subCmdArgPtr != NULL) {
+        const char *varName;
+        
+        varName = Tcl_GetString(varNameObjPtr);
+        if (Tcl_SetVar2(interp, varName, "subcommand",
+                       parserPtr->subCmdArgPtr->name,
+                       TCL_LEAVE_ERR_MSG) == NULL) {
+            return TCL_ERROR;
+        }
+    }
     return TCL_OK;
 }
 
@@ -2870,8 +2966,8 @@ NewParser(ClientData clientData, Tcl_Interp *interp, const char *name)
 }
 
 static int
-ConfigureArg(Argument *argPtr, Tcl_Interp *interp, int objc,
-             Tcl_Obj *const *objv, int flags)
+ConfigureArgument(Argument *argPtr, Tcl_Interp *interp, int objc,
+                  Tcl_Obj *const *objv, int flags)
 {
     if (Blt_ParseSwitches(interp, argSpecs, objc, objv, argPtr, flags) < 0) {
         return TCL_ERROR;
@@ -2908,6 +3004,18 @@ ConfigureArg(Argument *argPtr, Tcl_Interp *interp, int objc,
             return TCL_ERROR;
         }
     }
+    if (argPtr->flags & (ACTION_STORE_TRUE|ACTION_STORE_FALSE)) {
+        if (argPtr->numArgs != 0) {
+            if (argPtr->flags & SET_NUM_ARGS) {
+                Tcl_AppendResult(interp, "The -nargs switch for argument \"",
+                                 argPtr->name, "\" must be 0 if -action is "
+                                 "\"store_true\" or \"store_false\"",
+                                 (char *)NULL);
+                return TCL_ERROR;
+            }
+            argPtr->numArgs = 0;
+        }
+    }        
     return TCL_OK;
 }
 
@@ -2941,8 +3049,8 @@ AddOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if (argPtr == NULL) {
         return TCL_ERROR;
     }
-    if (ConfigureArg(argPtr, interp, objc - 3, objv + 3, BLT_SWITCH_INITIALIZE) 
-        != TCL_OK) {
+    if (ConfigureArgument(argPtr, interp, objc - 3, objv + 3,
+                          BLT_SWITCH_INITIALIZE) != TCL_OK) {
         DestroyArgument(argPtr);
         return TCL_ERROR;
     }
@@ -2953,14 +3061,14 @@ AddOp(ClientData clientData, Tcl_Interp *interp, int objc,
 /*
  *---------------------------------------------------------------------------
  *
- * ArgCgetOp --
+ * ArgumentCgetOp --
  *
  *      parserName argument cget argName option
  *
  *---------------------------------------------------------------------------
  */
 static int
-ArgCgetOp(ClientData clientData, Tcl_Interp *interp, int objc,
+ArgumentCgetOp(ClientData clientData, Tcl_Interp *interp, int objc,
          Tcl_Obj *const *objv)
 {
     Argument *argPtr;
@@ -2975,15 +3083,15 @@ ArgCgetOp(ClientData clientData, Tcl_Interp *interp, int objc,
 /*
  *---------------------------------------------------------------------------
  *
- * ArgConfigureOp --
+ * ArgumentConfigureOp --
  *
  *      parserName argument configure argName ?option value...?
  *
  *---------------------------------------------------------------------------
  */
 static int
-ArgConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
-         Tcl_Obj *const *objv)
+ArgumentConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
+                    Tcl_Obj *const *objv)
 {
     Argument *argPtr;
     Parser *parserPtr = clientData;
@@ -2996,8 +3104,8 @@ ArgConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
     } else if (objc == 5) {
         return Blt_SwitchInfo(interp, argSpecs, argPtr, objv[4], 0);
     }
-    if (ConfigureArg(argPtr, interp, objc - 4, objv + 4, BLT_SWITCH_DEFAULTS) 
-        != TCL_OK) {
+    if (ConfigureArgument(argPtr, interp, objc - 4, objv + 4,
+                          BLT_SWITCH_DEFAULTS) != TCL_OK) {
         return TCL_ERROR;
     }
     return TCL_OK;
@@ -3023,8 +3131,8 @@ ArgConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
  */
 static Blt_OpSpec argOps[] =
 {
-    {"cget",        2, ArgCgetOp,        5, 5, "argName option",},
-    {"configure",   2, ArgConfigureOp,   4, 0, "argName ?value ...?",},
+    {"cget",        2, ArgumentCgetOp,        5, 5, "argName option",},
+    {"configure",   2, ArgumentConfigureOp,   4, 0, "argName ?value ...?",},
 };
 
 static int numArgOps = sizeof(argOps) / sizeof(Blt_OpSpec);
@@ -3516,7 +3624,7 @@ SetOp(ClientData clientData, Tcl_Interp *interp, int objc,
                              SwitchName(argPtr), "\"", (char *)NULL);
             return TCL_ERROR;
         }
-        if (SetValue(interp, argPtr, objv[i]) != TCL_OK) {
+        if (SetValue(interp, argPtr, objv[i+1]) != TCL_OK) {
             return TCL_ERROR;
         }
     } 

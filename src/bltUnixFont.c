@@ -73,22 +73,16 @@
 
 /*
  * This module provides antialiased fonts via Freetype as now does Tk 8.5.
- * This version also includes rotated fonts. No subfont matching is done to
- * avoid rotating dozens of subfonts for every rotated font.  It's possible
- * that glyphs may be missing that exist in the Tk version.  The trade-off
- * seems fair when weighing the benefit of high-quality antialiased rotated
- * fonts.
+ * This version also includes rotated fonts. Font face matching is done 
+ * per character hopefully there won't be lots of faces rotated for each
+ * font.  
  *
  * Font rotation is done via the freetype font matrix for outline fonts.
  * For bitmap fonts we fall back on drawing the text into a bitmap and
  * rotate the bitmap.  This requires depth-aware versions of Tk_DrawChars,
  * since Xft is drawing into a drawable of a different depth (depth is 1).
  * 
- * The best tactic is to 1) not use bitmapped fonts if better outline fonts
- * are available and 2) provide our own font handling routines that allow
- * font rotation and font aliasing.  The font aliases allow us to use a
- * font name like "Sans Serif" that translates into a good font for that
- * platform and set of fonts available (Xft or Xlfd font).
+ * This also implements font scaling routines to be called by C code
  */
  
 #define DEBUG_FONT_SELECTION    0
@@ -166,6 +160,9 @@ enum FontsetTypes {
 #define FC_WEIGHT_ULTRABLACK        FC_WEIGHT_EXTRABLACK
 #endif
 
+#define FONT_THREAD_KEY "BLT Font Command Interface"
+
+
 typedef struct {
     const char *family;
     const char *weight;
@@ -178,88 +175,112 @@ typedef struct {
 typedef struct {
     const char *name;
     int minChars;
-    const char *key;
+    int type;
     int value;
     const char *oldvalue;
 } FontSpec;
-    
+
+enum specIds {
+    FT_UNDERLINE,
+    FT_HINT_STYLE,
+    FT_OVERSTRIKE,
+    FT_RGBA,
+    FT_SLANT,
+    FT_SPACING,
+    FT_UNKNOWN,
+    FT_WEIGHT,
+    FT_WIDTH
+};
+
+static const char *specNames[] = {
+    "unknown",
+    FC_HINT_STYLE,
+    "overstrike",
+    FC_RGBA,
+    FC_SLANT,
+    FC_SPACING,
+    "underline",
+    FC_WEIGHT,
+    FC_WIDTH
+};
+
 static FontSpec fontSpecs[] = {
-    { "black",        2, FC_WEIGHT,  FC_WEIGHT_BLACK,     "*"},
-    { "bold",         3, FC_WEIGHT,  FC_WEIGHT_BOLD,      "bold"},
-    { "book",         3, FC_WEIGHT,  FC_WEIGHT_MEDIUM,    "medium"},
-    { "charcell",     2, FC_SPACING, FC_CHARCELL,         "c"},
-    { "condensed",    2, FC_WIDTH,   FC_WIDTH_CONDENSED,  "condensed"},
-    { "demi",         4, FC_WEIGHT,  FC_WEIGHT_BOLD,      "semi"},
-    { "demibold",     5, FC_WEIGHT,  FC_WEIGHT_DEMIBOLD,  "semibold"},
-    { "dual",         2, FC_SPACING, FC_DUAL,             "*"},
-    { "i",            1, FC_SLANT,   FC_SLANT_ITALIC,     "i"},
-    { "italic",       2, FC_SLANT,   FC_SLANT_ITALIC,     "i"},
-    { "light",        1, FC_WEIGHT,  FC_WEIGHT_LIGHT,     "light"},
-    { "medium",       2, FC_WEIGHT,  FC_WEIGHT_MEDIUM,    "medium"},
-    { "mono",         2, FC_SPACING, FC_MONO,             "m"},
-    { "normal",       1, FC_WIDTH,   FC_WIDTH_NORMAL,     "normal"},
-    { "o",            1, FC_SLANT,   FC_SLANT_OBLIQUE,    "o"},
-    { "obilque",      2, FC_SLANT,   FC_SLANT_OBLIQUE,    "o"},
-    { "overstrike",   2, NULL,       0,                   "*"},
-    { "proportional", 1, FC_SPACING, FC_PROPORTIONAL,     "p"},
-    { "r",            1, FC_SLANT,   FC_SLANT_ROMAN,      "r"},
-    { "roman",        2, FC_SLANT,   FC_SLANT_ROMAN,      "r"},
-    { "semibold",     5, FC_WEIGHT,  FC_WEIGHT_DEMIBOLD,  "semibold"},
-    { "semicondensed",5, FC_WIDTH,   FC_WIDTH_SEMICONDENSED,  "semicondensed"},
-    { "underline",    1, NULL,       0,                   "*"},
+    { "black",        2, FT_WEIGHT,  FC_WEIGHT_BLACK,     "*"},
+    { "bold",         3, FT_WEIGHT,  FC_WEIGHT_BOLD,      "bold"},
+    { "book",         3, FT_WEIGHT,  FC_WEIGHT_MEDIUM,    "medium"},
+    { "charcell",     2, FT_SPACING, FC_CHARCELL,         "c"},
+    { "condensed",    2, FT_WIDTH,   FC_WIDTH_CONDENSED,"condensed"},
+    { "demi",         4, FT_WEIGHT,  FC_WEIGHT_BOLD,      "semi"},
+    { "demibold",     5, FT_WEIGHT,  FC_WEIGHT_DEMIBOLD,"semibold"},
+    { "dual",         2, FT_SPACING, FC_DUAL,             "*"},
+    { "i",            1, FT_SLANT,   FC_SLANT_ITALIC,     "i"},
+    { "italic",       2, FT_SLANT,   FC_SLANT_ITALIC,     "i"},
+    { "light",        1, FT_WEIGHT,  FC_WEIGHT_LIGHT,     "light"},
+    { "medium",       2, FT_WEIGHT,  FC_WEIGHT_MEDIUM,    "medium"},
+    { "mono",         2, FT_SPACING, FC_MONO,             "m"},
+    { "normal",       1, FT_WIDTH,   FC_WIDTH_NORMAL,     "normal"},
+    { "o",            1, FT_SLANT,   FC_SLANT_OBLIQUE,    "o"},
+    { "obilque",      2, FT_SLANT,   FC_SLANT_OBLIQUE,    "o"},
+    { "overstrike",   2, FT_OVERSTRIKE, 0,                "*"},
+    { "proportional", 1, FT_SPACING, FC_PROPORTIONAL,     "p"},
+    { "r",            1, FT_SLANT,   FC_SLANT_ROMAN,      "r"},
+    { "roman",        2, FT_SLANT,   FC_SLANT_ROMAN,      "r"},
+    { "semibold",     5, FT_WEIGHT,  FC_WEIGHT_DEMIBOLD,  "semibold"},
+    { "semicondensed",5, FT_WIDTH,   FC_WIDTH_SEMICONDENSED,  "semicondensed"},
+    { "underline",    1, FT_UNDERLINE, 0,                   "*"},
 };
 static int numFontSpecs = sizeof(fontSpecs) / sizeof(FontSpec);
 
 static FontSpec weightSpecs[] ={
-    { "black",          2, FC_WEIGHT, FC_WEIGHT_BLACK,      "bold"},
-    { "bold",           3, FC_WEIGHT, FC_WEIGHT_BOLD,       "bold"},
-    { "book",           3, FC_WEIGHT, FC_WEIGHT_MEDIUM,     "*"},
-    { "demi",           4, FC_WEIGHT, FC_WEIGHT_BOLD,       "*"},
-    { "demibold",       5, FC_WEIGHT, FC_WEIGHT_DEMIBOLD,   "*"},
-    { "extrablack",     6, FC_WEIGHT, FC_WEIGHT_EXTRABLACK, "*"},
-    { "extralight",     6, FC_WEIGHT, FC_WEIGHT_EXTRALIGHT, "*"},
-    { "heavy",          1, FC_WEIGHT, FC_WEIGHT_HEAVY,      "*"},
-    { "light",          1, FC_WEIGHT, FC_WEIGHT_LIGHT,      "light"},
-    { "medium",         1, FC_WEIGHT, FC_WEIGHT_MEDIUM,     "medium"},
-    { "normal",         1, FC_WEIGHT, FC_WEIGHT_MEDIUM,     "normal"},
-    { "regular",        1, FC_WEIGHT, FC_WEIGHT_REGULAR,    "medium"},
-    { "semibold",       1, FC_WEIGHT, FC_WEIGHT_SEMIBOLD,   "semibold"},
-    { "thin",           1, FC_WEIGHT, FC_WEIGHT_THIN,       "thin"},
-    { "ultrablack",     7, FC_WEIGHT, FC_WEIGHT_ULTRABLACK, "*"},
-    { "ultrabold",      7, FC_WEIGHT, FC_WEIGHT_ULTRABOLD,  "*"},
-    { "ultralight",     6, FC_WEIGHT, FC_WEIGHT_ULTRALIGHT, "*"},
+    { "black",          2, FT_WEIGHT, FC_WEIGHT_BLACK,      "bold"},
+    { "bold",           3, FT_WEIGHT, FC_WEIGHT_BOLD,       "bold"},
+    { "book",           3, FT_WEIGHT, FC_WEIGHT_MEDIUM,     "*"},
+    { "demi",           4, FT_WEIGHT, FC_WEIGHT_BOLD,       "*"},
+    { "demibold",       5, FT_WEIGHT, FC_WEIGHT_DEMIBOLD,   "*"},
+    { "extrablack",     6, FT_WEIGHT, FC_WEIGHT_EXTRABLACK, "*"},
+    { "extralight",     6, FT_WEIGHT, FC_WEIGHT_EXTRALIGHT, "*"},
+    { "heavy",          1, FT_WEIGHT, FC_WEIGHT_HEAVY,      "*"},
+    { "light",          1, FT_WEIGHT, FC_WEIGHT_LIGHT,      "light"},
+    { "medium",         1, FT_WEIGHT, FC_WEIGHT_MEDIUM,     "medium"},
+    { "normal",         1, FT_WEIGHT, FC_WEIGHT_MEDIUM,     "normal"},
+    { "regular",        1, FT_WEIGHT, FC_WEIGHT_REGULAR,    "medium"},
+    { "semibold",       1, FT_WEIGHT, FC_WEIGHT_SEMIBOLD,   "semibold"},
+    { "thin",           1, FT_WEIGHT, FC_WEIGHT_THIN,       "thin"},
+    { "ultrablack",     7, FT_WEIGHT, FC_WEIGHT_ULTRABLACK, "*"},
+    { "ultrabold",      7, FT_WEIGHT, FC_WEIGHT_ULTRABOLD,  "*"},
+    { "ultralight",     6, FT_WEIGHT, FC_WEIGHT_ULTRALIGHT, "*"},
 };
 static int numWeightSpecs = sizeof(weightSpecs) / sizeof(FontSpec);
 
 static FontSpec slantSpecs[] ={
-    { "i",              1, FC_SLANT, FC_SLANT_ITALIC,   "i"},
-    { "italic",         2, FC_SLANT, FC_SLANT_ITALIC,   "i"},
-    { "o",              1, FC_SLANT, FC_SLANT_OBLIQUE,  "o"},
-    { "obilque",        3, FC_SLANT, FC_SLANT_OBLIQUE,  "o"},
-    { "r",              1, FC_SLANT, FC_SLANT_ROMAN,    "r"},
-    { "roman",          2, FC_SLANT, FC_SLANT_ROMAN,    "r"},
+    { "i",              1, FT_SLANT, FC_SLANT_ITALIC,   "i"},
+    { "italic",         2, FT_SLANT, FC_SLANT_ITALIC,   "i"},
+    { "o",              1, FT_SLANT, FC_SLANT_OBLIQUE,  "o"},
+    { "obilque",        3, FT_SLANT, FC_SLANT_OBLIQUE,  "o"},
+    { "r",              1, FT_SLANT, FC_SLANT_ROMAN,    "r"},
+    { "roman",          2, FT_SLANT, FC_SLANT_ROMAN,    "r"},
 };
 static int numSlantSpecs = sizeof(slantSpecs) / sizeof(FontSpec);
 
 static FontSpec widthSpecs[] ={
-    { "condensed",      1, FC_WIDTH, FC_WIDTH_CONDENSED,      "condensed"},
-    { "expanded",       3, FC_WIDTH, FC_WIDTH_EXPANDED,       "*"},
-    { "extracondensed", 6, FC_WIDTH, FC_WIDTH_EXTRACONDENSED, "*"},
-    { "extraexpanded",  6, FC_WIDTH, FC_WIDTH_EXTRAEXPANDED,  "*"},
-    { "narrow",         2, FC_WIDTH, FC_WIDTH_CONDENSED,      "narrow"},
-    { "normal",         2, FC_WIDTH, FC_WIDTH_NORMAL,         "normal"},
-    { "semicondensed",  5, FC_WIDTH, FC_WIDTH_SEMICONDENSED,  "semicondensed"},
-    { "semiexpanded",   5, FC_WIDTH, FC_WIDTH_SEMIEXPANDED,   "*"},
-    { "ultracondensed", 6, FC_WIDTH, FC_WIDTH_ULTRACONDENSED, "*"},
-    { "ultraexpanded",  6, FC_WIDTH, FC_WIDTH_ULTRAEXPANDED,  "*"},
+    { "condensed",      1, FT_WIDTH, FC_WIDTH_CONDENSED,      "condensed"},
+    { "expanded",       3, FT_WIDTH, FC_WIDTH_EXPANDED,       "*"},
+    { "extracondensed", 6, FT_WIDTH, FC_WIDTH_EXTRACONDENSED, "*"},
+    { "extraexpanded",  6, FT_WIDTH, FC_WIDTH_EXTRAEXPANDED,  "*"},
+    { "narrow",         2, FT_WIDTH, FC_WIDTH_CONDENSED,      "narrow"},
+    { "normal",         2, FT_WIDTH, FC_WIDTH_NORMAL,         "normal"},
+    { "semicondensed",  5, FT_WIDTH, FC_WIDTH_SEMICONDENSED,  "semicondensed"},
+    { "semiexpanded",   5, FT_WIDTH, FC_WIDTH_SEMIEXPANDED,   "*"},
+    { "ultracondensed", 6, FT_WIDTH, FC_WIDTH_ULTRACONDENSED, "*"},
+    { "ultraexpanded",  6, FT_WIDTH, FC_WIDTH_ULTRAEXPANDED,  "*"},
 };
 static int numWidthSpecs = sizeof(widthSpecs) / sizeof(FontSpec);
 
 static FontSpec spacingSpecs[] = {
-    { "charcell",     2, FC_SPACING, FC_CHARCELL,         "c"},
-    { "dual",         2, FC_SPACING, FC_DUAL,             "*"},
-    { "mono",         2, FC_SPACING, FC_MONO,             "m"},
-    { "proportional", 1, FC_SPACING, FC_PROPORTIONAL,     "p"},
+    { "charcell",     2, FT_SPACING, FC_CHARCELL,         "c"},
+    { "dual",         2, FT_SPACING, FC_DUAL,             "*"},
+    { "mono",         2, FT_SPACING, FC_MONO,             "m"},
+    { "proportional", 1, FT_SPACING, FC_PROPORTIONAL,     "p"},
 };
 static int numSpacingSpecs = sizeof(spacingSpecs) / sizeof(FontSpec);
 
@@ -301,44 +322,40 @@ typedef struct {
 } FontAlias;
 
 static FontAlias xlfdFontAliases[] = {
-    { "math",           { "arial", "courier"}},
+    { "math",           { "arial", "courier" }},
     { "serif",          { "bitstream vera serif", "times" }},
     { "sans serif",     { "bitstream vera sans", "helvetica" }},
     { "monospace",      { "bitstream vera sans mono", "courier" }},
     { NULL }
 };
 
-static Blt_HashTable aliasTable;
-static int initialized = FALSE;
-static void tkFontGetFamilies(Tk_Window tkwin, Blt_HashTable *tablePtr);
+static void TkFont_GetFamilies(Tk_Window tkwin, Blt_HashTable *tablePtr);
 
 #ifdef HAVE_LIBXFT
-static void ftFontGetFamilies(Tk_Window tkwin, Blt_HashTable *tablePtr);
-static Blt_HashTable fontSetTable;
+static void FreeTypeFont_GetFamilies(Tk_Window tkwin, Blt_HashTable *tablePtr);
 
 static FontAlias xftFontAliases[] = {
-    { "math",       {
-            "arial",
-            "nimbus sans l condensed",
-            "courier"}},
-    { "serif",      {
-            "bitstream vera serif",
-            "times new roman",
-            "nimbus roman no9 l"
-            "times" }},
+    { "math",       { "arial", "dejavu sans", "nimbus sans l", "courier"}},
+    { "serif",      { "bitstream vera serif", "dejavu serif", "times new roman",
+            "nimbus roman no9 l" "times" 
+    }},
     { "sans serif", {
             "bitstream vera sans",
             "arial",
+            "dejavu sans",
             "nimbus sans l",
             "helvetica" }},
     { "monospace",  {
             "bitstream vera sans mono",
+            "dejavu sans mono",
             "courier new",
             "nimbus mono l",
+            "liberation mono",
             "courier" }},
     { "symbol",     { "standard symbols l", "symbol" }},
     { NULL }
 };
+
 static int
 IsXRenderAvailable(Tk_Window tkwin)
 {
@@ -529,14 +546,16 @@ FindSpec(Tcl_Interp *interp, FontSpec *tablePtr, int numSpecs,
     if (n < 0) {
         if (n == -1) {
             if (interp != NULL) {
-                Tcl_AppendResult(interp, "unknown ", tablePtr[0].key,
-                             " specification \"", string, "\"", (char *)NULL); 
+                Tcl_AppendResult(interp, "unknown ",
+                        specNames[tablePtr[0].type], " specification \"",
+                        string, "\"", (char *)NULL); 
             }
         }
         if (n == -2) {
             if (interp != NULL) {
-                Tcl_AppendResult(interp, "ambiguous ", tablePtr[0].key,
-                             " specification \"", string, "\"", (char *)NULL); 
+                Tcl_AppendResult(interp, "ambiguous ",
+                        specNames[tablePtr[0].type], " specification \"",
+                        string, "\"", (char *)NULL); 
             }
         }
         return NULL;
@@ -546,41 +565,43 @@ FindSpec(Tcl_Interp *interp, FontSpec *tablePtr, int numSpecs,
 
 
 static void
-MakeAliasTable(Tk_Window tkwin)
+MakeAliasTable(Blt_FontInterpData *dataPtr, Tk_Window tkwin)
 {
     Blt_HashTable familyTable;
     FontAlias *fp;
     FontAlias *table;
 
-    Blt_InitHashTable(&familyTable, TCL_STRING_KEYS);
+    Blt_InitHashTable(&familyTable, BLT_STRING_KEYS);
 #ifdef HAVE_LIBXFT
     if (IsXRenderAvailable(tkwin)) {
-        Blt_InitHashTable(&fontSetTable, BLT_STRING_KEYS);
-        ftFontGetFamilies(tkwin, &familyTable);
+        FreeTypeFont_GetFamilies(tkwin, &familyTable);
     } else {
-        tkFontGetFamilies(tkwin, &familyTable);
+        TkFont_GetFamilies(tkwin, &familyTable);
     }
 #else 
-    tkFontGetFamilies(tkwin, &familyTable);
+    TkFont_GetFamilies(tkwin, &familyTable);
 #endif
-    Blt_InitHashTable(&aliasTable, TCL_STRING_KEYS);
+    Blt_InitHashTable(&dataPtr->aliasTable, BLT_STRING_KEYS);
 #ifdef HAVE_LIBXFT
     table = (IsXRenderAvailable(tkwin)) ? xftFontAliases : xlfdFontAliases;
 #else 
     table = xlfdFontAliases;
 #endif
     for (fp = table; fp->name != NULL; fp++) {
-        const char **alias;
+        const char **aliasPtr;
            
-        for (alias = fp->aliases; *alias != NULL; alias++) {
+        for (aliasPtr = fp->aliases; *aliasPtr != NULL; aliasPtr++) {
             Blt_HashEntry *hPtr;
+            const char *aliasName;
 
-            hPtr = Blt_FindHashEntry(&familyTable, *alias);
+            aliasName = *aliasPtr;
+            hPtr = Blt_FindHashEntry(&familyTable, aliasName);
             if (hPtr != NULL) {
                 int isNew;
                 
-                hPtr = Blt_CreateHashEntry(&aliasTable, fp->name, &isNew);
-                Blt_SetHashValue(hPtr, *alias);
+                hPtr = Blt_CreateHashEntry(&dataPtr->aliasTable, fp->name,
+                        &isNew);
+                Blt_SetHashValue(hPtr, aliasName);
                 break;
             }
         }
@@ -588,15 +609,71 @@ MakeAliasTable(Tk_Window tkwin)
     Blt_DeleteHashTable(&familyTable);
 }
 
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FontInterpDeleteProc --
+ *
+ *      This is called when the interpreter registering the "afm" command
+ *      is deleted.
+ *
+ * Results:
+ *      None.
+ *
+ * Side Effects:
+ *      Removes the hash table managing all font names.
+ *
+ *---------------------------------------------------------------------------
+ */
+/* ARGSUSED */
+static void
+FontInterpDeleteProc(ClientData clientData, Tcl_Interp *interp)
+{
+    Blt_FontInterpData *dataPtr = clientData;
+
+    /* All table instances should already have been destroyed when their
+     * respective TCL commands were deleted. */
+    Blt_DeleteHashTable(&dataPtr->fontSetTable);
+    Blt_DeleteHashTable(&dataPtr->aliasTable);
+    Tcl_DeleteAssocData(interp, FONT_THREAD_KEY);
+    Blt_Free(dataPtr);
+}
+
+/*
+ *
+ * GetFontInterpData --
+ *
+ */
+static Blt_FontInterpData *
+GetFontInterpData(Tcl_Interp *interp)
+{
+    Blt_FontInterpData *dataPtr;
+    Tcl_InterpDeleteProc *proc;
+
+    dataPtr = (Blt_FontInterpData *)
+        Tcl_GetAssocData(interp, FONT_THREAD_KEY, &proc);
+    if (dataPtr == NULL) {
+        dataPtr = Blt_AssertCalloc(1, sizeof(Blt_FontInterpData));
+        dataPtr->interp = interp;
+        Tcl_SetAssocData(interp, FONT_THREAD_KEY, FontInterpDeleteProc, 
+                dataPtr);
+        Blt_InitHashTable(&dataPtr->fontSetTable, BLT_STRING_KEYS);
+        MakeAliasTable(dataPtr, Tk_MainWindow(interp));
+    }
+    return dataPtr;
+}
+
 static const char *
-GetAlias(const char *family)
+GetAlias(Tcl_Interp *interp, const char *family)
 {
     Blt_HashEntry *hPtr;
     const char *lower;
-
+    Blt_FontInterpData *dataPtr;
+    
+    dataPtr = GetFontInterpData(interp);
     lower = Blt_AssertStrdup(family);
     Blt_LowerCase((char *)lower);
-    hPtr = Blt_FindHashEntry(&aliasTable, lower);
+    hPtr = Blt_FindHashEntry(&dataPtr->aliasTable, lower);
     Blt_Free(lower);
     if (hPtr != NULL) {
         return Blt_GetHashValue(hPtr);
@@ -604,46 +681,46 @@ GetAlias(const char *family)
     return family;
 }
 
-static Blt_Font_CanRotateProc           tkFontCanRotateProc;
-static Blt_Font_DrawProc                tkFontDrawProc;
-static Blt_Font_DuplicateProc           tkFontDupProc;
-static Blt_Font_FamilyProc              tkFontFamilyProc;
-static Blt_Font_FreeProc                tkFontFreeProc;
-static Blt_Font_GetMetricsProc          tkFontGetMetricsProc;
-static Blt_Font_IdProc                  tkFontIdProc;
-static Blt_Font_MeasureProc             tkFontMeasureProc;
-static Blt_Font_NameProc                tkFontNameProc;
-static Blt_Font_PixelSizeProc           tkFontPixelSizeProc;
-static Blt_Font_PointSizeProc           tkFontPointSizeProc;
-static Blt_Font_PostscriptNameProc      tkFontPostscriptNameProc;
-static Blt_Font_SlantProc               tkFontSlantProc;
-static Blt_Font_TextWidthProc           tkFontTextWidthProc;
-static Blt_Font_UnderlineCharsProc      tkFontUnderlineCharsProc;
-static Blt_Font_WeightProc              tkFontWeightProc;
+static Blt_Font_CanRotateProc           TkFont_CanRotateProc;
+static Blt_Font_DrawProc                TkFont_DrawProc;
+static Blt_Font_DuplicateProc           TkFont_DupProc;
+static Blt_Font_FamilyProc              TkFont_FamilyProc;
+static Blt_Font_FreeProc                TkFont_FreeProc;
+static Blt_Font_GetMetricsProc          TkFont_GetMetricsProc;
+static Blt_Font_IdProc                  TkFont_IdProc;
+static Blt_Font_MeasureProc             TkFont_MeasureProc;
+static Blt_Font_NameProc                TkFont_NameProc;
+static Blt_Font_PixelSizeProc           TkFont_PixelSizeProc;
+static Blt_Font_PointSizeProc           TkFont_PointSizeProc;
+static Blt_Font_PostscriptNameProc      TkFont_PostscriptNameProc;
+static Blt_Font_SlantProc               TkFont_SlantProc;
+static Blt_Font_TextWidthProc           TkFont_TextWidthProc;
+static Blt_Font_UnderlineCharsProc      TkFont_UnderlineCharsProc;
+static Blt_Font_WeightProc              TkFont_WeightProc;
 
 static Blt_FontClass tkFontClass = {
     FONTSET_TK,
     "tkfont",
-    tkFontCanRotateProc,                    /* Blt_Font_CanRotateProc */
-    tkFontDrawProc,                         /* Blt_Font_DrawProc */
-    tkFontDupProc,                          /* Blt_Font_DuplicateProc */
-    tkFontFamilyProc,                       /* Blt_Font_FamilyProc */
-    tkFontFreeProc,                         /* Blt_Font_FreeProc */
-    tkFontGetMetricsProc,                   /* Blt_Font_GetMetricsProc */
-    tkFontIdProc,                           /* Blt_Font_IdProc */
-    tkFontMeasureProc,                      /* Blt_Font_MeasureProc */
-    tkFontNameProc,                         /* Blt_Font_NameProc */
-    tkFontPixelSizeProc,                    /* Blt_Font_PixelSizeProc */
-    tkFontPointSizeProc,                    /* Blt_Font_PointSizeProc */
-    tkFontPostscriptNameProc,               /* Blt_Font_PostscriptNameProc */
-    tkFontSlantProc,                        /* Blt_Font_SlantProc */
-    tkFontTextWidthProc,                    /* Blt_Font_TextWidthProc */
-    tkFontUnderlineCharsProc,               /* Blt_Font_UnderlineCharsProc */
-    tkFontWeightProc,                       /* Blt_Font_WeightProc */
+    TkFont_CanRotateProc,                    /* Blt_Font_CanRotateProc */
+    TkFont_DrawProc,                         /* Blt_Font_DrawProc */
+    TkFont_DupProc,                          /* Blt_Font_DuplicateProc */
+    TkFont_FamilyProc,                       /* Blt_Font_FamilyProc */
+    TkFont_FreeProc,                         /* Blt_Font_FreeProc */
+    TkFont_GetMetricsProc,                   /* Blt_Font_GetMetricsProc */
+    TkFont_IdProc,                           /* Blt_Font_IdProc */
+    TkFont_MeasureProc,                      /* Blt_Font_MeasureProc */
+    TkFont_NameProc,                         /* Blt_Font_NameProc */
+    TkFont_PixelSizeProc,                    /* Blt_Font_PixelSizeProc */
+    TkFont_PointSizeProc,                    /* Blt_Font_PointSizeProc */
+    TkFont_PostscriptNameProc,               /* Blt_Font_PostscriptNameProc */
+    TkFont_SlantProc,                        /* Blt_Font_SlantProc */
+    TkFont_TextWidthProc,                    /* Blt_Font_TextWidthProc */
+    TkFont_UnderlineCharsProc,               /* Blt_Font_UnderlineCharsProc */
+    TkFont_WeightProc,                       /* Blt_Font_WeightProc */
 };
 
 static tkFontPattern *
-tkFontNewPattern(void)
+TkFont_NewPattern(void)
 {
     tkFontPattern *patternPtr;
 
@@ -652,7 +729,7 @@ tkFontNewPattern(void)
 }
 
 static void
-tkFontFreePattern(tkFontPattern *patternPtr)
+TkFont_FreePattern(tkFontPattern *patternPtr)
 {
     if (patternPtr->family != NULL) {
         Blt_Free((char *)patternPtr->family);
@@ -662,7 +739,7 @@ tkFontFreePattern(tkFontPattern *patternPtr)
 
 
 static void
-tkFontGetFamilies(Tk_Window tkwin, Blt_HashTable *tablePtr)
+TkFont_GetFamilies(Tk_Window tkwin, Blt_HashTable *tablePtr)
 {
     char **list, **np, **nend;
     const char *pat;
@@ -694,7 +771,7 @@ tkFontGetFamilies(Tk_Window tkwin, Blt_HashTable *tablePtr)
 /*
  *---------------------------------------------------------------------------
  *
- * tkFontParseTkDesc --
+ * TkFont_ParseTkDesc --
  *
  *      Parses an array of Tcl_Objs as a Tk style font description .  
  *      
@@ -710,14 +787,14 @@ tkFontGetFamilies(Tk_Window tkwin, Blt_HashTable *tablePtr)
  *---------------------------------------------------------------------------
  */
 static tkFontPattern *
-tkFontParseTkDesc(Tcl_Interp *interp, int objc, Tcl_Obj **objv)
+TkFont_ParseTkDesc(Tcl_Interp *interp, int objc, Tcl_Obj **objv)
 {
     tkFontPattern *patternPtr;
     Tcl_Obj **aobjv;
     int aobjc;
     int i;
 
-    patternPtr = tkFontNewPattern();
+    patternPtr = TkFont_NewPattern();
 
     /* Font family. */
     {
@@ -737,7 +814,7 @@ tkFontParseTkDesc(Tcl_Interp *interp, int objc, Tcl_Obj **objv)
         if (dash != NULL) {
             *dash = '\0';
         }
-        patternPtr->family = Blt_AssertStrdup(GetAlias(family));
+        patternPtr->family = Blt_AssertStrdup(GetAlias(interp, family));
         if (dash != NULL) {
             *dash = '-';
         }
@@ -767,17 +844,15 @@ tkFontParseTkDesc(Tcl_Interp *interp, int objc, Tcl_Obj **objv)
         if (specPtr == NULL) {
             goto error;
         }
-        if (specPtr->key == NULL) {
-            continue;
-        }
-        if (strcmp(specPtr->key, FC_WEIGHT) == 0) {
-            patternPtr->weight = specPtr->oldvalue;
-        } else if (strcmp(specPtr->key, FC_SLANT) == 0) {
-            patternPtr->slant = specPtr->oldvalue;
-        } else if (strcmp(specPtr->key, FC_SPACING) == 0) {
-            patternPtr->spacing = specPtr->oldvalue;
-        } else if (strcmp(specPtr->key, FC_WIDTH) == 0) {
-            patternPtr->width = specPtr->oldvalue;
+        switch (specPtr->type) {
+        case FT_WEIGHT:
+            patternPtr->weight = specPtr->oldvalue;     break;
+        case FT_SLANT:
+            patternPtr->slant = specPtr->oldvalue;      break;
+        case FT_SPACING:
+            patternPtr->spacing = specPtr->oldvalue;    break;
+        case FT_WIDTH:
+            patternPtr->width = specPtr->oldvalue;      break;
         }
     }
 #if DEBUG_FONT_SELECTION
@@ -785,14 +860,14 @@ tkFontParseTkDesc(Tcl_Interp *interp, int objc, Tcl_Obj **objv)
 #endif
     return patternPtr;
  error:
-    tkFontFreePattern(patternPtr);
+    TkFont_FreePattern(patternPtr);
     return NULL;
 }       
 
 /*
  *---------------------------------------------------------------------------
  *
- * tkFontParseNameValuePairs --
+ * TkFont_ParseNameValuePairs --
  *
  *      Given Tcl_Obj list of name value pairs, parse the list saving in the
  *      values in a font pattern structure.
@@ -810,7 +885,7 @@ tkFontParseTkDesc(Tcl_Interp *interp, int objc, Tcl_Obj **objv)
  *---------------------------------------------------------------------------
  */
 static tkFontPattern *
-tkFontParseNameValuePairs(Tcl_Interp *interp, Tcl_Obj *objPtr) 
+TkFont_ParseNameValuePairs(Tcl_Interp *interp, Tcl_Obj *objPtr) 
 {
     tkFontPattern *patternPtr;
     Tcl_Obj **objv;
@@ -829,7 +904,7 @@ tkFontParseNameValuePairs(Tcl_Interp *interp, Tcl_Obj *objPtr)
         }
         return NULL;                    /* Odd number of elements in list. */
     }
-    patternPtr = tkFontNewPattern();
+    patternPtr = TkFont_NewPattern();
     for (i = 0; i < objc; i += 2) {
         const char *key, *value;
         int length;
@@ -840,7 +915,7 @@ tkFontParseNameValuePairs(Tcl_Interp *interp, Tcl_Obj *objPtr)
             if (patternPtr->family != NULL) {
                 Blt_Free(patternPtr->family);
             }
-            patternPtr->family = Blt_AssertStrdup(GetAlias(value));
+            patternPtr->family = Blt_AssertStrdup(GetAlias(interp, value));
         } else if (strcmp(key, "-size") == 0) {
             double size;
 
@@ -893,14 +968,14 @@ tkFontParseNameValuePairs(Tcl_Interp *interp, Tcl_Obj *objPtr)
 #endif
     return patternPtr;
  error:
-    tkFontFreePattern(patternPtr);
+    TkFont_FreePattern(patternPtr);
     return NULL;
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * tkFontParseObj --
+ * TkFont_ParseObj --
  *
  *      Given the name of a Tk font object, get its configuration values 
  *      save the data in a font pattern structure.
@@ -918,7 +993,7 @@ tkFontParseNameValuePairs(Tcl_Interp *interp, Tcl_Obj *objPtr)
  *---------------------------------------------------------------------------
  */
 static tkFontPattern *
-tkFontParseObj(Tcl_Interp *interp, Tcl_Obj *objPtr) 
+TkFont_ParseObj(Tcl_Interp *interp, Tcl_Obj *objPtr) 
 {
     tkFontPattern *patternPtr;
     Tcl_Obj *cmd[3];
@@ -936,7 +1011,8 @@ tkFontParseObj(Tcl_Interp *interp, Tcl_Obj *objPtr)
     Tcl_DecrRefCount(cmd[1]);
     Tcl_DecrRefCount(cmd[0]);
     if (result == TCL_OK) {
-        patternPtr = tkFontParseNameValuePairs(interp,Tcl_GetObjResult(interp));
+        patternPtr = TkFont_ParseNameValuePairs(interp,
+                Tcl_GetObjResult(interp));
     }
     Tcl_ResetResult(interp);
 #if DEBUG_FONT_SELECTION
@@ -951,7 +1027,7 @@ tkFontParseObj(Tcl_Interp *interp, Tcl_Obj *objPtr)
 /* 
  *---------------------------------------------------------------------------
  *
- * tkFontGetPattern --
+ * TkFont_GetPattern --
  * 
  *      Parses the font description so that the font can rewritten with an
  *      aliased font name.  This allows us to use
@@ -967,7 +1043,7 @@ tkFontParseObj(Tcl_Interp *interp, Tcl_Obj *objPtr)
  *---------------------------------------------------------------------------
  */
 static tkFontPattern *
-tkFontGetPattern(Tcl_Interp *interp, Tcl_Obj *objPtr)
+TkFont_GetPattern(Tcl_Interp *interp, Tcl_Obj *objPtr)
 {
     tkFontPattern *patternPtr;
     const char *desc;
@@ -984,14 +1060,14 @@ tkFontGetPattern(Tcl_Interp *interp, Tcl_Obj *objPtr)
          *   old fashion XLFD font description or a Tk font attribute
          *   option-value list.
          */
-        patternPtr = tkFontParseNameValuePairs(interp, objPtr);
+        patternPtr = TkFont_ParseNameValuePairs(interp, objPtr);
         if (patternPtr == NULL) {
             return NULL;                /* XLFD font description */
         }
     } else if (*desc == '*') {
         return NULL;                    /* XLFD font description */
     } else if (strpbrk(desc, "::") != NULL) {
-        patternPtr = tkFontParseObj(interp, objPtr);
+        patternPtr = TkFont_ParseObj(interp, objPtr);
     } else {
         int objc;
         Tcl_Obj **objv;
@@ -1011,21 +1087,21 @@ tkFontGetPattern(Tcl_Interp *interp, Tcl_Obj *objPtr)
              *   Assuming that Tk font object names won't contain whitespace,
              *   see if its a font object.
              */
-            patternPtr = tkFontParseObj(interp, objv[0]);
+            patternPtr = TkFont_ParseObj(interp, objv[0]);
         } 
         if (patternPtr == NULL) {
             /* 
              * Case 3b: List of font attributes in the form "family size
              *          ?attrs?"
              */
-            patternPtr = tkFontParseTkDesc(interp, objc, objv);
+            patternPtr = TkFont_ParseTkDesc(interp, objc, objv);
         }
     }   
     return patternPtr;
 }
 
 static void
-tkFontWriteXLFDDescription(Tk_Window tkwin, tkFontPattern *patternPtr, 
+TkFont_WriteXLFDDescription(Tk_Window tkwin, tkFontPattern *patternPtr, 
                            Tcl_DString *resultPtr)
 {
     const char *string;
@@ -1073,26 +1149,27 @@ tkFontWriteXLFDDescription(Tk_Window tkwin, tkFontPattern *patternPtr,
 }
     
 static char *
-tkFontFindMatch(Tk_Window tkwin, tkFontPattern *patternPtr, int size, 
+TkFont_FindMatch(Tk_Window tkwin, tkFontPattern *patternPtr, int size, 
                 Tcl_DString *resultPtr)
 {
     char **list;
     const char *pattern;
+#ifdef notdef
     int i;
+#endif
     int numMatches;
 
     patternPtr->size = 0;
     Tcl_DStringInit(resultPtr);
-    tkFontWriteXLFDDescription(tkwin, patternPtr, resultPtr);
+    TkFont_WriteXLFDDescription(tkwin, patternPtr, resultPtr);
     pattern = Tcl_DStringValue(resultPtr);
     list = XListFonts(Tk_Display(tkwin), pattern, 10000, &numMatches);
+#ifdef notdef
     for (i = 0; i < numMatches; i++) {
         char *name;
 
         name = list[i];
-        fprintf(stderr, "font=%s\n", name);
     }
-#ifdef notdef
     Tcl_DStringSetLength(resultPtr, 0);
     Tcl_DStringAppend(resultPtr, name, -1);
 #endif
@@ -1103,7 +1180,7 @@ tkFontFindMatch(Tk_Window tkwin, tkFontPattern *patternPtr, int size,
 /* 
  *---------------------------------------------------------------------------
  *
- * tkFontGetFromObj --
+ * TkFont_GetFromObj --
  * 
  *      Opens a Tk font based on the description in the Tcl_Obj.  We first
  *      parse the description and if necessary rewrite it converting the
@@ -1126,56 +1203,52 @@ tkFontFindMatch(Tk_Window tkwin, tkFontPattern *patternPtr, int size,
  *---------------------------------------------------------------------------
  */
 static Tk_Font
-tkFontGetFromObj(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
+TkFont_GetFromObj(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
 {
     Tk_Font tkFont;
     tkFontPattern *patternPtr;
 
-    if (!initialized) {
-        MakeAliasTable(tkwin);
-        initialized++;
-    }
-    patternPtr = tkFontGetPattern(interp, objPtr);
+    patternPtr = TkFont_GetPattern(interp, objPtr);
     if (patternPtr == NULL) {
         tkFont = Tk_GetFont(interp, tkwin, Tcl_GetString(objPtr));
     } else {
         Tcl_DString ds;
 
         /* Rewrite the font description using the aliased family. */
-        tkFontWriteXLFDDescription(tkwin, patternPtr, &ds);
+        TkFont_WriteXLFDDescription(tkwin, patternPtr, &ds);
         tkFont = Tk_GetFont(interp, tkwin, Tcl_DStringValue(&ds));
         Tcl_DStringFree(&ds);
-        tkFontFreePattern(patternPtr);
+        TkFont_FreePattern(patternPtr);
     }
     return tkFont;
 }
 
 static const char *
-tkFontNameProc(_Blt_Font *fontPtr) 
+TkFont_NameProc(_Blt_Font *fontPtr) 
 {
     return Tk_NameOfFont(fontPtr->clientData);
 }
 
 static const char *
-tkFontFamilyProc(_Blt_Font *fontPtr) 
+TkFont_FamilyProc(_Blt_Font *fontPtr) 
 {
     return ((TkFont *)fontPtr->clientData)->fa.family;
 }
 
 static double
-tkFontPointSizeProc(_Blt_Font *fontPtr) 
+TkFont_PointSizeProc(_Blt_Font *fontPtr) 
 {
     return ((TkFont *)fontPtr->clientData)->fa.size;
 }
 
 static double
-tkFontPixelSizeProc(_Blt_Font *fontPtr) 
+TkFont_PixelSizeProc(_Blt_Font *fontPtr) 
 {
     return ((TkFont *)fontPtr->clientData)->fa.size;
 }
 
 static const char *
-tkFontWeightProc(_Blt_Font *fontPtr) 
+TkFont_WeightProc(_Blt_Font *fontPtr) 
 {
     int weight; 
 
@@ -1188,7 +1261,7 @@ tkFontWeightProc(_Blt_Font *fontPtr)
 }
 
 static const char *
-tkFontSlantProc(_Blt_Font *fontPtr) 
+TkFont_SlantProc(_Blt_Font *fontPtr) 
 {
     int slant; 
 
@@ -1201,14 +1274,15 @@ tkFontSlantProc(_Blt_Font *fontPtr)
 }
 
 /* 
- *  tkFontDupProc --
+ *  TkFont_DupProc --
  *
  *      This is the simpler of the two duplicate procedures since there's
  *      no fontset (no font rotation).  Using the name of the old font.
  *      create a new pattern and set the size.
  */
 static Blt_Font
-tkFontDupProc(Tk_Window tkwin, _Blt_Font *fontPtr, double size) 
+TkFont_DupProc(Tcl_Interp *interp, Tk_Window tkwin, _Blt_Font *fontPtr,
+               double size) 
 {
     Tcl_DString ds;
     Tcl_Obj *objPtr;
@@ -1219,19 +1293,19 @@ tkFontDupProc(Tk_Window tkwin, _Blt_Font *fontPtr, double size)
 
     /* Get the pattern from the old font. */
     objPtr = Tcl_NewStringObj(Tk_NameOfFont(fontPtr->clientData), -1);
-    patternPtr = tkFontGetPattern(fontPtr->interp, objPtr);
+    patternPtr = TkFont_GetPattern(interp, objPtr);
     Tcl_DecrRefCount(objPtr);
     if (patternPtr == NULL) {
         /* Not rescalable. */
         return NULL;
     }
-    closestFontName = tkFontFindMatch(tkwin, patternPtr, size, &ds);
-    tkFontFreePattern(patternPtr);
+    closestFontName = TkFont_FindMatch(tkwin, patternPtr, size, &ds);
+    TkFont_FreePattern(patternPtr);
     if (closestFontName == NULL) {
         return NULL;
     }
     /* Rewrite the font description using the aliased family. */
-    tkFont = Tk_GetFont(fontPtr->interp, tkwin, closestFontName);
+    tkFont = Tk_GetFont(interp, tkwin, closestFontName);
     Tcl_DStringFree(&ds);
     if (tkFont == NULL) {
         return NULL;
@@ -1239,19 +1313,19 @@ tkFontDupProc(Tk_Window tkwin, _Blt_Font *fontPtr, double size)
     dupPtr = Blt_AssertCalloc(1, sizeof(_Blt_Font));
     dupPtr->classPtr = &tkFontClass;
     dupPtr->clientData = tkFont;
-    dupPtr->interp = fontPtr->interp;
+    dupPtr->dataPtr = GetFontInterpData(interp);
     dupPtr->display = fontPtr->display;
     return dupPtr;             
 }
 
 static Font
-tkFontIdProc(_Blt_Font *fontPtr) 
+TkFont_IdProc(_Blt_Font *fontPtr) 
 {
     return Tk_FontId(fontPtr->clientData);
 }
 
 static void
-tkFontGetMetricsProc(_Blt_Font *fontPtr, Blt_FontMetrics *fmPtr)
+TkFont_GetMetricsProc(_Blt_Font *fontPtr, Blt_FontMetrics *fmPtr)
 {
     TkFont *tkFontPtr = fontPtr->clientData;
     Tk_FontMetrics fm;
@@ -1266,7 +1340,7 @@ tkFontGetMetricsProc(_Blt_Font *fontPtr, Blt_FontMetrics *fmPtr)
 }
 
 static int
-tkFontMeasureProc(_Blt_Font *fontPtr, const char *text, int numBytes, int max, 
+TkFont_MeasureProc(_Blt_Font *fontPtr, const char *text, int numBytes, int max, 
               int flags, int *lengthPtr)
 {
     return Tk_MeasureChars(fontPtr->clientData, text, numBytes, max, flags, 
@@ -1274,13 +1348,13 @@ tkFontMeasureProc(_Blt_Font *fontPtr, const char *text, int numBytes, int max,
 }
 
 static int
-tkFontTextWidthProc(_Blt_Font *fontPtr, const char *string, int numBytes)
+TkFont_TextWidthProc(_Blt_Font *fontPtr, const char *string, int numBytes)
 {
     return Tk_TextWidth(fontPtr->clientData, string, numBytes);
 }    
 
 static void
-tkFontDrawProc(
+TkFont_DrawProc(
     Display *display,           /* Display on which to draw. */
     Drawable drawable,          /* Window or pixmap in which to draw. */
     GC gc,                      /* Graphics context for drawing
@@ -1313,7 +1387,7 @@ tkFontDrawProc(
 }
 
 static int
-tkFontPostscriptNameProc(_Blt_Font *fontPtr, Tcl_DString *resultPtr) 
+TkFont_PostscriptNameProc(_Blt_Font *fontPtr, Tcl_DString *resultPtr) 
 {
     TkFont *tkFontPtr;
     unsigned int flags;
@@ -1331,13 +1405,13 @@ tkFontPostscriptNameProc(_Blt_Font *fontPtr, Tcl_DString *resultPtr)
 }
 
 static int
-tkFontCanRotateProc(_Blt_Font *fontPtr, float angle) 
+TkFont_CanRotateProc(_Blt_Font *fontPtr, float angle) 
 {
     return FALSE;
 }
 
 static void
-tkFontFreeProc(_Blt_Font *fontPtr) 
+TkFont_FreeProc(_Blt_Font *fontPtr) 
 {
     Tk_FreeFont(fontPtr->clientData);
     Blt_Free(fontPtr);
@@ -1346,7 +1420,7 @@ tkFontFreeProc(_Blt_Font *fontPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * tkFontUnderlineCharsProc --
+ * TkFont_UnderlineCharsProc --
  *
  *      This procedure draws an underline for a given range of characters
  *      in a given string.  It doesn't draw the characters (which are
@@ -1365,7 +1439,7 @@ tkFontFreeProc(_Blt_Font *fontPtr)
  *---------------------------------------------------------------------------
  */
 static void
-tkFontUnderlineCharsProc(
+TkFont_UnderlineCharsProc(
     Display *display,                   /* Display on which to draw. */
     Drawable drawable,                  /* Window or pixmap in which to
                                          * draw. */
@@ -1400,43 +1474,49 @@ tkFontUnderlineCharsProc(
 #endif 
 #include <X11/Xft/Xft.h>
 
-static Blt_Font_CanRotateProc           ftFontCanRotateProc;
-static Blt_Font_DrawProc                ftFontDrawProc;
-static Blt_Font_DuplicateProc           ftFontDupProc;
-static Blt_Font_FamilyProc              ftFontFamilyProc;
-static Blt_Font_FreeProc                ftFontFreeProc;
-static Blt_Font_GetMetricsProc          ftFontGetMetricsProc;
-static Blt_Font_IdProc                  ftFontIdProc;
-static Blt_Font_MeasureProc             ftFontMeasureProc;
-static Blt_Font_NameProc                ftFontNameProc;
-static Blt_Font_PixelSizeProc           ftFontPixelSizeProc;
-static Blt_Font_PointSizeProc           ftFontPointSizeProc;
-static Blt_Font_PostscriptNameProc      ftFontPostscriptNameProc;
-static Blt_Font_SlantProc               ftFontSlantProc;
-static Blt_Font_TextWidthProc           ftFontTextWidthProc;
-static Blt_Font_UnderlineCharsProc      ftFontUnderlineCharsProc;
-static Blt_Font_WeightProc              ftFontWeightProc;
+static Blt_Font_CanRotateProc           FreeTypeFont_CanRotateProc;
+static Blt_Font_DrawProc                FreeTypeFont_DrawProc;
+static Blt_Font_DuplicateProc           FreeTypeFont_DupProc;
+static Blt_Font_FamilyProc              FreeTypeFont_FamilyProc;
+static Blt_Font_FreeProc                FreeTypeFont_FreeProc;
+static Blt_Font_GetMetricsProc          FreeTypeFont_GetMetricsProc;
+static Blt_Font_IdProc                  FreeTypeFont_IdProc;
+static Blt_Font_MeasureProc             FreeTypeFont_MeasureProc;
+static Blt_Font_NameProc                FreeTypeFont_NameProc;
+static Blt_Font_PixelSizeProc           FreeTypeFont_PixelSizeProc;
+static Blt_Font_PointSizeProc           FreeTypeFont_PointSizeProc;
+static Blt_Font_PostscriptNameProc      FreeTypeFont_PostscriptNameProc;
+static Blt_Font_SlantProc               FreeTypeFont_SlantProc;
+static Blt_Font_TextWidthProc           FreeTypeFont_TextWidthProc;
+static Blt_Font_UnderlineCharsProc      FreeTypeFont_UnderlineCharsProc;
+static Blt_Font_WeightProc              FreeTypeFont_WeightProc;
 
-static Blt_FontClass ftFontClass = {
+static Blt_FontClass freeTypeFontClass = {
     FONTSET_FREETYPE,
     "freetype",
-    ftFontCanRotateProc,              /* Blt_Font_CanRotateProc */
-    ftFontDrawProc,                   /* Blt_Font_DrawProc */
-    ftFontDupProc,                    /* Blt_Font_DuplicateProc */
-    ftFontFamilyProc,                 /* Blt_Font_FamilyProc */
-    ftFontFreeProc,                   /* Blt_Font_FreeProc */
-    ftFontGetMetricsProc,             /* Blt_Font_GetMetricsProc */
-    ftFontIdProc,                     /* Blt_Font_IdProc */
-    ftFontMeasureProc,                /* Blt_Font_MeasureProc */
-    ftFontNameProc,                   /* Blt_Font_NameProc */
-    ftFontPixelSizeProc,              /* Blt_Font_PixelSizeProc */
-    ftFontPointSizeProc,              /* Blt_Font_PixelSizeProc */
-    ftFontPostscriptNameProc,         /* Blt_Font_PostscriptNameProc */
-    ftFontSlantProc,                  /* Blt_Font_SlantProc */
-    ftFontTextWidthProc,              /* Blt_Font_TextWidthProc */
-    ftFontUnderlineCharsProc,         /* Blt_Font_UnderlineCharsProc */
-    ftFontWeightProc,                 /* Blt_Font_WeightProc */
+    FreeTypeFont_CanRotateProc,              /* Blt_Font_CanRotateProc */
+    FreeTypeFont_DrawProc,                   /* Blt_Font_DrawProc */
+    FreeTypeFont_DupProc,                    /* Blt_Font_DuplicateProc */
+    FreeTypeFont_FamilyProc,                 /* Blt_Font_FamilyProc */
+    FreeTypeFont_FreeProc,                   /* Blt_Font_FreeProc */
+    FreeTypeFont_GetMetricsProc,             /* Blt_Font_GetMetricsProc */
+    FreeTypeFont_IdProc,                     /* Blt_Font_IdProc */
+    FreeTypeFont_MeasureProc,                /* Blt_Font_MeasureProc */
+    FreeTypeFont_NameProc,                   /* Blt_Font_NameProc */
+    FreeTypeFont_PixelSizeProc,              /* Blt_Font_PixelSizeProc */
+    FreeTypeFont_PointSizeProc,              /* Blt_Font_PixelSizeProc */
+    FreeTypeFont_PostscriptNameProc,         /* Blt_Font_PostscriptNameProc */
+    FreeTypeFont_SlantProc,                  /* Blt_Font_SlantProc */
+    FreeTypeFont_TextWidthProc,              /* Blt_Font_TextWidthProc */
+    FreeTypeFont_UnderlineCharsProc,         /* Blt_Font_UnderlineCharsProc */
+    FreeTypeFont_WeightProc,                 /* Blt_Font_WeightProc */
 };
+
+typedef struct {
+    XftFont *xftFontPtr;                /* Font associated with face. */
+    FcPattern *source;
+    FcCharSet *charset;
+} FreeTypeFace;
 
 /* 
  * Freetype font container.
@@ -1461,7 +1541,8 @@ typedef struct {
 
     Blt_HashTable fontTable;            /* Hash table containing an Xft
                                          * font for each angle it's used
-                                         * at. Will always contain a 0
+                                         * at. Keyed by face and
+                                         * angle. Will always contain a 0
                                          * degree entry. */
 
     /* Information specific to the display/drawable being used. The
@@ -1490,28 +1571,42 @@ typedef struct {
                                          * rectangle. */
     int underlinePos;                   /* Offset of underline. */
     int tabWidth;
-} ftFontset;
+
+    FreeTypeFace *faces;
+    int numFaces;
+    FcFontSet *setPtr;
+} FreeTypeFont;
+
+/* Key for hash table caching fonts. */
+typedef struct {
+    FreeTypeFace *facePtr;              /* Specific face. */
+    long angle10;                       /* Angle of rotation. */
+} FontKey;
 
 static FontSpec rgbaSpecs[] = {
-    { "bgr",     1, FC_RGBA, FC_RGBA_BGR,     },
-    { "none",    1, FC_RGBA, FC_RGBA_NONE,    },
-    { "rgb",     1, FC_RGBA, FC_RGBA_RGB,     },
-    { "unknown", 1, FC_RGBA, FC_RGBA_UNKNOWN, },
-    { "vbgr",    2, FC_RGBA, FC_RGBA_VBGR,    },
-    { "vrgb",    2, FC_RGBA, FC_RGBA_VRGB,    },
+    { "bgr",     1, FT_RGBA, FC_RGBA_BGR,     },
+    { "none",    1, FT_RGBA, FC_RGBA_NONE,    },
+    { "rgb",     1, FT_RGBA, FC_RGBA_RGB,     },
+    { "unknown", 1, FT_RGBA, FC_RGBA_UNKNOWN, },
+    { "vbgr",    2, FT_RGBA, FC_RGBA_VBGR,    },
+    { "vrgb",    2, FT_RGBA, FC_RGBA_VRGB,    },
 };
 static int numRgbaSpecs = sizeof(rgbaSpecs) / sizeof(FontSpec);
 
 static FontSpec hintSpecs[] = {
-    { "full",    1, FC_HINT_STYLE, FC_HINT_FULL,    },
-    { "medium",  1, FC_HINT_STYLE, FC_HINT_MEDIUM,  },
-    { "none",    1, FC_HINT_STYLE, FC_HINT_NONE,    },
-    { "slight",  1, FC_HINT_STYLE, FC_HINT_SLIGHT,  },
+    { "full",    1, FT_HINT_STYLE, FC_HINT_FULL,    },
+    { "medium",  1, FT_HINT_STYLE, FC_HINT_MEDIUM,  },
+    { "none",    1, FT_HINT_STYLE, FC_HINT_NONE,    },
+    { "slight",  1, FT_HINT_STYLE, FC_HINT_SLIGHT,  },
 };
 static int numHintSpecs = sizeof(hintSpecs) / sizeof(FontSpec);
 
+static void FreeTypeFont_SetParams(FreeTypeFont *fontPtr, XftFont *xftFontPtr);
+static int FreeTypeFont_Measure(FreeTypeFont *fontPtr, const char *source,
+        int numBytes, int maxLength, int flags, int *lengthPtr);
+
 static void
-ftFontGetFamilies(Tk_Window tkwin, Blt_HashTable *tablePtr)
+FreeTypeFont_GetFamilies(Tk_Window tkwin, Blt_HashTable *tablePtr)
 {
     XftFontSet *fsPtr;
     int i;
@@ -1542,7 +1637,7 @@ ftFontGetFamilies(Tk_Window tkwin, Blt_HashTable *tablePtr)
 /*
  *---------------------------------------------------------------------------
  *
- * ftFontParseTkDesc --
+ * FreeTypeFont_ParseTkDesc --
  *
  *      Try to open a Xft font from an Tk style font description.
  *
@@ -1557,18 +1652,19 @@ ftFontGetFamilies(Tk_Window tkwin, Blt_HashTable *tablePtr)
  *---------------------------------------------------------------------------
  */
 static FcPattern *
-ftFontParseTkDesc(Tcl_Interp *interp, Tk_Window tkwin, int objc, 
+FreeTypeFont_ParseTkDesc(Tcl_Interp *interp, Tk_Window tkwin, int objc, 
               Tcl_Obj **objv)
 {
     FcPattern *pattern;
     int i;
     const char *family;
-
+    int weight, slant;
+    
     pattern = FcPatternCreate();
     FcPatternAddBool(pattern, FC_ANTIALIAS, FcTrue);
 
     /* Font family. */
-    family = GetAlias(Tcl_GetString(objv[0]));
+    family = GetAlias(interp, Tcl_GetString(objv[0]));
     FcPatternAddString(pattern, FC_FAMILY, (const FcChar8 *)family);
 
     /* Size */
@@ -1595,6 +1691,8 @@ ftFontParseTkDesc(Tcl_Interp *interp, Tk_Window tkwin, int objc,
         }
         i = 0;
     }
+    weight = FC_WEIGHT_MEDIUM;
+    slant = FC_SLANT_ROMAN;
     for (/*empty*/; i < objc; i++) {
         FontSpec *specPtr;
         int length;
@@ -1605,10 +1703,20 @@ ftFontParseTkDesc(Tcl_Interp *interp, Tk_Window tkwin, int objc,
         if (specPtr == NULL) {
             goto error;
         }
-        if (specPtr->key != NULL) {
-            FcPatternAddInteger(pattern, specPtr->key, specPtr->value);
+        switch (specPtr->type) {
+        case FT_SLANT:
+            slant = specPtr->value;     break;
+        case FT_WEIGHT:
+            weight = specPtr->value;    break;
+        case FT_SPACING:
+        case FT_WIDTH:
+            FcPatternAddInteger(pattern, specNames[specPtr->type],
+                                specPtr->value);
+            break;
         }
     }
+    FcPatternAddInteger(pattern, FC_WEIGHT, weight);
+    FcPatternAddInteger(pattern, FC_SLANT, slant);
 #if DEBUG_FONT_SELECTION
     fprintf(stderr, "parsed TkDesc-XFT font \"%s\"\n", Tcl_GetString(objv[0]));
 #endif
@@ -1621,8 +1729,8 @@ ftFontParseTkDesc(Tcl_Interp *interp, Tk_Window tkwin, int objc,
 }       
 
 static FcPattern *
-ftFontParseTkFontAttributeList(Tcl_Interp *interp, Tk_Window tkwin,
-                               Tcl_Obj *objPtr)
+FreeTypeFont_ParseTkFontAttributeList(Tcl_Interp *interp, Tk_Window tkwin,
+                                      Tcl_Obj *objPtr)
 {
     FcPattern *pattern;
     Tcl_Obj **objv;
@@ -1652,7 +1760,7 @@ ftFontParseTkFontAttributeList(Tcl_Interp *interp, Tk_Window tkwin,
         if (strcmp(key, "-family") == 0) {
             const char *family;
 
-            family = GetAlias(value);
+            family = GetAlias(interp, value);
             FcPatternAddString(pattern, FC_FAMILY, (const FcChar8 *)family);
         } else if (strcmp(key, "-size") == 0) {
             double size;
@@ -1734,7 +1842,7 @@ ftFontParseTkFontAttributeList(Tcl_Interp *interp, Tk_Window tkwin,
 }
 
 static const char *
-ftNameOfSlant(int slant)
+FreeTypeFont_NameOfSlant(int slant)
 {
     switch (slant) {
     case FC_SLANT_ROMAN:        return "roman";
@@ -1745,7 +1853,7 @@ ftNameOfSlant(int slant)
 }
 
 static const char *
-ftNameOfWeight(int weight)
+FreeTypeFont_NameOfWeight(int weight)
 {
     switch (weight) {
     case FC_WEIGHT_BLACK:       return "black";      
@@ -1764,8 +1872,8 @@ ftNameOfWeight(int weight)
 }
 
 static FcPattern *
-ftFontGetAttributesFromObj(Tk_Window tkwin, Tcl_Interp *interp,
-                           Tcl_Obj *fontObjPtr) 
+FreeTypeFont_GetAttributesFromObj(Tk_Window tkwin, Tcl_Interp *interp,
+                                  Tcl_Obj *fontObjPtr) 
 {
     FcPattern *pattern;
     int result;
@@ -1781,7 +1889,7 @@ ftFontGetAttributesFromObj(Tk_Window tkwin, Tcl_Interp *interp,
     result = Tcl_EvalObjEx(interp, cmdObjPtr, TCL_EVAL_GLOBAL);
     Tcl_DecrRefCount(cmdObjPtr);
     if (result == TCL_OK) {
-        pattern = ftFontParseTkFontAttributeList(interp, tkwin, 
+        pattern = FreeTypeFont_ParseTkFontAttributeList(interp, tkwin, 
                 Tcl_GetObjResult(interp));
     } else {
         pattern = NULL;
@@ -1799,7 +1907,7 @@ ftFontGetAttributesFromObj(Tk_Window tkwin, Tcl_Interp *interp,
 /*
  *---------------------------------------------------------------------------
  *
- * ftFontParseXLFD --
+ * FreeTypeFont_ParseXLFD --
  *
  *      Try to open a Xft font from an XLFD description.
  *
@@ -1814,7 +1922,7 @@ ftFontGetAttributesFromObj(Tk_Window tkwin, Tcl_Interp *interp,
  *---------------------------------------------------------------------------
  */
 static FcPattern *
-ftFontParseXLFD(Tcl_Interp *interp, Tk_Window tkwin, char *fontName)
+FreeTypeFont_ParseXLFD(Tcl_Interp *interp, Tk_Window tkwin, char *fontName)
 {
     FcPattern *pattern;
     FontSpec *specPtr;
@@ -1943,8 +2051,8 @@ ftFontParseXLFD(Tcl_Interp *interp, Tk_Window tkwin, char *fontName)
 }
 
 static void
-ftFontPatternToDString(Tcl_Interp *interp, FcPattern *pattern, double size,
-                     Tcl_DString *resultPtr)
+FreeTypeFont_PatternToDString(Tcl_Interp *interp, FcPattern *pattern,
+                              double size, Tcl_DString *resultPtr)
 {
     FcChar8 *family;
     FcResult result;
@@ -1964,7 +2072,7 @@ ftFontPatternToDString(Tcl_Interp *interp, FcPattern *pattern, double size,
         weight = FC_WEIGHT_MEDIUM;
     }
     Tcl_DStringAppendElement(resultPtr, "-weight");
-    Tcl_DStringAppendElement(resultPtr, ftNameOfWeight(weight));
+    Tcl_DStringAppendElement(resultPtr, FreeTypeFont_NameOfWeight(weight));
 
     /* Slant */
     result = FcPatternGetInteger(pattern, FC_SLANT, 0, &slant);
@@ -1972,121 +2080,132 @@ ftFontPatternToDString(Tcl_Interp *interp, FcPattern *pattern, double size,
         slant = FC_SLANT_ROMAN;
     }
     Tcl_DStringAppendElement(resultPtr, "-slant");
-    Tcl_DStringAppendElement(resultPtr, ftNameOfSlant(slant));
+    Tcl_DStringAppendElement(resultPtr, FreeTypeFont_NameOfSlant(slant));
 
     Tcl_DStringAppendElement(resultPtr, "-size");
     Tcl_DStringAppendElement(resultPtr, Blt_Dtoa(interp, size));
 }
 
-static void
-ftFontDeleteFontset(ftFontset *setPtr)
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FreeTypeFont_MakeRotatedFace --
+ *
+ *      Creates a rotated instance of the freetype font and stores it in a
+ *      hash table for the font. We assue this will be called only for 
+ *      non-zero rotation fonts.
+ *
+ * Results:
+ *      Returns a pointer to the rotated XftFont.  Returns NULL if the
+ *      rotated font can not be created.
+ *
+ *---------------------------------------------------------------------------
+ */
+static XftFont *
+FreeTypeFont_MakeRotatedFace(FreeTypeFont *fontPtr, FreeTypeFace *facePtr,
+                             double angle) 
 {
-    Blt_HashEntry *hPtr;
-    Blt_HashSearch cursor;
+    FcPattern *matchingPattern;
+    FcPattern *pattern;
+    FcResult result;
+    XftMatrix matrix;
+    double cosTheta, sinTheta, theta;
+
+#ifdef notdef
+    int boolean;
+    /* 
+     * I don't know if this is correct.  Some PCF fonts don't rotate
+     * properly.  The chararcter positions are rotated but the glyph itself
+     * is drawn with no rotation.  The standard Adobe Helvetica font is a
+     * good example of this.  So I need to bail on those fonts.  I check if
+     * scalable=True in the Xft font pattern to determine if the font will
+     * rotate properly.
+     */
+    result = FcPatternGetBool(facePtr->source, FC_SCALABLE, 0, &boolean);
+    if ((result == FcResultMatch) && (!boolean)) {
+        return NULL;
+    }
+#endif
+    theta = angle * DEG2RAD;
+    sinTheta = sin(theta);
+    cosTheta = cos(theta);
     
-    for (hPtr = Blt_FirstHashEntry(&setPtr->fontTable, &cursor); 
-         hPtr != NULL; hPtr = Blt_NextHashEntry(&cursor)) {
+    XftMatrixInit(&matrix);
+    XftMatrixRotate(&matrix, cosTheta, sinTheta);
+    pattern = FcPatternDuplicate(fontPtr->pattern);
+    FcPatternAddMatrix(pattern, FC_MATRIX, &matrix);
+
+    /* 
+     * XftFontMatch only sets *result* on complete match failures.  So
+     * initialize it here for a successful match. We'll accept partial
+     * matches.
+     */
+    result = FcResultMatch; 
+    matchingPattern = XftFontMatch(fontPtr->display, fontPtr->screenNum,
+                                   pattern, &result);
+    if ((matchingPattern != NULL) && (result == FcResultMatch)) {
         XftFont *xftFontPtr;
         
-        xftFontPtr = Blt_GetHashValue(hPtr);
-        XftFontClose(setPtr->display, xftFontPtr);
+        pattern = FcFontRenderPrepare(0, pattern, facePtr->source);
+        xftFontPtr = XftFontOpenPattern(fontPtr->display, pattern);
+        /* Add the new rotated font to the hash table. */
+        if (xftFontPtr == NULL) {
+            fprintf(stderr, "can't get rotated font\n");
+        }
+        if (xftFontPtr != NULL) {
+            return xftFontPtr;
+        }
     }
-    Blt_DeleteHashTable(&setPtr->fontTable);
-    
-    if (setPtr->draw != NULL) {
-        XftDrawDestroy(setPtr->draw);
-    }
-    if (setPtr->fid) {
-        XUnloadFont(setPtr->display, setPtr->fid);
-    }
-    Blt_DeleteHashEntry(&fontSetTable, setPtr->hashPtr);
-    Blt_Free(setPtr);
+    FcPatternDestroy(matchingPattern);
+    return NULL;
 }
 
-static int
-ftFontMeasure(ftFontset *setPtr, const char *source, int numBytes, 
-              int maxLength, int flags, int *lengthPtr)
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FreeTypeFont_GetFontForFace --
+ *
+ *      Retrieves a rotated Xft font. The rotated font may already exists
+ *      (was previously created by FreeTypeFont_CanRotateProc) or it is
+ *      built on the fly.
+ *
+ * Results:
+ *      Returns a pointer to the rotated XftFont.  Returns NULL if the
+ *      fontset can not be rotated.
+ *
+ *---------------------------------------------------------------------------
+ */
+static XftFont *
+FreeTypeFont_GetFontForFace(FreeTypeFont *fontPtr, FreeTypeFace *facePtr,
+                            double angle) 
 {
-    FcChar32 c;
-    XGlyphInfo extents;
-    int curX;
-    int termByte = 0, termX = 0;
-    int curByte, sawNonSpace;
-#if 0
-    char string[256];
-    int len = 0;
-#endif
-    XftFont *xftFontPtr;
     Blt_HashEntry *hPtr;
+    XftFont *xftFontPtr;
+    long angle10;
+    FontKey fontKey;
+    int isNew;
     
-    hPtr = Blt_FindHashEntry(&setPtr->fontTable, (char *)0L);
-    if (hPtr == NULL) {
-        return 0;
+    angle10 = (long)((double)angle * 10.0);
+    fontKey.facePtr = facePtr;
+    fontKey.angle10 = angle10;
+    hPtr = Blt_CreateHashEntry(&fontPtr->fontTable, (char *)&fontKey, &isNew);
+    if (isNew) {
+        xftFontPtr = FreeTypeFont_MakeRotatedFace(fontPtr, facePtr, angle);
+        if (xftFontPtr == NULL) {
+            Blt_DeleteHashEntry(&fontPtr->fontTable, hPtr);
+            return NULL;
+        }
+        Blt_SetHashValue(hPtr, xftFontPtr);
+    } else {
+        xftFontPtr = Blt_GetHashValue(hPtr);
     }
-    xftFontPtr = Blt_GetHashValue(hPtr);
-    curX = 0;
-    curByte = 0;
-    sawNonSpace = 0;
-    while (numBytes > 0) {
-        Tcl_UniChar unichar;
-        int clen;
-        int newX;
-        int newByte;
-
-        clen = Tcl_UtfToUniChar(source, &unichar);
-        c = (FcChar32)unichar;
-
-        if (clen <= 0) {
-            /* This can't happen (but see #1185640) */
-            *lengthPtr = curX;
-            return curByte;
-        }
-
-        source += clen;
-        numBytes -= clen;
-        if (c < 256 && isspace(c)) {            /* I18N: ??? */
-            if (sawNonSpace) {
-                termByte = curByte;
-                termX = curX;
-                sawNonSpace = 0;
-            }
-        } else {
-            sawNonSpace = 1;
-        }
-
-#if 0
-        string[len++] = (char) c;
-#endif
-        XftTextExtents32(setPtr->display, xftFontPtr, &c, 1, &extents);
-
-        newX = curX + extents.xOff;
-        newByte = curByte + clen;
-        if (maxLength >= 0 && newX > maxLength) {
-            if ((flags & TK_PARTIAL_OK) ||
-                ((flags & TK_AT_LEAST_ONE && curByte == 0))) {
-                curX = newX;
-                curByte = newByte;
-            } else if ((flags & TK_WHOLE_WORDS) && (termX != 0)) {
-                curX = termX;
-                curByte = termByte;
-            }
-            break;
-        }
-
-        curX = newX;
-        curByte = newByte;
-    }
-#if 0
-    string[len] = '\0';
-    printf("Measure %s length %d bytes %d\n", string, curX, curByte);
-#endif
-    *lengthPtr = curX;
-    return curByte;
+    return xftFontPtr;
 }
 
 
 static void
-ftFontSetParams(Tk_Window tkwin, ftFontset *setPtr, XftFont *xftFontPtr)
+FreeTypeFont_SetParams(FreeTypeFont *fontPtr, XftFont *xftFontPtr)
 {
     FT_UInt glyph;
     XGlyphInfo metrics;
@@ -2096,79 +2215,287 @@ ftFontSetParams(Tk_Window tkwin, ftFontset *setPtr, XftFont *xftFontPtr)
     /*
      * Get information used for drawing underlines from the 0 angle font.
      */
-    glyph = XftCharIndex(setPtr->display, xftFontPtr, '0');
-    XftGlyphExtents(setPtr->display, xftFontPtr, &glyph, 1, &metrics);
+    glyph = XftCharIndex(fontPtr->display, xftFontPtr, '0');
+    XftGlyphExtents(fontPtr->display, xftFontPtr, &glyph, 1, &metrics);
     
     /* Added -1 to underline position to move up to coincide with underbar
      * character in text. */
-    setPtr->underlinePos = xftFontPtr->descent / 2 - 1; 
+    fontPtr->underlinePos = xftFontPtr->descent / 2 - 1; 
     result = FcPatternGetDouble(xftFontPtr->pattern, FC_PIXEL_SIZE, 0, 
                                 &numPixels);
     if (result != FcResultMatch) {
         numPixels = 12.0;
     }
-    setPtr->underlineHeight = (int)(numPixels/10.0 + 0.5);
-    if (setPtr->underlineHeight == 0) {
-        setPtr->underlineHeight = 1;
+    fontPtr->underlineHeight = (int)(numPixels/10.0 + 0.5);
+    if (fontPtr->underlineHeight == 0) {
+        fontPtr->underlineHeight = 1;
     }
-    if ((setPtr->underlinePos+setPtr->underlineHeight) > xftFontPtr->descent) {
+    if ((fontPtr->underlinePos+fontPtr->underlineHeight) > xftFontPtr->descent) {
         /*
          * If this set of values would cause the bottom of the underline
          * bar to stick below the descent of the font, jack the underline
          * up a bit higher.
          */
-        setPtr->underlineHeight = xftFontPtr->descent - setPtr->underlinePos;
-        if (setPtr->underlineHeight == 0) {
-            setPtr->underlinePos--;
-            setPtr->underlineHeight = 1;
+        fontPtr->underlineHeight = xftFontPtr->descent - fontPtr->underlinePos;
+        if (fontPtr->underlineHeight == 0) {
+            fontPtr->underlinePos--;
+            fontPtr->underlineHeight = 1;
         }
     }
-    ftFontMeasure(setPtr, "0", 1, -1, 0, &setPtr->tabWidth);
-    if (setPtr->tabWidth == 0) {
-        setPtr->tabWidth = xftFontPtr->max_advance_width;
+    FreeTypeFont_Measure(fontPtr, "0", 1, -1, 0, &fontPtr->tabWidth);
+    if (fontPtr->tabWidth == 0) {
+        fontPtr->tabWidth = xftFontPtr->max_advance_width;
     }
-    setPtr->tabWidth *= 8;
+    fontPtr->tabWidth *= 8;
     /*
      * Make sure the tab width isn't zero (some fonts may not have enough
      * information to set a reasonable tab width).
      */
-    if (setPtr->tabWidth == 0) {
-        setPtr->tabWidth = 1;
+    if (fontPtr->tabWidth == 0) {
+        fontPtr->tabWidth = 1;
     }
 }
 
-static ftFontset *
-ftFontNewFontset(Tcl_Interp *interp, Tk_Window tkwin, XftFont *xftFontPtr,
-                 Blt_HashEntry *hPtr)
-{
-    ftFontset *setPtr;
-    int isNew;
 
-    setPtr = Blt_AssertCalloc(1, sizeof(ftFontset));
-    setPtr->name = Blt_GetHashKey(&fontSetTable, hPtr);
-    setPtr->visual = Tk_Visual(tkwin);
-    setPtr->colormap = Tk_Colormap(tkwin);
-    setPtr->display = Tk_Display(tkwin);
-    setPtr->fid = XLoadFont(Tk_Display(tkwin), "fixed");
-    setPtr->color.pixel = 0xFFFFFFFF;
-    setPtr->pattern = xftFontPtr->pattern;
-    Blt_InitHashTable(&setPtr->fontTable, BLT_ONE_WORD_KEYS);
-    setPtr->refCount = 1;
-    setPtr->hashPtr = hPtr;
-    Blt_SetHashValue(hPtr, setPtr);
-    /* 
-     * Initialize the Xft font table for this font.  Add the initial Xft
-     * font for the case of 0 degrees rotation.
-     */
-    hPtr = Blt_CreateHashEntry(&setPtr->fontTable, (char *)0L, &isNew);
-    assert(isNew);
-    Blt_SetHashValue(hPtr, xftFontPtr);
-    ftFontSetParams(tkwin, setPtr, xftFontPtr);
-    return setPtr;
+static void
+FreeTypeFont_DeleteFont(Blt_FontInterpData *dataPtr, FreeTypeFont *fontPtr)
+{
+    Blt_HashEntry *hPtr;
+    Blt_HashSearch cursor;
+
+    for (hPtr = Blt_FirstHashEntry(&fontPtr->fontTable, &cursor); 
+         hPtr != NULL; hPtr = Blt_NextHashEntry(&cursor)) {
+        XftFont *xftFontPtr;
+        
+        xftFontPtr = Blt_GetHashValue(hPtr);
+        XftFontClose(fontPtr->display, xftFontPtr);
+    }
+    Blt_DeleteHashTable(&fontPtr->fontTable);
+    if (fontPtr->pattern != NULL) {
+        FcPatternDestroy(fontPtr->pattern);
+    }
+    if (fontPtr->faces != NULL) {
+        Blt_Free(fontPtr->faces);
+    }
+    if (fontPtr->draw != NULL) {
+        XftDrawDestroy(fontPtr->draw);
+    }
+    if (fontPtr->fid) {
+        XUnloadFont(fontPtr->display, fontPtr->fid);
+    }
+    Blt_DeleteHashEntry(&dataPtr->fontSetTable, fontPtr->hashPtr);
+    Blt_Free(fontPtr);
 }
 
+static FreeTypeFace *
+FreeTypeFont_FindFaceForChar(FreeTypeFont *fontPtr, FcChar32 c)
+{
+    if (c != 0) {
+        FreeTypeFace *facePtr, *endPtr;
+        
+        for (facePtr = fontPtr->faces, endPtr = facePtr + fontPtr->numFaces;
+             facePtr < endPtr; facePtr++) {
+            if (facePtr->charset == NULL) {
+                continue;
+            }
+            if (FcCharSetHasChar(facePtr->charset, c)) {
+                return facePtr;
+            }
+        }
+    }
+    /* Default to the first face. */
+    return fontPtr->faces;
+}
+
+static XftFont *
+FreeTypeFont_GetFontForChar(FreeTypeFont *fontPtr, FcChar32 c, double angle)
+{
+    FreeTypeFace *facePtr;
+    XftFont *xftFontPtr;
+    
+    facePtr = FreeTypeFont_FindFaceForChar(fontPtr, c);
+    if (facePtr->xftFontPtr == NULL) {
+	FcPattern *pattern;
+        
+        pattern = FcFontRenderPrepare(0, fontPtr->pattern, facePtr->source);
+	xftFontPtr = XftFontOpenPattern(fontPtr->display, pattern);
+	if (xftFontPtr == NULL) {
+	    /*
+	     * The previous call to XftFontOpenPattern() should not fail,
+	     * but sometimes does anyway. Usual cause appears to be
+	     * a misconfigured fontconfig installation; see [Bug 1090382].
+	     * Try a fallback:
+	     */
+#ifdef notdef
+	    xftFontPtr = XftFontOpen(fontPtr->display, fontPtr->screen,
+                                     FC_FAMILY, FcTypeString, "sans",
+                                     FC_SIZE, FcTypeDouble, 12.0, (void *)NULL);
+#endif
+	}
+	facePtr->xftFontPtr = xftFontPtr;
+	if (xftFontPtr == NULL) {
+	    /*
+	     * The previous call should definitely not fail.
+	     * Impossible to proceed at this point.
+	     */
+	    Tcl_Panic("Cannot find a usable font.");
+	}
+    } else {
+        xftFontPtr = facePtr->xftFontPtr;
+    }
+    if (angle != 0.0) {
+        xftFontPtr = FreeTypeFont_GetFontForFace(fontPtr, facePtr, angle);
+    }
+    return xftFontPtr;
+}
+
+static INLINE int
+IsWhitespace(int c)
+{
+    return ((c < 256) && (isspace(c)));
+}
+
+static int
+FreeTypeFont_Measure(FreeTypeFont *fontPtr, const char *source, int numBytes, 
+                     int maxPixels, int flags, int *numPixelsPtr)
+{
+    int curX;
+    int curByte;
+
+    if (numBytes == 0) {
+        curX = 0;
+        curByte = 0;
+    } else if (maxPixels < 0) {
+        const char *p, *pend;
+
+        /* Measure the entire string. */
+        curX = 0;
+        for (p = source, pend = source + numBytes; p < pend; /*empty*/) {
+            Tcl_UniChar uniChar;
+            int numCharBytes;
+            XftFont *xftFontPtr;
+            FcChar32 c;
+            XGlyphInfo extents;
+            
+            numCharBytes = Tcl_UtfToUniChar(p, &uniChar);
+            c = (FcChar32)uniChar;
+            if (numCharBytes <= 0) {
+                /* This can't happen (but see #1185640) */
+                *numPixelsPtr = curX;
+                return numBytes;
+            }
+            xftFontPtr = FreeTypeFont_GetFontForChar(fontPtr, uniChar, 0.0f);
+            XftTextExtents32(fontPtr->display, xftFontPtr, &c, 1, &extents);
+            curX += extents.xOff;
+            p += numCharBytes;
+        }
+        curByte = numBytes;
+    } else {
+        const char *p, *pend, *next, *term;
+        int newX, termX;
+        int sawNonSpace;
+        Tcl_UniChar ch;
+        
+        newX = curX = termX = 0;
+        term = source;
+        next = source + Tcl_UtfToUniChar(source, &ch);
+        sawNonSpace = !IsWhitespace(ch);
+
+        /* Measure the string until we hit the limit. */
+        for (p = source, pend = source + numBytes; p < pend; /*empty*/) {
+            XftFont *xftFontPtr;
+            XGlyphInfo extents;
+            FcChar32 c;
+
+            c = (FcChar32)ch;
+            xftFontPtr = FreeTypeFont_GetFontForChar(fontPtr, ch, 0.0f);
+            XftTextExtents32(fontPtr->display, xftFontPtr, &c, 1, &extents);
+            newX = curX + extents.xOff;
+            if (newX > maxPixels) {
+                break;
+            }
+            curX = newX;
+            p = next;
+            if (p >= pend) {
+                term = pend;
+                termX = curX;
+                break;
+            }
+            next += Tcl_UtfToUniChar(p, &ch);
+            if (IsWhitespace(ch)) {
+                if (sawNonSpace) {
+                    term = p;
+                    termX = curX;
+                    sawNonSpace = FALSE;
+                }
+            } else {
+                sawNonSpace = TRUE;
+            }
+        }
+        if ((flags & TK_PARTIAL_OK) && (p < pend) && (curX < maxPixels)) {
+            /*
+             * Include the first character that didn't quite fit in the
+             * desired span. The width returned will include the width of that
+             * extra character.
+             */
+            curX = newX;
+            p += Tcl_UtfToUniChar(term, &ch);
+        }
+        if ((flags & TK_AT_LEAST_ONE) && (term == source) && (p < pend)) {
+            term = p;
+            termX = curX;
+            if (term == source) {
+                term += Tcl_UtfToUniChar(term, &ch);
+                termX = newX;
+            }
+        } else if ((p >= pend) || !(flags & TK_WHOLE_WORDS)) {
+            term = p;
+            termX = curX;
+        }
+        
+        curX = termX;
+        curByte = term - source;
+    }
+    *numPixelsPtr = curX;
+    return curByte;
+}
+
+static void
+FreeTypeFont_MakeFaces(FreeTypeFont *fontPtr, Tk_Window tkwin,
+                       FcPattern *pattern)
+{
+    FcFontSet *setPtr;
+    FcResult result;
+    FreeTypeFace *facePtr, *faces;
+    int i;
+    
+    FcConfigSubstitute(0, pattern, FcMatchPattern);
+    XftDefaultSubstitute(Tk_Display(tkwin), Tk_ScreenNumber(tkwin), pattern);
+
+    setPtr = FcFontSort(0, pattern, FcTrue, NULL, &result);
+    assert(setPtr != NULL);
+    fontPtr->setPtr = setPtr;
+    fontPtr->numFaces = setPtr->nfont;
+    fontPtr->pattern = pattern;
+    faces = Blt_AssertCalloc(fontPtr->numFaces, sizeof(FreeTypeFace));
+    for (facePtr = faces, i = 0; i < fontPtr->numFaces; i++, facePtr++) {
+        FcCharSet *charset;
+        FcResult result;
+        
+        facePtr->xftFontPtr = NULL;
+	facePtr->source = setPtr->fonts[i];
+        facePtr->charset = NULL;
+        result = FcPatternGetCharSet(setPtr->fonts[i], FC_CHARSET, 0, &charset);
+        if (result == FcResultMatch) {
+	    facePtr->charset = FcCharSetCopy(charset);
+	}
+    }
+    fontPtr->faces = faces;
+}
+
+
 /*
- * ftFontNewPattern --
+ * FreeTypeFont_NewPattern --
  *
  *      Generates an pattern based upon the font description provided.  The
  *      description is parsed base upon Tk's font selection rules (listed
@@ -2253,7 +2580,7 @@ ftFontNewFontset(Tcl_Interp *interp, Tk_Window tkwin, XftFont *xftFontPtr,
  */
 
 static FcPattern *
-ftFontNewPattern(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
+FreeTypeFont_NewPattern(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
 {
     FcPattern *pattern;
     char *desc;
@@ -2270,13 +2597,13 @@ ftFontNewPattern(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
          *   an old fashion XLFD font description or a Tk font attribute
          *   option-value list.
          */
-        pattern = ftFontParseTkFontAttributeList(NULL, tkwin, objPtr);
+        pattern = FreeTypeFont_ParseTkFontAttributeList(NULL, tkwin, objPtr);
         if (pattern == NULL) {
             /* Try parsing it as an XLFD font description. */
-            pattern = ftFontParseXLFD(interp, tkwin, desc);
+            pattern = FreeTypeFont_ParseXLFD(interp, tkwin, desc);
         }
     } else if (*desc == '*') {
-        pattern = ftFontParseXLFD(interp, tkwin, desc);
+        pattern = FreeTypeFont_ParseXLFD(interp, tkwin, desc);
     } else if (strpbrk(desc, ":,=") != NULL) {
         /* 
          * Case 2: XFT font description.   
@@ -2287,7 +2614,7 @@ ftFontNewPattern(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
          */
         pattern = NULL;
         if (strstr(desc, "::") != NULL) {
-            pattern = ftFontGetAttributesFromObj(tkwin, interp, objPtr);
+            pattern = FreeTypeFont_GetAttributesFromObj(tkwin, interp, objPtr);
         } 
         if (pattern == NULL) {
             pattern = FcNameParse((const FcChar8 *)desc);
@@ -2316,7 +2643,7 @@ ftFontNewPattern(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
              *   whitespace, see if it's a font object.
              */
 
-            pattern = ftFontGetAttributesFromObj(tkwin, interp, objv[0]);
+            pattern = FreeTypeFont_GetAttributesFromObj(tkwin, interp, objv[0]);
             if (pattern == NULL) {
                 pattern = FcNameParse((const FcChar8 *)desc);
 #if DEBUG_FONT_SELECTION
@@ -2330,18 +2657,22 @@ ftFontNewPattern(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
              * Case 3b: List of font attributes in the form "family size
              *          ?attrs?"
              */
-            pattern = ftFontParseTkDesc(interp, tkwin, objc, objv);
+#ifdef notdef
+            pattern = XftXlfdParse(Tcl_GetString(objPtr), FcFalse, FcFalse);
+#endif
+            pattern = FreeTypeFont_ParseTkDesc(interp, tkwin, objc, objv);
         }
     }   
     return pattern;
 }
 
+
 static FcPattern *
-ftFontGetPattern(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
+FreeTypeFont_GetPattern(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
 {
     FcPattern *pattern;
 
-    pattern = ftFontNewPattern(interp, tkwin, objPtr);
+    pattern = FreeTypeFont_NewPattern(interp, tkwin, objPtr);
     if (pattern != NULL) {
         FcPattern *matchingPattern;
         FcResult result;
@@ -2367,9 +2698,8 @@ ftFontGetPattern(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
             free(name);
         }
 #endif
-        FcPatternDestroy(pattern);
         if ((matchingPattern != NULL) && (result == FcResultMatch)) {
-            return matchingPattern;
+            return pattern;
         }
     }
 #if DEBUG_FONT_SELECTION
@@ -2378,133 +2708,76 @@ ftFontGetPattern(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
     return NULL;
 }
 
-static XftFont *
-ftFontOpenFont(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
-{
-    FcPattern *pattern;
 
-    pattern = ftFontGetPattern(interp, tkwin, objPtr);
-    if (pattern != NULL) {
-        return XftFontOpenPattern(Tk_Display(tkwin), pattern);
-    }
-    return NULL;
+static FreeTypeFont *
+FreeTypeFont_NewFont(Blt_FontInterpData *dataPtr, Tk_Window tkwin,
+                     FcPattern *pattern, Blt_HashEntry *hPtr)
+{
+    FreeTypeFont *fontPtr;
+
+    fontPtr = Blt_AssertCalloc(1, sizeof(FreeTypeFont));
+    fontPtr->name = Blt_GetHashKey(&dataPtr->fontSetTable, hPtr);
+    fontPtr->visual = Tk_Visual(tkwin);
+    fontPtr->colormap = Tk_Colormap(tkwin);
+    fontPtr->display = Tk_Display(tkwin);
+    fontPtr->fid = XLoadFont(Tk_Display(tkwin), "fixed");
+    fontPtr->color.pixel = 0xFFFFFFFF;
+    fontPtr->pattern = pattern;
+    Blt_InitHashTable(&fontPtr->fontTable, sizeof(FontKey)/ sizeof(int));
+    fontPtr->refCount = 1;
+    fontPtr->hashPtr = hPtr;
+    Blt_SetHashValue(hPtr, fontPtr);
+    FreeTypeFont_MakeFaces(fontPtr, tkwin, pattern);
+
+    return fontPtr;
 }
 
-static ftFontset *
-ftFontGetFontsetFromObj(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
+static FreeTypeFont *
+FreeTypeFont_GetFontFromObj(Tcl_Interp *interp, Tk_Window tkwin,
+                            Tcl_Obj *objPtr)
 {
     Blt_HashEntry *hPtr;
     char *desc;
     int isNew;
-    
+    Blt_FontInterpData *dataPtr;
+
+    dataPtr = GetFontInterpData(interp);
     for (desc = Tcl_GetString(objPtr); isspace(*desc); desc++) {
         /* Skip leading blanks. */
     }
     /* Is the font already in the cache? */
-    hPtr = Blt_CreateHashEntry(&fontSetTable, desc, &isNew);
+    hPtr = Blt_CreateHashEntry(&dataPtr->fontSetTable, desc, &isNew);
     if (isNew) {
-        XftFont *xftFontPtr;
-
-        xftFontPtr = ftFontOpenFont(interp, tkwin, objPtr);
-        if (xftFontPtr != NULL) {
-            return ftFontNewFontset(interp, tkwin, xftFontPtr, hPtr);
+        FcPattern *pattern;
+        
+        pattern = FreeTypeFont_GetPattern(dataPtr->interp, tkwin, objPtr);
+        if (pattern == NULL) {
+            if (interp != NULL) {
+                Tcl_AppendResult(interp, "can't find font \"",
+                                 Tcl_GetString(objPtr), "\"", (char *)NULL);
+            }
+            return NULL;
         }
-        Blt_DeleteHashEntry(&fontSetTable, hPtr);
+        return FreeTypeFont_NewFont(dataPtr, tkwin, pattern, hPtr);
     } else {
-        ftFontset *setPtr;
+        FreeTypeFont *fontPtr;
 
-        setPtr = Blt_GetHashValue(hPtr);
-        setPtr->refCount++;
-        return setPtr;
+        fontPtr = Blt_GetHashValue(hPtr);
+        fontPtr->refCount++;
+        return fontPtr;
     } 
     return NULL;
 }
 
-/*
- *---------------------------------------------------------------------------
- *
- * ftFontAddRotatedFont --
- *
- *      Creates a rotated version of the Xft font and stores it in a hash
- *      table for the fontset.
- *
- * Results:
- *      Returns a pointer to the rotated XftFont.  Return NULL if the rotated
- *      font can not be created.
- *
- *---------------------------------------------------------------------------
- */
-static XftFont *
-ftFontAddRotatedFont(ftFontset *setPtr, double angle) 
-{
-    FcPattern *matchingPattern;
-    FcPattern *pattern;
-    FcResult result;
-    XftMatrix matrix;
-    double cosTheta, sinTheta, theta;
-    int boolean;
-
-    /* 
-     * I don't know if this is correct.  Some PCF fonts don't rotate
-     * properly.  The chararcter positions are rotated but the glyph itself
-     * is drawn with no rotation.  The standard Adobe Helvetica font is a
-     * good example of this.  So I need to bail on those fonts.  I check if
-     * scalable=True in the Xft font pattern to determine if the font will
-     * rotate properly.
-     */
-    result = FcPatternGetBool(setPtr->pattern, FC_SCALABLE, 0, &boolean);
-    if ((result == FcResultMatch) && (!boolean)) {
-        return NULL;
-    }
-
-    theta = angle * DEG2RAD;
-    sinTheta = sin(theta);
-    cosTheta = cos(theta);
-    
-    XftMatrixInit(&matrix);
-    XftMatrixRotate(&matrix, cosTheta, sinTheta);
-    pattern = FcPatternDuplicate(setPtr->pattern);
-    FcPatternAddMatrix(pattern, FC_MATRIX, &matrix);
-
-    /* 
-     * XftFontMatch only sets *result* on complete match failures.  So
-     * initialize it here for a successful match. We'll accept partial
-     * matches.
-     */
-    result = FcResultMatch; 
-    matchingPattern = XftFontMatch(setPtr->display, setPtr->screenNum,
-                                   pattern, &result);
-    if ((matchingPattern != NULL) && (result == FcResultMatch)) {
-        XftFont *xftFontPtr;
-        
-        xftFontPtr = XftFontOpenPattern(setPtr->display, matchingPattern);
-        /* Add the new rotated font to the hash table. */
-        if (xftFontPtr != NULL) {
-            Blt_HashEntry *hPtr;
-            int isNew;
-            long angle10;
-
-            angle10 = (long)(angle * 10.0);
-            hPtr = Blt_CreateHashEntry(&setPtr->fontTable, (char *)angle10, 
-                                       &isNew);
-            assert(isNew);
-            Blt_SetHashValue(hPtr, xftFontPtr);
-            FcPatternDestroy(pattern);
-            return xftFontPtr;
-        }
-    }
-    FcPatternDestroy(pattern);
-    return NULL;
-}
 
 /*
  *---------------------------------------------------------------------------
  *
- * ftFontGetRotatedFont --
+ * FreeTypeFont_GetRotatedFont --
  *
  *      Retrieves a rotated Xft font. The rotated font may already exists
- *      (was previously created by ftFontCanRotateProc) or it is built on
- *      the fly.
+ *      (was previously created by FreeTypeFont_CanRotateProc) or it is
+ *      built on the fly.
  *
  * Results:
  *      Returns a pointer to the rotated XftFont.  Returns NULL if the
@@ -2513,38 +2786,32 @@ ftFontAddRotatedFont(ftFontset *setPtr, double angle)
  *---------------------------------------------------------------------------
  */
 static XftFont *
-ftFontGetRotatedFont(_Blt_Font *fontPtr, float angle) 
+FreeTypeFont_GetRotatedFont(_Blt_Font *bltFontPtr, float angle) 
 {
-    Blt_HashEntry *hPtr;
-    ftFontset *setPtr = fontPtr->clientData;
-    long angle10;
+    FreeTypeFont *fontPtr = bltFontPtr->clientData;
 
-    angle10 = (long)((double)angle * 10.0);
-    hPtr = Blt_FindHashEntry(&setPtr->fontTable, (char *)angle10);
-    if (hPtr != NULL) {
-        return Blt_GetHashValue(hPtr);  /* Rotated font already exists. */
-    }
-    return ftFontAddRotatedFont(setPtr, angle);
+    return FreeTypeFont_GetFontForFace(fontPtr, fontPtr->faces, (double)angle);
 }
+
 
 /* Freetype Font Class Procedures.  */
 
 static const char *
-ftFontNameProc(_Blt_Font *fontPtr) 
+FreeTypeFont_NameProc(_Blt_Font *bltFontPtr) 
 {
-    ftFontset *setPtr = fontPtr->clientData;
+    FreeTypeFont *fontPtr = bltFontPtr->clientData;
 
-    return setPtr->name;
+    return fontPtr->name;
 }
 
 static const char *
-ftFontFamilyProc(_Blt_Font *fontPtr) 
+FreeTypeFont_FamilyProc(_Blt_Font *bltFontPtr) 
 {
     FcChar8 *string; 
     FcResult result;
-    ftFontset *setPtr = fontPtr->clientData;
+    FreeTypeFont *fontPtr = bltFontPtr->clientData;
     
-    result = FcPatternGetString(setPtr->pattern, FC_FAMILY, 0, &string);
+    result = FcPatternGetString(fontPtr->pattern, FC_FAMILY, 0, &string);
     if (result == FcResultMatch) {
         return (const char *)string;
     }
@@ -2552,13 +2819,13 @@ ftFontFamilyProc(_Blt_Font *fontPtr)
 }
 
 static double
-ftFontPointSizeProc(_Blt_Font *fontPtr) 
+FreeTypeFont_PointSizeProc(_Blt_Font *bltFontPtr) 
 {
     FcResult result;
+    FreeTypeFont *fontPtr = bltFontPtr->clientData;
     double numPoints; 
-    ftFontset *setPtr = fontPtr->clientData;
 
-    result = FcPatternGetDouble(setPtr->pattern, FC_SIZE, 0, &numPoints);
+    result = FcPatternGetDouble(fontPtr->pattern, FC_SIZE, 0, &numPoints);
     if (result != FcResultMatch) {
         fprintf(stderr, "can't get size of font\n");
         numPoints = 12.0;
@@ -2567,13 +2834,13 @@ ftFontPointSizeProc(_Blt_Font *fontPtr)
 }
 
 static double
-ftFontPixelSizeProc(_Blt_Font *fontPtr) 
+FreeTypeFont_PixelSizeProc(_Blt_Font *bltFontPtr) 
 {
     FcResult result;
+    FreeTypeFont *fontPtr = bltFontPtr->clientData;
     double numPixels; 
-    ftFontset *setPtr = fontPtr->clientData;
 
-    result = FcPatternGetDouble(setPtr->pattern, FC_PIXEL_SIZE, 0, &numPixels);
+    result = FcPatternGetDouble(fontPtr->pattern, FC_PIXEL_SIZE, 0, &numPixels);
     if (result != FcResultMatch) {
         fprintf(stderr, "can't get pixel size of font\n");
         numPixels = 12.0;
@@ -2582,51 +2849,53 @@ ftFontPixelSizeProc(_Blt_Font *fontPtr)
 }
 
 static const char *
-ftFontWeightProc(_Blt_Font *fontPtr) 
+FreeTypeFont_WeightProc(_Blt_Font *bltFontPtr) 
 {
     FcResult result;
-    ftFontset *setPtr = fontPtr->clientData;
+    FreeTypeFont *fontPtr = bltFontPtr->clientData;
     int weight; 
 
-    result = FcPatternGetInteger(setPtr->pattern, FC_WEIGHT, 0, &weight);
+    result = FcPatternGetInteger(fontPtr->pattern, FC_WEIGHT, 0, &weight);
     if (result != FcResultMatch) {
         weight = FC_WEIGHT_MEDIUM;
     }
-    return ftNameOfWeight(weight);
+    return FreeTypeFont_NameOfWeight(weight);
 }
 
 static const char *
-ftFontSlantProc(_Blt_Font *fontPtr) 
+FreeTypeFont_SlantProc(_Blt_Font *bltFontPtr) 
 {
     FcResult result;
-    ftFontset *setPtr = fontPtr->clientData;
+    FreeTypeFont *fontPtr = bltFontPtr->clientData;
     int slant; 
 
-    result = FcPatternGetInteger(setPtr->pattern, FC_SLANT, 0, &slant);
+    result = FcPatternGetInteger(fontPtr->pattern, FC_SLANT, 0, &slant);
     if (result != FcResultMatch) {
         slant = FC_SLANT_ROMAN;
     }
-    return ftNameOfSlant(slant);
+    return FreeTypeFont_NameOfSlant(slant);
 }
 
 static Blt_Font
-ftFontDupProc(Tk_Window tkwin, _Blt_Font *fontPtr, double size) 
+FreeTypeFont_DupProc(Tcl_Interp *interp, Tk_Window tkwin, _Blt_Font *bltFontPtr,
+                     double size) 
 {
     Blt_HashEntry *hPtr;
+    FreeTypeFont *newPtr;
+    FreeTypeFont *fontPtr = bltFontPtr->clientData;
     Tcl_DString ds;
     _Blt_Font *dupPtr; 
     const char *name;
-    ftFontset *newPtr;
-    ftFontset *setPtr = fontPtr->clientData;
     int isNew;
-    
+    Blt_FontInterpData *dataPtr;
 
+    dataPtr = GetFontInterpData(interp);
     Tcl_DStringInit(&ds);
-    ftFontPatternToDString(fontPtr->interp, setPtr->pattern, size, &ds);
+    FreeTypeFont_PatternToDString(interp, fontPtr->pattern, size, &ds);
     name = Tcl_DStringValue(&ds);
 
     /* Check if we already have this font. */
-    hPtr = Blt_CreateHashEntry(&fontSetTable, (char *)name, &isNew);
+    hPtr = Blt_CreateHashEntry(&dataPtr->fontSetTable, (char *)name, &isNew);
     Tcl_DStringFree(&ds);
 
     if (!isNew) {
@@ -2636,32 +2905,31 @@ ftFontDupProc(Tk_Window tkwin, _Blt_Font *fontPtr, double size)
         FcChar8 *family;
         FcPattern *pattern, *matchingPattern;
         FcResult result;
-        XftFont *xftFontPtr;
         int width, slant, weight;
         
         pattern = FcPatternCreate();
         FcPatternAddBool(pattern, FC_ANTIALIAS, FcTrue);
         FcPatternAddBool(pattern, FC_SCALABLE, FcTrue);
         /* Family */
-        result = FcPatternGetString(setPtr->pattern, FC_FAMILY, 0, &family);
+        result = FcPatternGetString(fontPtr->pattern, FC_FAMILY, 0, &family);
         if (result != FcResultMatch) {
             family = (FcChar8 *)"fixed";
         }
         FcPatternAddString(pattern, FC_FAMILY, family);
         /* Weight */
-        result = FcPatternGetInteger(setPtr->pattern, FC_WEIGHT, 0, &weight);
+        result = FcPatternGetInteger(fontPtr->pattern, FC_WEIGHT, 0, &weight);
         if (result != FcResultMatch) {
             weight = FC_WEIGHT_MEDIUM;
         }
         FcPatternAddInteger(pattern, FC_WEIGHT, weight);
         /* Slant */
-        result = FcPatternGetInteger(setPtr->pattern, FC_SLANT, 0, &slant);
+        result = FcPatternGetInteger(fontPtr->pattern, FC_SLANT, 0, &slant);
         if (result != FcResultMatch) {
             slant = FC_SLANT_ROMAN;
         }
         FcPatternAddInteger(pattern, FC_SLANT, slant);
         /* Width */
-        result = FcPatternGetInteger(setPtr->pattern, FC_WIDTH, 0, &width);
+        result = FcPatternGetInteger(fontPtr->pattern, FC_WIDTH, 0, &width);
         if (result != FcResultMatch) {
             width = FC_WEIGHT_MEDIUM;
         }
@@ -2681,85 +2949,86 @@ ftFontDupProc(Tk_Window tkwin, _Blt_Font *fontPtr, double size)
                                        pattern, &result);
         if (matchingPattern == NULL) {
             fprintf(stderr, "doesn't match family=%s\n", family);
-            Blt_DeleteHashEntry(&fontSetTable, hPtr);
+            Blt_DeleteHashEntry(&dataPtr->fontSetTable, hPtr);
             return NULL;
         }
-        /* We don't have it. So see if we can open the font via the
-         * modified new pattern. */
-        xftFontPtr = XftFontOpenPattern(fontPtr->display, matchingPattern);
-        if (xftFontPtr == NULL) {
-            FcPatternDestroy(matchingPattern);
-            fprintf(stderr, "Can't open font\n");
-            Blt_DeleteHashEntry(&fontSetTable, hPtr);
-            return NULL;                    /* Can't open font using new
-                                             * pattern. */
+#ifdef notdef
+        {
+            FcChar8 *name;
+            
+            name = FcNameUnparse(pattern);
+            fprintf(stderr, "\noriginal=\n%s\n", name);
+            free(name);
+            name = FcNameUnparse(matchingPattern);
+            fprintf(stderr, "\nmatching=\n%s\n", name);
+            free(name);
         }
-        newPtr = ftFontNewFontset(fontPtr->interp, tkwin, xftFontPtr, hPtr);
+#endif
+        FcPatternDestroy(matchingPattern);
+        newPtr = FreeTypeFont_NewFont(dataPtr, tkwin, pattern, hPtr);
     }
     dupPtr = Blt_AssertCalloc(1, sizeof(_Blt_Font));
-    dupPtr->classPtr = &ftFontClass;
+    dupPtr->classPtr = &freeTypeFontClass;
     dupPtr->clientData = newPtr;
-    dupPtr->interp = fontPtr->interp;
-    dupPtr->display = fontPtr->display;
+    dupPtr->dataPtr = GetFontInterpData(interp);
+    dupPtr->display = bltFontPtr->display;
     return dupPtr;
 }
 
 static Font
-ftFontIdProc(_Blt_Font *fontPtr)
+FreeTypeFont_IdProc(_Blt_Font *bltFontPtr)
 {
-    ftFontset *setPtr = fontPtr->clientData;
+    FreeTypeFont *fontPtr = bltFontPtr->clientData;
 
-    return setPtr->fid;
+    return fontPtr->fid;
 }
 
 static void
-ftFontGetMetricsProc(_Blt_Font *fontPtr, Blt_FontMetrics *fmPtr)
+FreeTypeFont_GetMetricsProc(_Blt_Font *bltFontPtr, Blt_FontMetrics *fmPtr)
 {
-    ftFontset *setPtr = fontPtr->clientData;
-    Blt_HashEntry *hPtr;
+    FreeTypeFont *fontPtr = bltFontPtr->clientData;
+    FT_UInt glyph;
+    XGlyphInfo metrics;
+    XftFont *xftFontPtr;
 
-    /* Always take font metrics from the non-rotated font. */
-    hPtr = Blt_FindHashEntry(&setPtr->fontTable, (char *)0L);
-    if (hPtr != NULL) {
-        FT_UInt glyph;
-        XGlyphInfo metrics;
-        XftFont *xftFontPtr;
-
-        xftFontPtr = Blt_GetHashValue(hPtr);
-        glyph = XftCharIndex(setPtr->display, xftFontPtr, '0');
-        XftGlyphExtents(setPtr->display, xftFontPtr, &glyph, 1, &metrics);
-        fmPtr->ascent = xftFontPtr->ascent;
-        fmPtr->descent = xftFontPtr->descent;
-        fmPtr->linespace = fmPtr->ascent + fmPtr->descent;
-        fmPtr->tabWidth = setPtr->tabWidth;
-        fmPtr->underlinePos = setPtr->underlinePos;
-        fmPtr->underlineHeight = setPtr->underlineHeight;
-    }
+    /* Take font metrics from the first non-rotated face. */
+    xftFontPtr = FreeTypeFont_GetFontForFace(fontPtr, fontPtr->faces, 0.0);
+    FreeTypeFont_SetParams(fontPtr, xftFontPtr);
+    glyph = XftCharIndex(fontPtr->display, xftFontPtr, '0');
+    XftGlyphExtents(fontPtr->display, xftFontPtr, &glyph, 1, &metrics);
+    fmPtr->ascent = xftFontPtr->ascent;
+    fmPtr->descent = xftFontPtr->descent;
+    fmPtr->linespace = fmPtr->ascent + fmPtr->descent;
+    fmPtr->tabWidth = fontPtr->tabWidth;
+    fmPtr->underlinePos = fontPtr->underlinePos;
+    fmPtr->underlineHeight = fontPtr->underlineHeight;
 }
 
 static int
-ftFontMeasureProc(_Blt_Font *fontPtr, const char *source, int numBytes, 
-              int maxLength, int flags, int *lengthPtr)
+FreeTypeFont_MeasureProc(_Blt_Font *bltFontPtr, const char *source,
+                         int numBytes, int maxPixels, int flags,
+                         int *numPixelsPtr)
 {
-    ftFontset *setPtr = fontPtr->clientData;
+    FreeTypeFont *fontPtr = bltFontPtr->clientData;
 
-    return ftFontMeasure(setPtr, source, numBytes, maxLength, flags, lengthPtr);
+    return FreeTypeFont_Measure(fontPtr, source, numBytes, maxPixels, flags,
+                                numPixelsPtr);
 }
 
 static int
-ftFontTextWidthProc(Blt_Font font, const char *string, int numBytes)
+FreeTypeFont_TextWidthProc(Blt_Font font, const char *string, int numBytes)
 {
     int width;
 
     width = 0;                          /* Suppress compiler warning. */
-    ftFontMeasureProc(font, string, numBytes, -1, 0, &width);
+    FreeTypeFont_MeasureProc(font, string, numBytes, -1, 0, &width);
     return width;
 }    
 
 /*
  *---------------------------------------------------------------------------
  *
- * ftFontPostscriptNameProc --
+ * FreeTypeFont_PostscriptNameProc --
  *
  *      Given a Xft font, return the name of the corresponding Postscript
  *      font.
@@ -2785,24 +3054,29 @@ ftFontTextWidthProc(Blt_Font font, const char *string, int numBytes)
  */
 
 static int
-ftFontPostscriptNameProc(_Blt_Font *fontPtr, Tcl_DString *resultPtr)  
+FreeTypeFont_PostscriptNameProc(_Blt_Font *bltFontPtr, Tcl_DString *resultPtr)  
 {
     FcChar8 *string;
     FcResult result;
     Tk_Window tkwin;
-    const char *family;
+    const char *family, *familyName;
     double numPixels;
-    ftFontset *setPtr = fontPtr->clientData;
+    FreeTypeFont *fontPtr = bltFontPtr->clientData;
     int flags;
     int weight, slant;
 
-    result = FcPatternGetString(setPtr->pattern, FC_FAMILY, 0, &string);
+    result = FcPatternGetString(fontPtr->pattern, FC_FAMILY, 0, &string);
     family = (result == FcResultMatch) ? (const char *)string : "Unknown";
-    result = FcPatternGetInteger(setPtr->pattern, FC_WEIGHT, 0, &weight);
+    family = GetAlias(bltFontPtr->dataPtr->interp, family);
+    familyName = Blt_Afm_GetPostscriptFamily(family);
+    if (familyName != NULL) {
+        family = familyName;
+    }
+    result = FcPatternGetInteger(fontPtr->pattern, FC_WEIGHT, 0, &weight);
     if (result != FcResultMatch) {
         weight = FC_WEIGHT_MEDIUM;
     }
-    result = FcPatternGetInteger(setPtr->pattern, FC_SLANT, 0, &slant);
+    result = FcPatternGetInteger(fontPtr->pattern, FC_SLANT, 0, &slant);
     if (result != FcResultMatch) {
         slant = FC_SLANT_ROMAN;
     }
@@ -2814,18 +3088,18 @@ ftFontPostscriptNameProc(_Blt_Font *fontPtr, Tcl_DString *resultPtr)
         flags |= FONT_ITALIC;
     }
     Blt_Afm_GetPostscriptName(family, flags, resultPtr);
-    result = FcPatternGetDouble(setPtr->pattern, FC_PIXEL_SIZE, 0, &numPixels);
+    result = FcPatternGetDouble(fontPtr->pattern, FC_PIXEL_SIZE, 0, &numPixels);
     if (result != FcResultMatch) {
         numPixels = 12.0;
     }
-    tkwin = Tk_MainWindow(fontPtr->interp);
+    tkwin = Tk_MainWindow(bltFontPtr->dataPtr->interp);
     return (int)PixelsToPoints(tkwin, numPixels);
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * ftFontUnderlineCharsProc --
+ * FreeTypeFont_UnderlineCharsProc --
  *
  *      This procedure draws an underline for a given range of characters
  *      in a given string.  It doesn't draw the characters (which are
@@ -2845,13 +3119,13 @@ ftFontPostscriptNameProc(_Blt_Font *fontPtr, Tcl_DString *resultPtr)
  */
 
 static void
-ftFontUnderlineCharsProc(
+FreeTypeFont_UnderlineCharsProc(
     Display *display,                   /* Display on which to draw. */
     Drawable drawable,                  /* Window or pixmap in which to
                                          * draw. */
     GC gc,                              /* Graphics context for actually
                                          * drawing line. */
-    _Blt_Font *fontPtr,
+    _Blt_Font *bltFontPtr,
     const char *text,                   /* String containing characters to be
                                          * underlined or overstruck. */
     int textLen,
@@ -2861,11 +3135,11 @@ ftFontUnderlineCharsProc(
                                          * character. */
     int last,                           /* Index of first byte after the last
                                          * character. */
-    int maxLength)
+    int maxPixels)
 {
     int elWidth;
     const char *s, *send;
-    ftFontset *setPtr = fontPtr->clientData;
+    FreeTypeFont *fontPtr = bltFontPtr->clientData;
     int firstX, lastX, clipX;
     int numBytes;
     int accum, threshold, index, next;
@@ -2873,11 +3147,11 @@ ftFontUnderlineCharsProc(
 
     /* Compute the width of an ellipsis and verify that we're not bigger
      * than it. */
-    elWidth = Blt_TextWidth(fontPtr, "...", 3);
-    if (maxLength < 0) {
-        maxLength = threshold = 10000;
+    elWidth = Blt_TextWidth(bltFontPtr, "...", 3);
+    if (maxPixels < 0) {
+        maxPixels = threshold = 10000;
     } else {
-        threshold = maxLength - elWidth;
+        threshold = maxPixels - elWidth;
     }
 #if !HAVE_UTF
     numBytes = 1;
@@ -2904,12 +3178,12 @@ ftFontUnderlineCharsProc(
 #if HAVE_UTF
         numBytes =  Tcl_UtfToUniChar(s, &ch);
 #endif /* HAVE_UTF */
-        next = Blt_TextWidth(fontPtr, s, numBytes);
+        next = Blt_TextWidth(bltFontPtr, s, numBytes);
         if ((next + accum) <= threshold) {
             clipX = accum + next;       /* Remember the last length where
                                          * text plus the ellipsis fit */
         }
-        if ((next + accum) > maxLength) {
+        if ((next + accum) > maxPixels) {
             clipped = TRUE;
             break;
         }
@@ -2924,30 +3198,29 @@ ftFontUnderlineCharsProc(
         lastX = clipX + elWidth;
     }
     x += firstX;
-    y += setPtr->underlinePos + 1;
+    y += fontPtr->underlinePos + 1;
     XFillRectangle(display, drawable, gc, x, y, (unsigned int)(lastX - firstX),
-            (unsigned int)setPtr->underlineHeight);
+            (unsigned int)fontPtr->underlineHeight);
 }
 
 static int
-ftFontCanRotateProc(_Blt_Font *fontPtr, float angle) 
+FreeTypeFont_CanRotateProc(_Blt_Font *bltFontPtr, float angle) 
 {
     XftFont *xftFontPtr;
 
-    xftFontPtr = ftFontGetRotatedFont(fontPtr, angle);
+    xftFontPtr = FreeTypeFont_GetRotatedFont(bltFontPtr, (double)angle);
     return (xftFontPtr != NULL);
 }
 
+
 static void
-ftFontDrawProc(
+FreeTypeFont_DrawProc(
     Display *display,                   /* Display on which to draw. */
     Drawable drawable,                  /* Window or pixmap in which to
                                          * draw. */
-    GC gc,                              /* Graphics context for drawing
-                                         * characters. */
-    _Blt_Font *fontPtr,                 /* Font in which characters will be
-                                         * drawn; must be the same as font
-                                         * used in *GC. */
+    GC gc,                              /* Used to set font color. */
+    _Blt_Font *bltFontPtr,              /* Font in which characters will be
+                                         * drawn. */
     int depth,
     float angle,
     const char *source,                 /* UTF-8 string to be displayed.
@@ -2965,33 +3238,23 @@ ftFontDrawProc(
                                          * origin of string when
                                          * drawing. */
 {
-    XftFont *xftFontPtr;
-    ftFontset *setPtr = fontPtr->clientData;
+    FreeTypeFont *fontPtr = bltFontPtr->clientData;
 
-    xftFontPtr = ftFontGetRotatedFont(fontPtr, angle);
-    if (xftFontPtr == NULL) {
-        Blt_Warn("can't find font %s rotated at %g degrees\n", 
-                setPtr->name, angle);
-        return;                 /* Can't find instance at requested angle. */
-    }
-#ifdef notdef
-    fprintf(stderr, "font is %s\n", FcNameUnparse(xftFontPtr->pattern));
-#endif
-    if ((setPtr->draw == NULL) || (setPtr->drawDepth != depth)) {
+    if ((fontPtr->draw == NULL) || (fontPtr->drawDepth != depth)) {
         XftDraw *draw;
 
         if (depth == 1) {
             draw = XftDrawCreateBitmap(display, drawable);
         } else {
-            draw = XftDrawCreate(display, drawable, setPtr->visual, 
-                setPtr->colormap);
+            draw = XftDrawCreate(display, drawable, fontPtr->visual, 
+                fontPtr->colormap);
         }
-        if (setPtr->draw != NULL) {
-            XftDrawDestroy(setPtr->draw);
+        if (fontPtr->draw != NULL) {
+            XftDrawDestroy(fontPtr->draw);
         }
-        setPtr->drawDepth = depth;
-        setPtr->draw = draw;
-        setPtr->drawable = drawable;
+        fontPtr->drawDepth = depth;
+        fontPtr->draw = draw;
+        fontPtr->drawable = drawable;
     } else {
         Tk_ErrorHandler handler;
 #if 0
@@ -2999,27 +3262,27 @@ ftFontDrawProc(
 #endif
         handler = Tk_CreateErrorHandler(display, -1, -1, -1, 
                 (Tk_ErrorProc *)NULL, (ClientData) NULL);
-        XftDrawChange(setPtr->draw, drawable);
-        setPtr->drawable = drawable;
+        XftDrawChange(fontPtr->draw, drawable);
+        fontPtr->drawable = drawable;
         Tk_DeleteErrorHandler(handler);
     }
-    if (fontPtr->rgn != NULL) {
-        XftDrawSetClip(setPtr->draw, (Region)fontPtr->rgn);
+    if (bltFontPtr->rgn != NULL) {
+        XftDrawSetClip(fontPtr->draw, (Region)bltFontPtr->rgn);
     }
     {
         XGCValues values;
 
         XGetGCValues(display, gc, GCForeground, &values);
-        if (values.foreground != setPtr->color.pixel) {
+        if (values.foreground != fontPtr->color.pixel) {
             XColor xc;
             
             xc.pixel = values.foreground;
-            XQueryColor(display, setPtr->colormap, &xc);
-            setPtr->color.color.red = xc.red;
-            setPtr->color.color.green = xc.green;
-            setPtr->color.color.blue = xc.blue;
-            setPtr->color.color.alpha = 0xffff; /* Assume opaque. */
-            setPtr->color.pixel = values.foreground;
+            XQueryColor(display, fontPtr->colormap, &xc);
+            fontPtr->color.color.red = xc.red;
+            fontPtr->color.color.green = xc.green;
+            fontPtr->color.color.blue = xc.blue;
+            fontPtr->color.color.alpha = 0xffff; /* Assume opaque. */
+            fontPtr->color.pixel = values.foreground;
         }
     }
 
@@ -3035,8 +3298,8 @@ ftFontDrawProc(
         while ((numBytes > 0) && (x <= maxCoord) && (y <= maxCoord)) {
             XftChar32 c;
             int charLen;
-            XGlyphInfo metrics;
-            
+            XftFont *xftFontPtr;
+           
             charLen = XftUtf8ToUcs4((XftChar8 *)source, &c, numBytes);
             if (charLen <= 0) {
                 int i;
@@ -3054,43 +3317,50 @@ ftFontDrawProc(
             source += charLen;
             numBytes -= charLen;
             
-            specPtr = specs + numSpecs;
-            specPtr->font = xftFontPtr;
-            specPtr->glyph = XftCharIndex(display, xftFontPtr, c);
-            specPtr->x = x;
-            specPtr->y = y;
-            XftGlyphExtents(display, xftFontPtr, &specPtr->glyph, 1, &metrics);
-            x += metrics.xOff;
-            y += metrics.yOff;
-            numSpecs++, specPtr++;
-            if (numSpecs == NUM_SPEC) {
-                XftDrawGlyphFontSpec(setPtr->draw, &setPtr->color, specs, 
-                        numSpecs);
-                numSpecs = 0;
-                specPtr = specs;
+            xftFontPtr = FreeTypeFont_GetFontForChar(fontPtr, c, (double)angle);
+            if (xftFontPtr != NULL) {
+                XGlyphInfo metrics; 
+
+                specPtr = specs + numSpecs;
+                specPtr->font = xftFontPtr;
+                specPtr->glyph = XftCharIndex(display, xftFontPtr, c);
+                specPtr->x = x;
+                specPtr->y = y;
+                XftGlyphExtents(display, xftFontPtr, &specPtr->glyph, 1,
+                                &metrics);
+                x += metrics.xOff;
+                y += metrics.yOff;
+                numSpecs++, specPtr++;
+                if (numSpecs == NUM_SPEC) {
+                    XftDrawGlyphFontSpec(fontPtr->draw, &fontPtr->color, specs, 
+                                         numSpecs);
+                    numSpecs = 0;
+                    specPtr = specs;
+                }
             }
         }
         if (numSpecs > 0) {
-            XftDrawGlyphFontSpec(setPtr->draw, &setPtr->color, specs, numSpecs);
+            XftDrawGlyphFontSpec(fontPtr->draw, &fontPtr->color, specs,
+                                 numSpecs);
         }
     }
-    if (fontPtr->rgn != NULL) {
-        XftDrawSetClip(setPtr->draw, NULL);
+    if (bltFontPtr->rgn != NULL) {
+        XftDrawSetClip(fontPtr->draw, NULL);
     }
 }
 
 static void
-ftFontFreeProc(_Blt_Font *fontPtr)
+FreeTypeFont_FreeProc(_Blt_Font *bltFontPtr)
 {
-    ftFontset *setPtr = fontPtr->clientData;
+    FreeTypeFont *fontPtr = bltFontPtr->clientData;
 
-    assert(setPtr != NULL);
-    setPtr->refCount--;
-    if (setPtr->refCount <= 0) {
-        ftFontDeleteFontset(setPtr);
-        fontPtr->clientData = NULL;
+    assert(fontPtr != NULL);
+    fontPtr->refCount--;
+    if (fontPtr->refCount <= 0) {
+        FreeTypeFont_DeleteFont(bltFontPtr->dataPtr, fontPtr);
+        bltFontPtr->clientData = NULL;
     }
-    Blt_Free(fontPtr);
+    Blt_Free(bltFontPtr);
 }
 
 Tcl_Obj *
@@ -3099,35 +3369,44 @@ Blt_Font_GetFile(Tcl_Interp *interp, Tcl_Obj *objPtr, double *sizePtr)
     Tk_Window tkwin;
     FcResult result;
     FcChar8 *fileName;
-    FcPattern *pattern;
+    FcPattern *pattern, *matchingPattern;
     double numPoints;
     Tcl_Obj *fileObjPtr;
 
     tkwin = Tk_MainWindow(interp);
-    if (!initialized) {
-        MakeAliasTable(tkwin);
-        initialized++;
-    }
     if (!IsXRenderAvailable(tkwin)) {
         Tcl_AppendResult(interp, "can't open Xft font: ",
                 "X server doesn't support XRENDER extension",
                 (char *)NULL);
         return NULL;
     }
-    pattern = ftFontGetPattern(interp, tkwin, objPtr);
+    pattern = FreeTypeFont_GetPattern(interp, tkwin, objPtr);
+
     if (pattern == NULL) {
+        Tcl_AppendResult(interp, "can't find font \"", Tcl_GetString(objPtr),
+                         "\"", (char *)NULL);
         return NULL;
     }
-    result = FcPatternGetDouble(pattern, FC_SIZE, 0, &numPoints);
+    result = FcResultMatch; 
+    matchingPattern = XftFontMatch(Tk_Display(tkwin), Tk_ScreenNumber(tkwin),
+                                   pattern, &result);
+    if ((matchingPattern == NULL) || (result != FcResultMatch)) {
+        Tcl_AppendResult(interp, "can't find matching pattern for font \"",
+                         Tcl_GetString(objPtr), "\"", (char *)NULL);
+        return NULL;
+    }
+    result = FcPatternGetDouble(matchingPattern, FC_SIZE, 0, &numPoints);
     if (result != FcResultMatch) {
         numPoints = 12.0;
     }
-    result = FcPatternGetString(pattern, FC_FILE, 0, &fileName);
+    result = FcPatternGetString(matchingPattern, FC_FILE, 0, &fileName);
     fileObjPtr = Tcl_NewStringObj((const char *)fileName, -1);
     FcPatternDestroy(pattern);
     if (result != FcResultMatch) {
-        return NULL;
+        Tcl_AppendResult(interp, "can't get file for font \"",
+                         Tcl_GetString(objPtr), "\"", (char *)NULL);
     }
+    FcPatternDestroy(matchingPattern);
     *sizePtr = numPoints;
     return fileObjPtr;
 }
@@ -3164,39 +3443,35 @@ Blt_GetFontFromObj(
                                          * named font, native format, or
                                          * parseable string. */
 {
-    _Blt_Font *fontPtr; 
+    _Blt_Font *bltFontPtr; 
     
-    fontPtr = Blt_Calloc(1, sizeof(_Blt_Font));
-    if (fontPtr == NULL) {
+    bltFontPtr = Blt_Calloc(1, sizeof(_Blt_Font));
+    if (bltFontPtr == NULL) {
         return NULL;                    /* Out of memory. */
-    }
-    if (!initialized) {
-        MakeAliasTable(tkwin);
-        initialized++;
     }
 #ifdef HAVE_LIBXFT
     if (IsXRenderAvailable(tkwin)) {
-        ftFontset *setPtr;
+        FreeTypeFont *fontPtr;
 
         /* Check first if we open the specified font as an XFT font. */
-        setPtr = ftFontGetFontsetFromObj(interp, tkwin, objPtr);
-        if (setPtr != NULL) {
-            fontPtr->classPtr = &ftFontClass;
-            fontPtr->clientData = setPtr;
-            fontPtr->interp = interp;
-            fontPtr->display = Tk_Display(tkwin);
+        fontPtr = FreeTypeFont_GetFontFromObj(interp, tkwin, objPtr);
+        if (fontPtr != NULL) {
+            bltFontPtr->classPtr = &freeTypeFontClass;
+            bltFontPtr->clientData = fontPtr;
+            bltFontPtr->display = Tk_Display(tkwin);
+            bltFontPtr->dataPtr = GetFontInterpData(interp);
 #if DEBUG_FONT_SELECTION2
             fprintf(stderr, "SUCCESS: Found XFT font \"%s\"\n", 
                     Tcl_GetString(objPtr));
 #endif
-            return fontPtr;             /* Found Xft font.  */
+            return bltFontPtr;             /* Found Xft font.  */
         }
         /* Otherwise fall thru and try to open font as a normal Tk font. */
     }
 #endif  /* HAVE_LIBXFT */
-    fontPtr->clientData = tkFontGetFromObj(interp, tkwin, objPtr);
-    if (fontPtr->clientData == NULL) {
-        Blt_Free(fontPtr);
+    bltFontPtr->clientData = TkFont_GetFromObj(interp, tkwin, objPtr);
+    if (bltFontPtr->clientData == NULL) {
+        Blt_Free(bltFontPtr);
 #if DEBUG_FONT_SELECTION
         Blt_Warn("FAILED to find either Xft or Tk font \"%s\"\n", 
                  Tcl_GetString(objPtr));
@@ -3207,10 +3482,10 @@ Blt_GetFontFromObj(
 #if DEBUG_FONT_SELECTION
     fprintf(stderr, "SUCCESS: Found Tk font \"%s\"\n", Tcl_GetString(objPtr));
 #endif
-    fontPtr->classPtr = &tkFontClass;
-    fontPtr->interp = interp;
-    fontPtr->display = Tk_Display(tkwin);
-    return fontPtr;                     /* Found Tk font. */
+    bltFontPtr->classPtr = &tkFontClass;
+    bltFontPtr->dataPtr = GetFontInterpData(interp);
+    bltFontPtr->display = Tk_Display(tkwin);
+    return bltFontPtr;                     /* Found Tk font. */
 }
 
 
@@ -3259,44 +3534,44 @@ Blt_GetFont(
                                          * named font, native format, or
                                          * parseable string. */
 {
-    Blt_Font font;
+    Blt_Font bltFont;
     Tcl_Obj *objPtr;
 
     objPtr = Tcl_NewStringObj(string, strlen(string));
     Tcl_IncrRefCount(objPtr);
-    font = Blt_GetFontFromObj(interp, tkwin, objPtr);
+    bltFont = Blt_GetFontFromObj(interp, tkwin, objPtr);
     Tcl_DecrRefCount(objPtr);
-    return font;
+    return bltFont;
 }
 
 Tcl_Interp *
-Blt_Font_GetInterp(_Blt_Font *fontPtr) 
+Blt_Font_GetInterp(_Blt_Font *bltFontPtr) 
 {
-    return fontPtr->interp;
+    return bltFontPtr->dataPtr->interp;
 }
 
 /* Routines to specially handle the differnce in X and PS font metrics. */
 int
-Blt_TextWidth(_Blt_Font *fontPtr, const char *string, int length)
+Blt_TextWidth(_Blt_Font *bltFontPtr, const char *string, int numBytes)
 {
-    if (Blt_Afm_IsPrinting()) {
+    if (Blt_Afm_IsPrinting(bltFontPtr->dataPtr->interp)) {
         int width;
 
-        width = Blt_Afm_TextWidth(fontPtr, string, length);
+        width = Blt_Afm_TextWidth(bltFontPtr, string, numBytes);
         if (width >= 0) {
             return width;
         }
     }
-    return (*fontPtr->classPtr->textWidthProc)(fontPtr, string, length);
+    return (*bltFontPtr->classPtr->textWidthProc)(bltFontPtr, string, numBytes);
 }
 
 void
-Blt_Font_GetMetrics(_Blt_Font *fontPtr, Blt_FontMetrics *fmPtr)
+Blt_Font_GetMetrics(_Blt_Font *bltFontPtr, Blt_FontMetrics *fmPtr)
 {
-    if (Blt_Afm_IsPrinting()) {
-        if (Blt_Afm_GetMetrics(fontPtr, fmPtr) == TCL_OK) {
+    if (Blt_Afm_IsPrinting(bltFontPtr->dataPtr->interp)) {
+        if (Blt_Afm_GetMetrics(bltFontPtr, fmPtr) == TCL_OK) {
             return;
         }
     }
-    return (*fontPtr->classPtr->getMetricsProc)(fontPtr, fmPtr);
+    (*bltFontPtr->classPtr->getMetricsProc)(bltFontPtr, fmPtr);
 }

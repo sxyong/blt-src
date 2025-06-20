@@ -1,35 +1,71 @@
+
+package require Tk
 package require BLT
 
+proc GetPaths {} {
+    global _app
+
+    set file [file normalize [info script]]
+    set _app(program) [info nameofexecutable]
+    set dir [file dirname $file]
+    set _app(home) $dir
+    set _app(root) [file dirname $dir]
+    foreach name { images scripts data bitmaps } {
+        set _app($name) [file join $_app(root) $name]
+    }
+}
+GetPaths
+
 blt::tk::button .quit   -command exit -text "Quit"
-blt::tk::button .cancel -command exit -text "Cancel"
-blt::tk::button .cont   -command exit -text "Continue"
 
 blt::combomenu .m  \
     -textvariable myText1  \
     -iconvariable myIcon1 \
-    -relief raised 
+    -relief raised \
+    -height 1.2i \
+    -xscrollbar .m.xs \
+    -yscrollbar .m.ys 
 
-set image1 [image create picture -file ~/hubs/neeshub/indeed/src/icons/sensor/hidden/moment.png]
-set image2 [image create picture -file ~/hubs/neeshub/indeed/src/icons/sensor/moment.png]
-set image3 [image create picture -width 20 -height 20]
-$image3 copy $image1 -from "0 0 11 20"
-$image3 copy $image2 -from "10 0 20 20" -to "10 0"
-.m add -type checkbutton -text "Hide" -accel "Ctrl-H" \
-    -command "puts hide" -underline 0 -icon $image1 -variable hide
-.m add -type checkbutton -text "Show" -accel "Ctrl-S" \
-    -command "puts show" -underline 0 -icon $image2 -variable hide
-.m add -text "Toggle" -accel "Ctrl-T" \
-    -command "puts toggle" -underline 0
+blt::tk::scrollbar .m.xs
+blt::tk::scrollbar .m.ys
+
+trace variable myText1 "w" ShowResult
+
+foreach file [glob $_app(images)/*.gif] {
+    set tail [file tail $file]
+    set name [file root $tail]
+    set icon [image create picture -width 32 -height 32]
+    set src [image create picture -file $file]
+    $icon resample $src
+    .m add -icon $icon -text $name 
+}
+
+proc ShowResult { args } {
+    global styledText myText1 myIcon1
+    
+    $styledText clear
+    $styledText append "Press any button to post popup menu\n\n\n" title
+    $styledText append  "Popup text is " body
+    $styledText append "$myText1\n\n" value
+    $styledText append "Popup icon is "  body
+    $styledText image append $myIcon1
+}
 
 proc Post { x y } {
     blt::popup .m $x $y
 }
 
-bind all <ButtonPress-3> { Post %X %Y }
+set styledText [blt::styledtext create]
+blt::tk::label .label -styledtext $styledText -bg white -relief sunken -height 10
+$styledText style create title -font "Arial 10 bold" -preserve newlines
+$styledText style create body -font "Arial 9" -preserve newlines -justify left
+$styledText style create value -font "Arial 9 italic" -color red3 -preserve newlines
+$styledText append "Press any button to post popup menu" title
+
+bind .label <ButtonPress> { Post %X %Y }
 
 blt::table . \
-    0,0 .cont -pady 10 \
-    0,1 .quit -pady 10 \
-    0,2 .cancel -pady 10 
+    0,0 .label -fill both -padx 2 -pady 2 -cspan 2 \
+    1,1 .quit -pady 10 
 
 

@@ -30,39 +30,42 @@ WITH TCL CLOCK`_ below).  This command is used internally by the
 **blt::datatable** data object to parse timestamps where the precise format
 of the timestamp isn't known.
 
-**blt::timestamp format** *seconds* ?\ *switches* ...\ ?
-  Formats the time that is expressed in seconds into a date/time format.
-  *Seconds* is a double precision number that represents the number of
-  seconds since the epoch (typically January 1st 1970 UTC).  If no
-  **-format** switch is given, the default format is used. For example
-  if *seconds* is "0.0", the result would be "Thu Jan 01 00:00:00 +0000 1970".
+SYNTAX
+------
 
-  **-format** *substString*
-    Specifies how to format the date.  *SubstString* is a string with
-    various percent (%) sequences that are substituted with the desired
-    value.  Most of the standand **clock** substitutions are available.
-    See the section `PERCENT SUBSTITUTIONS`_ for a description of all the
-    available sequences. The default format is "%a %b %d %H:%M:%S %z %Y". 
+  **blt::timestamp format** *seconds* ?\ *switches* ...\ ?
+    Formats the time that is expressed in seconds into a date/time format.
+    *Seconds* is a double precision number that represents the number of
+    seconds since the epoch (typically January 1st 1970 UTC).  If no
+    **-format** switch is given, the default format is used. For example
+    if *seconds* is "0.0", the result would be "Thu Jan 01 00:00:00 +0000 1970".
 
-  **-timezone** *zoneName*
-    Specifies that formatting is to be done according to the rules for
-    the time zone specified by *zoneName*.  *ZoneName* may be a
-    timezone abbreviation or offset. See the section `TIME ZONES`_ for a
-    description of available names.
+      **-format** *substString*
+	Specifies how to format the date.  *SubstString* is a string with
+	various percent (%) sequences that are substituted with the desired
+	value.  Most of the standand **clock** substitutions are available.
+	See the section `PERCENT SUBSTITUTIONS`_ for a description of all the
+	available sequences. The default format is "%a %b %d %H:%M:%S %z %Y". 
 
-**blt::timestamp parse** *timeStamp*
-  Parses the date string and returns its date and time components.  This is
-  useful when you suspect that the timestamp format is not supported.
-  *TimeStamp* is a string representing the date and/or time. This command
-  returns a list of key/value pairs.  The keys are "year", "month", "yday",
-  "isleapyear", "hour", "minute" "second", "isdist", "tzoffset". Note that
-  the value for "second" is a floating point number, not an integer.
+      **-timezone** *zoneName*
+	Specifies that formatting is to be done according to the rules for
+	the time zone specified by *zoneName*.  *ZoneName* may be a
+	timezone abbreviation or offset. See the section `TIME ZONES`_ for a
+	description of available names.
 
-**blt::timestamp scan** *timeStamp*
-  Parses the date string given and returns a double precision number
-  representing the number of seconds since the epoch (typically January 1st
-  1970 UTC).    *TimeStamp* is a string representing the date and or time.
-  The known formats for *timeStamp* are listed in section `KNOWN FORMATS`_. 
+  **blt::timestamp parse** *timeStamp*
+    Parses the date string and returns its date and time components.  This is
+    useful when you suspect that the timestamp format is not supported.
+    *TimeStamp* is a string representing the date and/or time. This command
+    returns a list of key/value pairs.  The keys are "year", "month", "yday",
+    "isleapyear", "hour", "minute" "second", "isdist", "tzoffset". Note that
+    the value for "second" is a floating point number, not an integer.
+
+  **blt::timestamp scan** *timeStamp*
+    Parses the date string given and returns a double precision number
+    representing the number of seconds since the epoch (typically January 1st
+    1970 UTC).    *TimeStamp* is a string representing the date and or time.
+    The known formats for *timeStamp* are listed in section `KNOWN FORMATS`_. 
 
 TIME ZONES
 ----------

@@ -56,7 +56,9 @@
 #include "bltOp.h"
 #include "bltBg.h"
 #include "bltPicture.h"
+#include "bltPdf.h"
 #include "bltPs.h"
+#include "bltSvg.h"
 #include "bltImage.h"
 #include "bltBitmap.h"
 #include "bltPainter.h"
@@ -65,15 +67,16 @@
 #include "bltGrLegd.h"
 #include "bltGrElem.h"
 
-#define GETBITMAP(b) \
-        (((b)->destBitmap == None) ? (b)->srcBitmap : (b)->destBitmap)
-
 #define MAX_OUTLINE_POINTS      12
 
 /* Map graph coordinates to normalized coordinates [0..1] */
 #define NORMALIZE(A,x)  (((x) - (A)->tickRange.min) * (A)->tickRange.scale)
+#define DEBUG 0
 
+#define DEF_MARKER_ARROWS       "none"
+#define DEF_MARKER_ARROWSHAPE   "8 10 3"
 #define DEF_MARKER_ANCHOR       "center"
+#define DEF_MARKER_ANGLE        "0.0"
 #define DEF_MARKER_BACKGROUND   RGB_WHITE
 #define DEF_MARKER_BITMAP       (char *)NULL
 #define DEF_MARKER_CAP_STYLE    "butt"
@@ -81,9 +84,9 @@
 #define DEF_MARKER_DASHES       (char *)NULL
 #define DEF_MARKER_DASH_OFFSET  "0"
 #define DEF_MARKER_ELEMENT      (char *)NULL
-#define DEF_MARKER_FOREGROUND   RGB_BLACK
 #define DEF_MARKER_FILL_COLOR   RGB_RED
 #define DEF_MARKER_FONT         STD_FONT
+#define DEF_MARKER_FOREGROUND   RGB_BLACK
 #define DEF_MARKER_GAP_COLOR    RGB_PINK
 #define DEF_MARKER_HEIGHT       "0"
 #define DEF_MARKER_HIDE         "no"
@@ -95,10 +98,11 @@
 #define DEF_MARKER_NAME         (char *)NULL
 #define DEF_MARKER_OUTLINE_COLOR RGB_BLACK
 #define DEF_MARKER_PAD          "4"
-#define DEF_MARKER_ANGLE        "0.0"
 #define DEF_MARKER_SCALE        "1.0"
 #define DEF_MARKER_STATE        "normal"
 #define DEF_MARKER_STIPPLE      (char *)NULL
+#define DEF_MARKER_STIPPLE_COLOR    RGB_BLACK
+#define DEF_MARKER_OFFDASH_COLOR   (char *)NULL
 #define DEF_MARKER_TEXT         (char *)NULL
 #define DEF_MARKER_UNDER        "no"
 #define DEF_MARKER_WIDTH        "0"
@@ -106,42 +110,43 @@
 #define DEF_MARKER_XOR          "no"
 #define DEF_MARKER_X_OFFSET     "0"
 #define DEF_MARKER_Y_OFFSET     "0"
-#define DEF_MARKER_FILTER       "box"
 
 #define DEF_TEXT_TAGS           "Text all"
 #define DEF_IMAGE_TAGS          "Image all"
-#define DEF_BITMAP_TAGS         "Bitmap all"
+#define DEF_OVAL_TAGS           "Oval all"
 #define DEF_WINDOW_TAGS         "Window all"
 #define DEF_POLYGON_TAGS        "Polygon all"
 #define DEF_RECTANGLE_TAGS      "Rectangle all"
 #define DEF_LINE_TAGS           "Line all"
 
+static Blt_OptionParseProc ObjToArrows;
+static Blt_OptionPrintProc ArrowsToObj;
+static Blt_CustomOption arrowsOption = {
+    ObjToArrows, ArrowsToObj, NULL, (ClientData)0
+};
+
+static Blt_OptionParseProc ObjToArrowShape;
+static Blt_OptionPrintProc ArrowShapeToObj;
+static Blt_CustomOption arrowShapeOption = {
+    ObjToArrowShape, ArrowShapeToObj, NULL, (ClientData)0
+};
+
 static Blt_OptionParseProc ObjToCoords;
 static Blt_OptionPrintProc CoordsToObj;
 static Blt_OptionFreeProc CoordsFreeProc;
-static Blt_CustomOption coordsOption =
-{
+static Blt_CustomOption coordsOption = {
     ObjToCoords, CoordsToObj, CoordsFreeProc, (ClientData)0
-};
-static Blt_OptionParseProc ObjToColorPair;
-static Blt_OptionPrintProc ColorPairToObj;
-static Blt_OptionFreeProc ColorPairFreeProc;
-static Blt_CustomOption colorPairOption =
-{
-    ObjToColorPair, ColorPairToObj, ColorPairFreeProc, (ClientData)0
 };
 
 static Blt_OptionParseProc ObjToPictImage;
 static Blt_OptionPrintProc PictImageToObj;
 static Blt_OptionFreeProc PictImageFreeProc;
-static Blt_CustomOption pictImageOption =
-{
+static Blt_CustomOption pictImageOption = {
     ObjToPictImage, PictImageToObj, PictImageFreeProc, (ClientData)0
 };
 
 BLT_EXTERN Blt_CustomOption bltXAxisOption;
 BLT_EXTERN Blt_CustomOption bltYAxisOption;
-BLT_EXTERN Blt_CustomOption bltFilterOption;
 
 static Blt_OptionFreeProc FreeTagsProc;
 static Blt_OptionParseProc ObjToTags;
@@ -155,24 +160,26 @@ typedef void    (MarkerDrawProc)(Marker *markerPtr, Drawable drawable);
 typedef void    (MarkerFreeProc)(Marker *markerPtr);
 typedef int     (MarkerConfigProc)(Marker *markerPtr);
 typedef void    (MarkerMapProc)(Marker *markerPtr);
-typedef void    (MarkerPostScriptProc)(Marker *markerPtr, Blt_Ps ps);
+typedef void    (MarkerToPostScriptProc)(Marker *markerPtr, Blt_Ps ps);
+typedef void    (MarkerToPdfProc)(Marker *markerPtr, Blt_Pdf pdf);
+typedef void    (MarkerToSvgProc)(Marker *markerPtr, Blt_Svg svg);
 typedef int     (MarkerPointProc)(Marker *markerPtr, Point2d *samplePtr);
 typedef int     (MarkerAreaProc)(Marker *markerPtr, Region2d *rgnPtr, 
                                    int enclosed);
 
 typedef struct {
-    Blt_ConfigSpec *configSpecs;        /* Marker configuration
+    Blt_ConfigSpec   *configSpecs;      /* Marker configuration
                                          * specifications */
     MarkerConfigProc *configProc;       /* Configuration routine. */
-    MarkerDrawProc *drawProc;           /* Drawing routine. */
-    MarkerFreeProc *freeProc;
-    MarkerMapProc *mapProc;
-    MarkerPointProc *pointProc;
-    MarkerAreaProc *regionProc;
-    MarkerPostScriptProc *psProc;
-
+    MarkerDrawProc   *drawProc;         /* Drawing routine. */
+    MarkerFreeProc   *freeProc;
+    MarkerMapProc    *mapProc;
+    MarkerPointProc  *pointProc;
+    MarkerAreaProc   *regionProc;
+    MarkerToPostScriptProc *psProc;
+    MarkerToPdfProc  *pdfProc;
+    MarkerToSvgProc  *svgProc;
 }  MarkerClass;
-
 
 /*
  * MarkerIterator --
@@ -226,7 +233,7 @@ typedef struct _MarkerIterator {
  * -------------------------------------------------------------------------- 
  */
 struct _Marker {
-    GraphObj obj;                       /* Must be first field in
+    GraphObject obj;                       /* Must be first field in
                                          * marker. */
     MarkerClass *classPtr;
     Blt_HashEntry *hashPtr;
@@ -254,147 +261,31 @@ struct _Marker {
                                          * position */
     int state;
 };
-/*
- *---------------------------------------------------------------------------
- *
- * BitmapMarker --
- *
- *---------------------------------------------------------------------------
+
+/*              fill                    outline 
+ * Image        NA                      NA
+ * Line         Dash off                solid of dash
+ * Polygon      interior (stipple?)     outline (dashes?)
+ * Rectangle    interior (stipple?)     outline (dashes?)
+ * Text         background or empty.    text color.
+ * Window       NA                      NA
+ * Oval         interior (stipple?)     outline (dashes?)
+ * 
  */
-typedef struct {
-    GraphObj obj;                       /* Must be first field in
-                                         * marker. */
-    MarkerClass *classPtr;
-    Blt_HashEntry *hashPtr;
-    Blt_ChainLink link;
-    const char *elemName;               /* Element associated with
-                                         * marker. Let's you link a marker
-                                         * to an element. The marker is
-                                         * drawn only if the element is
-                                         * also visible. */
-    Axis2d axes;
-    Point2d *worldPts;                  /* Coordinate array to position
-                                         * marker. */
-    int numWorldPts;                    /* # of points in above array. */
-    int drawUnder;                      /* If non-zero, draw the marker
-                                         * underneath any elements. This
-                                         * can be a performance penalty
-                                         * because the graph must be redraw
-                                         * entirely each time the marker is
-                                         * redrawn. */
-    int offScreen;                      /* Indicates if the marker is
-                                         * totally clipped by the plotting
-                                         * area. */
-    unsigned int flags;         
-    int xOffset, yOffset;               /* Pixel offset from graph
-                                         * position */
-    int state;
-
-    /* Bitmap marker specific fields. */
-
-    Pixmap srcBitmap;                   /* Original bitmap. May be further
-                                         * scaled or rotated. */
-    float reqAngle;                     /* Requested rotation of the
-                                         * bitmap */
-    float angle;                        /* Normalized rotation (0..360
-                                         * degrees) */
-    Tk_Anchor anchor;                   /* If only one X-Y coordinate is
-                                         * given, indicates how to
-                                         * translate the given marker
-                                         * position.  Otherwise, if there
-                                         * are two X-Y coordinates, then
-                                         * this value is ignored. */
-    Point2d anchorPt;                   /* Translated anchor point. */
-
-    XColor *outlineColor;               /* Foreground color */
-    XColor *fillColor;                  /* Background color */
-
-    GC gc;                              /* Private graphic context */
-    GC fillGC;                          /* Shared graphic context */
-    Pixmap destBitmap;                  /* Bitmap to be drawn. */
-    int destWidth, destHeight;          /* Dimensions of the final
-                                         * bitmap */
-
-    Point2d outlinePts[MAX_OUTLINE_POINTS];/* Polygon representing the
-                                         * background of the bitmap. */
-    int numOutlinePts;
-} BitmapMarker;
-
-static Blt_ConfigSpec bitmapConfigSpecs[] =
-{
-    {BLT_CONFIG_ANCHOR, "-anchor", "anchor", "Anchor", DEF_MARKER_ANCHOR, 
-        Blt_Offset(BitmapMarker, anchor), 0},
-    {BLT_CONFIG_COLOR, "-background", "background", "Background",
-        DEF_MARKER_BACKGROUND, Blt_Offset(BitmapMarker, fillColor),
-        BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_SYNONYM, "-bg", "background"},
-    {BLT_CONFIG_SYNONYM, "-bindtags", "tags"},
-    {BLT_CONFIG_BITMAP, "-bitmap", "bitmap", "Bitmap", DEF_MARKER_BITMAP, 
-        Blt_Offset(BitmapMarker, srcBitmap), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_CUSTOM, "-coords", "coords", "Coords", DEF_MARKER_COORDS, 
-        Blt_Offset(BitmapMarker, worldPts), BLT_CONFIG_NULL_OK, 
-        &coordsOption},
-    {BLT_CONFIG_STRING, "-element", "element", "Element", DEF_MARKER_ELEMENT, 
-        Blt_Offset(BitmapMarker, elemName), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_SYNONYM, "-fg", "foreground"},
-    {BLT_CONFIG_SYNONYM, "-fill", "background"},
-    {BLT_CONFIG_COLOR, "-foreground", "foreground", "Foreground",
-        DEF_MARKER_FOREGROUND, Blt_Offset(BitmapMarker, outlineColor),
-        BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_BITMASK, "-hide", "hide", "Hide", DEF_MARKER_HIDE, 
-        Blt_Offset(BitmapMarker, flags), BLT_CONFIG_DONT_SET_DEFAULT,
-        (Blt_CustomOption *)HIDDEN},
-    {BLT_CONFIG_CUSTOM, "-mapx", "mapX", "MapX", DEF_MARKER_MAP_X, 
-        Blt_Offset(BitmapMarker, axes.x), 0, &bltXAxisOption},
-    {BLT_CONFIG_CUSTOM, "-mapy", "mapY", "MapY", DEF_MARKER_MAP_Y, 
-        Blt_Offset(BitmapMarker, axes.y), 0, &bltYAxisOption},
-    {BLT_CONFIG_STRING, "-name", (char *)NULL, (char *)NULL, DEF_MARKER_NAME, 
-        Blt_Offset(BitmapMarker, obj.name), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_SYNONYM, "-outline", "foreground"},
-    {BLT_CONFIG_FLOAT, "-rotate", "rotate", "Rotate", DEF_MARKER_ANGLE, 
-        Blt_Offset(BitmapMarker, reqAngle), BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_STATE, "-state", "state", "State", DEF_MARKER_STATE, 
-        Blt_Offset(BitmapMarker, state), BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_CUSTOM, "-tags", "tags", "Tags", DEF_BITMAP_TAGS, 0,
-        BLT_CONFIG_NULL_OK, &tagsOption},
-    {BLT_CONFIG_BOOLEAN, "-under", "under", "Under", DEF_MARKER_UNDER, 
-        Blt_Offset(BitmapMarker, drawUnder), BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_PIXELS, "-xoffset", "xOffset", "XOffset", DEF_MARKER_X_OFFSET, 
-        Blt_Offset(BitmapMarker, xOffset), BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_PIXELS, "-yoffset", "yOffset", "YOffset", DEF_MARKER_Y_OFFSET, 
-        Blt_Offset(BitmapMarker, yOffset), BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_END, NULL, NULL, NULL, NULL, 0, 0}
-};
-
-static MarkerConfigProc BitmapConfigureProc;
-static MarkerCreateProc BitmapCreateProc;
-static MarkerDrawProc BitmapDrawProc;
-static MarkerFreeProc BitmapFreeProc;
-static MarkerMapProc BitmapMapProc;
-static MarkerPointProc BitmapPointProc;
-static MarkerPostScriptProc BitmapPostScriptProc;
-static MarkerAreaProc BitmapAreaProc;
-
-static MarkerClass bitmapMarkerClass = {
-    bitmapConfigSpecs,
-    BitmapConfigureProc,
-    BitmapDrawProc,
-    BitmapFreeProc,
-    BitmapMapProc,
-    BitmapPointProc,
-    BitmapAreaProc,
-    BitmapPostScriptProc,
-};
 
 /*
  *---------------------------------------------------------------------------
  *
  * ImageMarker --
  *
+ *      Reads a Tk image, converts it to a picture image.  The image
+ *      may be scale or rotated.  Save polygon representing marker to
+ *      use for point and area tests.
+ *
  *---------------------------------------------------------------------------
  */
 typedef struct {
-    GraphObj obj;                       /* Must be first field in
+    GraphObject obj;                       /* Must be first field in
                                          * marker. */
     MarkerClass *classPtr;
     Blt_HashEntry *hashPtr;
@@ -424,19 +315,27 @@ typedef struct {
 
     /* Image marker specific fields */
 
+    XColor *fillColor;
+    XColor *outlineColor;
     Tk_Image tkImage;                   /* Tk image to be displayed. */
     Tk_Anchor anchor;                   /* Indicates how to translate the
                                          * given marker position. */
-    Point2d anchorPt;                   /* Translated anchor point. */
+    Point2d anchorPt;                   /* Translated anchor point.  */
+    Point2d destAnchorPt;               /* Translated anchor point.  */
+    float angle;                        /* Angle to rotate picture */
+
     int width, height;                  /* Dimensions of the possibly
                                          * scaled image. */
     Blt_Painter painter;
-    Blt_Picture picture;
-    Blt_ResampleFilter filter;
+    Blt_Picture srcPict;                /* Source picture. */
     int pictX, pictY;                   /*  */
-    Blt_Picture scaled;                 /* Pixmap containing the scaled
-                                         * image */
+    Blt_Picture destPict;               /* Possibly rotated/scale/cropped
+                                         * picture to be display. */
+    float rotWidth, rotHeight;
+    float x, y;
     GC gc;
+    Point2d outlinePts[5];              /* Polygon representing the
+                                         * background of the image. */
 } ImageMarker;
 
 static Blt_ConfigSpec imageConfigSpecs[] =
@@ -448,20 +347,23 @@ static Blt_ConfigSpec imageConfigSpecs[] =
         Blt_Offset(ImageMarker, worldPts), BLT_CONFIG_NULL_OK, &coordsOption},
     {BLT_CONFIG_STRING, "-element", "element", "Element", DEF_MARKER_ELEMENT, 
         Blt_Offset(ImageMarker, elemName), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_CUSTOM, "-filter", "filter", "Filter", 
-        DEF_MARKER_FILTER, Blt_Offset(ImageMarker, filter), 
-        BLT_CONFIG_NULL_OK | BLT_CONFIG_DONT_SET_DEFAULT, &bltFilterOption},
+    {BLT_CONFIG_COLOR, "-fill", "fill", "Fill", (char *)NULL,
+        Blt_Offset(ImageMarker, fillColor), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_BITMASK, "-hide", "hide", "Hide", DEF_MARKER_HIDE,      
         Blt_Offset(ImageMarker, flags), BLT_CONFIG_DONT_SET_DEFAULT,
         (Blt_CustomOption *)HIDDEN},
     {BLT_CONFIG_CUSTOM, "-image", "image", "Image", (char *)NULL, 
-        Blt_Offset(ImageMarker, picture), BLT_CONFIG_NULL_OK, &pictImageOption},
+        Blt_Offset(ImageMarker, srcPict), BLT_CONFIG_NULL_OK, &pictImageOption},
     {BLT_CONFIG_CUSTOM, "-mapx", "mapX", "MapX", DEF_MARKER_MAP_X, 
         Blt_Offset(ImageMarker, axes.x), 0, &bltXAxisOption},
     {BLT_CONFIG_CUSTOM, "-mapy", "mapY", "MapY", DEF_MARKER_MAP_Y, 
         Blt_Offset(ImageMarker, axes.y), 0, &bltYAxisOption},
     {BLT_CONFIG_STRING, "-name", (char *)NULL, (char *)NULL, DEF_MARKER_NAME, 
         Blt_Offset(ImageMarker, obj.name), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_COLOR, "-outline", "outline", "Outline", DEF_MARKER_OUTLINE_COLOR,
+        Blt_Offset(ImageMarker, outlineColor), 0},
+    {BLT_CONFIG_FLOAT, "-rotate", "rotate", "Rotate", DEF_MARKER_ANGLE, 
+        Blt_Offset(ImageMarker, angle), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_STATE, "-state", "state", "State", DEF_MARKER_STATE, 
         Blt_Offset(ImageMarker, state), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_CUSTOM, "-tags", "tags", "Tags", DEF_IMAGE_TAGS, 0,
@@ -475,24 +377,28 @@ static Blt_ConfigSpec imageConfigSpecs[] =
     {BLT_CONFIG_END, NULL, NULL, NULL, NULL, 0, 0}
 };
 
-static MarkerConfigProc ImageConfigureProc;
-static MarkerCreateProc ImageCreateProc;
-static MarkerDrawProc ImageDrawProc;
-static MarkerFreeProc ImageFreeProc;
-static MarkerMapProc ImageMapProc;
-static MarkerPointProc ImagePointProc;
-static MarkerPostScriptProc ImagePostScriptProc;
-static MarkerAreaProc ImageAreaProc;
+static MarkerConfigProc         ConfigureImageMarkerProc;
+static MarkerCreateProc         CreateImageMarkerProc;
+static MarkerDrawProc           DrawImageMarkerProc;
+static MarkerFreeProc           FreeImageMarkerProc;
+static MarkerMapProc            MapImageMarkerProc;
+static MarkerPointProc          PointInImageMarkerProc;
+static MarkerToPostScriptProc   ImageMarkerToPostScriptProc;
+static MarkerToPdfProc          ImageMarkerToPdfProc;
+static MarkerToSvgProc          ImageMarkerToSvgProc;
+static MarkerAreaProc           AreaInImageMarkerProc;
 
 static MarkerClass imageMarkerClass = {
     imageConfigSpecs,
-    ImageConfigureProc,
-    ImageDrawProc,
-    ImageFreeProc,
-    ImageMapProc,
-    ImagePointProc,
-    ImageAreaProc,
-    ImagePostScriptProc,
+    ConfigureImageMarkerProc,
+    DrawImageMarkerProc,
+    FreeImageMarkerProc,
+    MapImageMarkerProc,
+    PointInImageMarkerProc,
+    AreaInImageMarkerProc,
+    ImageMarkerToPostScriptProc,
+    ImageMarkerToPdfProc,
+    ImageMarkerToSvgProc,
 };
 
 /*
@@ -503,7 +409,7 @@ static MarkerClass imageMarkerClass = {
  *---------------------------------------------------------------------------
  */
 typedef struct {
-    GraphObj obj;                       /* Must be first field in
+    GraphObject obj;                    /* Must be first field in
                                          * marker. */
     MarkerClass *classPtr;
     Blt_HashEntry *hashPtr;
@@ -532,6 +438,8 @@ typedef struct {
     int state;
 
     /* Line marker specific fields */
+    unsigned int arrowFlags;         
+
     XColor *fillColor;
     XColor *outlineColor;               /* Foreground and background
                                          * colors */
@@ -548,13 +456,39 @@ typedef struct {
                                          * connected after clipping. */
     int numSegments;                    /* # segments in the above array. */
     int xor;
-    int xorState;                       /* State of XOR drawing. Indicates
-                                         * if the marker is currently
-                                         * drawn. */
+    GC xorGC;
+    GC arrowGC;                         /* Graphics context for drawing
+                                         * arrowheads. */
+    Point2d firstArrow[6];              /* Polygon for arrowhead drawn for
+                                         * the first coordinate in the line
+                                         * marker. */
+    Point2d lastArrow[6];               /* Polygon for arrowhead drawn for
+                                         * the last coordinate in the line
+                                         * marker. */
+    float arrowShapeA;                  /* Distance from tip of arrowhead 
+                                         * to center. */
+    float arrowShapeB;                  /* Distance from tip of arrowhead
+                                         * to trailing point, measured
+                                         * along shaft. */
+    float arrowShapeC;                  /* Distance of trailing points from
+                                         * outside edge of shaft. */
+    int fastRedraw;
 } LineMarker;
+
+#define ARROWS_NONE  (0)
+#define ARROWS_FIRST (1<<28)
+#define ARROWS_LAST  (1<<29)
+#define ARROWS_BOTH  (ARROWS_FIRST|ARROWS_LAST)
+#define ARROWS_MASK  (ARROWS_FIRST|ARROWS_LAST)
 
 static Blt_ConfigSpec lineConfigSpecs[] =
 {
+    {BLT_CONFIG_CUSTOM, "-arrows", "arrows", "Arrows", DEF_MARKER_ARROWS, 
+        Blt_Offset(LineMarker, arrowFlags), BLT_CONFIG_DONT_SET_DEFAULT,
+        &arrowsOption},
+    {BLT_CONFIG_CUSTOM, "-arrowshape", "arrowShape", "ArrowShape",
+        DEF_MARKER_ARROWSHAPE, 0, BLT_CONFIG_DONT_SET_DEFAULT,
+        &arrowShapeOption},
     {BLT_CONFIG_SYNONYM, "-bindtags", "tags"},
     {BLT_CONFIG_CAP_STYLE, "-cap", "cap", "Cap", DEF_MARKER_CAP_STYLE, 
         Blt_Offset(LineMarker, capStyle), BLT_CONFIG_DONT_SET_DEFAULT},
@@ -567,16 +501,16 @@ static Blt_ConfigSpec lineConfigSpecs[] =
         BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_STRING, "-element", "element", "Element", DEF_MARKER_ELEMENT, 
         Blt_Offset(LineMarker, elemName), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_COLOR, "-fill", "fill", "Fill", (char *)NULL, 
-        Blt_Offset(LineMarker, fillColor), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_JOIN_STYLE, "-join", "join", "Join", DEF_MARKER_JOIN_STYLE, 
-     Blt_Offset(LineMarker, joinStyle), BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_PIXELS_NNEG, "-linewidth", "lineWidth", "LineWidth",
-        DEF_MARKER_LINE_WIDTH, Blt_Offset(LineMarker, lineWidth),
-        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_COLOR, "-fill", "fill", "Fill", DEF_MARKER_FILL_COLOR, 
+        Blt_Offset(LineMarker, fillColor), 0},
     {BLT_CONFIG_BITMASK, "-hide", "hide", "Hide", DEF_MARKER_HIDE, 
         Blt_Offset(LineMarker, flags), BLT_CONFIG_DONT_SET_DEFAULT,
         (Blt_CustomOption *)HIDDEN},
+    {BLT_CONFIG_JOIN_STYLE, "-join", "join", "Join", DEF_MARKER_JOIN_STYLE, 
+        Blt_Offset(LineMarker, joinStyle), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PIXELS_NNEG, "-linewidth", "lineWidth", "LineWidth",
+        DEF_MARKER_LINE_WIDTH, Blt_Offset(LineMarker, lineWidth),
+        BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_CUSTOM, "-mapx", "mapX", "MapX", DEF_MARKER_MAP_X, 
         Blt_Offset(LineMarker, axes.x), 0, &bltXAxisOption},
     {BLT_CONFIG_CUSTOM, "-mapy", "mapY", "MapY", DEF_MARKER_MAP_Y, 
@@ -601,24 +535,184 @@ static Blt_ConfigSpec lineConfigSpecs[] =
     {BLT_CONFIG_END, NULL, NULL, NULL, NULL, 0, 0}
 };
 
-static MarkerConfigProc LineConfigureProc;
-static MarkerCreateProc LineCreateProc;
-static MarkerDrawProc LineDrawProc;
-static MarkerFreeProc LineFreeProc;
-static MarkerMapProc LineMapProc;
-static MarkerPointProc LinePointProc;
-static MarkerPostScriptProc LinePostScriptProc;
-static MarkerAreaProc LineAreaProc;
+static MarkerConfigProc ConfigureLineMarkerProc;
+static MarkerCreateProc CreateLineMarkerProc;
+static MarkerDrawProc DrawLineMarkerProc;
+static MarkerFreeProc FreeLineMarkerProc;
+static MarkerMapProc MapLineMarkerProc;
+static MarkerPointProc PointInLineMarkerProc;
+static MarkerToPostScriptProc LineMarkerToPostScriptProc;
+static MarkerToPdfProc LineMarkerToPdfProc;
+static MarkerToSvgProc LineMarkerToSvgProc;
+static MarkerAreaProc AreaInLineMarkerProc;
 
 static MarkerClass lineMarkerClass = {
     lineConfigSpecs,
-    LineConfigureProc,
-    LineDrawProc,
-    LineFreeProc,
-    LineMapProc,
-    LinePointProc,
-    LineAreaProc,
-    LinePostScriptProc,
+    ConfigureLineMarkerProc,
+    DrawLineMarkerProc,
+    FreeLineMarkerProc,
+    MapLineMarkerProc,
+    PointInLineMarkerProc,
+    AreaInLineMarkerProc,
+    LineMarkerToPostScriptProc,
+    LineMarkerToPdfProc,
+    LineMarkerToSvgProc,
+};
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * OvalMarker --
+ *
+ *---------------------------------------------------------------------------
+ */
+typedef struct {
+    GraphObject obj;                    /* Must be first field in
+                                         * marker. */
+    MarkerClass *classPtr;
+    Blt_HashEntry *hashPtr;
+    Blt_ChainLink link;
+    const char *elemName;               /* Element associated with
+                                         * marker. Let's you link a marker
+                                         * to an element. The marker is
+                                         * drawn only if the element is
+                                         * also visible. */
+    Axis2d axes;
+    Point2d *worldPts;                  /* Coordinate array to position
+                                         * marker. */
+    int numWorldPts;                    /* # of points in above array */
+    int drawUnder;                      /* If non-zero, draw the marker
+                                         * underneath any elements. This
+                                         * can be a performance penalty
+                                         * because the graph must be redraw
+                                         * entirely each time the marker is
+                                         * redrawn. */
+    int offScreen;                      /* Indicates if the marker is
+                                         * totally clipped by the plotting
+                                         * area. */
+    unsigned int flags;         
+    int xOffset, yOffset;               /* Pixel offset from graph
+                                         * position */
+    int state;
+
+    /* Oval marker specific fields */
+    XColor *outlineColor;
+    XColor *offDashColor;
+    XColor *fillColor;
+    XColor *stippleColor;
+    Pixmap stipple;                     /* Stipple pattern to fill the
+                                         * oval. */
+    int lineWidth;                      /* Width of oval outline. */
+    int joinStyle;
+    Blt_Dashes dashes;                  /* List of dash values.  Indicates
+                                         * how to draw the dashed line.  If
+                                         * no dash values are provided, or
+                                         * the first value is zero, then
+                                         * the line is drawn solid. */
+    GC outlineGC;                       /* Graphics context to draw the
+                                         * outline of the oval. */
+    GC fillGC;                          /* Graphics context to draw the
+                                         * filled oval. */
+    GC stippleGC;                       /* Graphics context to draw the
+                                         * filled oval. */
+    Point2d corner1;
+    Point2d corner2;
+    
+    Point2d fillPts[2];                 /* Array of points used
+                                         * to draw the filled
+                                         * oval. These points may form a
+                                         * degenerate oval after
+                                         * clipping. */
+    Segment2d outlineSegments[4];       /* Array of points.  Represents
+                                         * individual line segments (2
+                                         * points per segment) comprising
+                                         * the outline of the oval.
+                                         * The segments may not necessarily
+                                         * be closed or connected after
+                                         * clipping. */
+    int numOutlineSegments;
+    int xor;
+    GC xorGC;
+    int fastRedraw;
+} OvalMarker;
+
+static Blt_ConfigSpec ovalConfigSpecs[] =
+{
+    {BLT_CONFIG_SYNONYM, "-bindtags", "tags"},
+    {BLT_CONFIG_CUSTOM, "-coords", "coords", "Coords", DEF_MARKER_COORDS, 
+        Blt_Offset(OvalMarker, worldPts), BLT_CONFIG_NULL_OK,
+        &coordsOption},
+    {BLT_CONFIG_DASHES, "-dashes", "dashes", "Dashes", DEF_MARKER_DASHES, 
+        Blt_Offset(OvalMarker, dashes), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_PIXELS_NNEG, "-dashoffset", "dashOffset", "DashOffset",
+        DEF_MARKER_DASH_OFFSET, Blt_Offset(OvalMarker, dashes.offset),
+        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_STRING, "-element", "element", "Element", DEF_MARKER_ELEMENT, 
+        Blt_Offset(OvalMarker, elemName), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_COLOR, "-fill", "fill", "Fill", DEF_MARKER_FILL_COLOR, 
+        Blt_Offset(OvalMarker, fillColor), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_BITMASK, "-hide", "hide", "Hide", DEF_MARKER_HIDE, 
+        Blt_Offset(OvalMarker, flags), BLT_CONFIG_DONT_SET_DEFAULT,
+        (Blt_CustomOption *)HIDDEN},
+    {BLT_CONFIG_JOIN_STYLE, "-join", "join", "Join", DEF_MARKER_JOIN_STYLE, 
+        Blt_Offset(OvalMarker, joinStyle), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PIXELS_NNEG, "-linewidth", "lineWidth", "LineWidth",
+        DEF_MARKER_LINE_WIDTH, Blt_Offset(OvalMarker, lineWidth),
+        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_CUSTOM, "-mapx", "mapX", "MapX", DEF_MARKER_MAP_X, 
+        Blt_Offset(OvalMarker, axes.x), 0, &bltXAxisOption},
+    {BLT_CONFIG_CUSTOM, "-mapy", "mapY", "MapY", DEF_MARKER_MAP_Y, 
+        Blt_Offset(OvalMarker, axes.y), 0, &bltYAxisOption},
+    {BLT_CONFIG_STRING, "-name", (char *)NULL, (char *)NULL, DEF_MARKER_NAME, 
+        Blt_Offset(OvalMarker, obj.name), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_COLOR, "-outline", "outline", "Outline", 
+        DEF_MARKER_OUTLINE_COLOR, Blt_Offset(OvalMarker, outlineColor),
+        BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_STATE, "-state", "state", "State", DEF_MARKER_STATE, 
+        Blt_Offset(OvalMarker, state), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_BITMAP, "-stipple", "stipple", "Stipple", DEF_MARKER_STIPPLE, 
+        Blt_Offset(OvalMarker, stipple), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_COLOR, "-stipplecolor", "stippleColor", "StippleColor",
+        DEF_MARKER_STIPPLE_COLOR, Blt_Offset(OvalMarker, stippleColor), 0},
+    {BLT_CONFIG_COLOR, "-offdashcolor", "offDashColor", "OffDashColor",
+        DEF_MARKER_OFFDASH_COLOR, Blt_Offset(OvalMarker, offDashColor),
+        BLT_CONFIG_NULL_OK | BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_CUSTOM, "-tags", "tags", "Tags", DEF_OVAL_TAGS, 0,
+        BLT_CONFIG_NULL_OK, &tagsOption},
+    {BLT_CONFIG_BOOLEAN, "-under", "under", "Under", DEF_MARKER_UNDER, 
+        Blt_Offset(OvalMarker, drawUnder), 
+        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PIXELS, "-xoffset", "xOffset", "XOffset", DEF_MARKER_X_OFFSET, 
+        Blt_Offset(OvalMarker, xOffset), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_BOOLEAN, "-xor", "xor", "Xor", DEF_MARKER_XOR, 
+        Blt_Offset(OvalMarker, xor), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PIXELS, "-yoffset", "yOffset", "YOffset", DEF_MARKER_Y_OFFSET, 
+        Blt_Offset(OvalMarker, yOffset), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_END, NULL, NULL, NULL, NULL, 0, 0}
+};
+
+static MarkerConfigProc ConfigureOvalMarkerProc;
+static MarkerCreateProc CreateOvalMarkerProc;
+static MarkerDrawProc DrawOvalMarkerProc;
+static MarkerFreeProc FreeOvalMarkerProc;
+static MarkerMapProc MapOvalMarkerProc;
+static MarkerPointProc PointInOvalMarkerProc;
+static MarkerToPostScriptProc OvalMarkerToPostScriptProc;
+static MarkerToPdfProc OvalMarkerToPdfProc;
+static MarkerToSvgProc OvalMarkerToSvgProc;
+static MarkerAreaProc AreaInOvalMarkerProc;
+
+static MarkerClass ovalMarkerClass = {
+    ovalConfigSpecs,
+    ConfigureOvalMarkerProc,
+    DrawOvalMarkerProc,
+    FreeOvalMarkerProc,
+    MapOvalMarkerProc,
+    PointInOvalMarkerProc,
+    AreaInOvalMarkerProc,
+    OvalMarkerToPostScriptProc,
+    OvalMarkerToPdfProc,
+    OvalMarkerToSvgProc,
 };
 
 /*
@@ -629,7 +723,7 @@ static MarkerClass lineMarkerClass = {
  *---------------------------------------------------------------------------
  */
 typedef struct {
-    GraphObj obj;                       /* Must be first field in
+    GraphObject obj;                    /* Must be first field in
                                          * marker. */
     MarkerClass *classPtr;
     Blt_HashEntry *hashPtr;
@@ -666,12 +760,13 @@ typedef struct {
                                          * that are the coordinates of the
                                          * possibly clipped outline and
                                          * filled polygon. */
-    ColorPair outline;
-    ColorPair fill;
+    XColor *fillColor;
+    XColor *outlineColor;
+    XColor *offDashColor;
+    XColor *stippleColor;
     Pixmap stipple;                     /* Stipple pattern to fill the
                                          * polygon. */
     int lineWidth;                      /* Width of polygon outline. */
-    int capStyle;
     int joinStyle;
     Blt_Dashes dashes;                  /* List of dash values.  Indicates
                                          * how to draw the dashed line.  If
@@ -682,6 +777,8 @@ typedef struct {
                                          * outline of the polygon. */
     GC fillGC;                          /* Graphics context to draw the
                                          * filled polygon. */
+    GC stippleGC;                       /* Graphics context to draw the
+                                         * stipple filled polygon. */
     Point2d *fillPts;                   /* Malloc'ed array of points used
                                          * to draw the filled
                                          * polygon. These points may form a
@@ -697,17 +794,13 @@ typedef struct {
                                          * connected after clipping. */
     int numOutlineSegments;             /* # segments in the above array. */
     int xor;
-    int xorState;                       /* State of XOR drawing. Indicates
-                                         * if the marker is visible. We
-                                         * have to drawn it again to erase
-                                         * it. */
+    int xorGC;
+    int fastRedraw;
 } PolygonMarker;
 
 static Blt_ConfigSpec polygonConfigSpecs[] =
 {
     {BLT_CONFIG_SYNONYM, "-bindtags", "tags"},
-    {BLT_CONFIG_CAP_STYLE, "-cap", "cap", "Cap", DEF_MARKER_CAP_STYLE, 
-        Blt_Offset(PolygonMarker, capStyle), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_CUSTOM, "-coords", "coords", "Coords", DEF_MARKER_COORDS, 
         Blt_Offset(PolygonMarker, worldPts), BLT_CONFIG_NULL_OK, &coordsOption},
     {BLT_CONFIG_DASHES, "-dashes", "dashes", "Dashes", DEF_MARKER_DASHES, 
@@ -717,8 +810,8 @@ static Blt_ConfigSpec polygonConfigSpecs[] =
         BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_STRING, "-element", "element", "Element", DEF_MARKER_ELEMENT, 
         Blt_Offset(PolygonMarker, elemName), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_CUSTOM, "-fill", "fill", "Fill", DEF_MARKER_FILL_COLOR, 
-        Blt_Offset(PolygonMarker, fill), BLT_CONFIG_NULL_OK, &colorPairOption},
+    {BLT_CONFIG_COLOR, "-fill", "fill", "Fill", DEF_MARKER_FILL_COLOR, 
+        Blt_Offset(PolygonMarker, fillColor), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_BITMASK, "-hide", "hide", "Hide", DEF_MARKER_HIDE, 
         Blt_Offset(PolygonMarker, flags), BLT_CONFIG_DONT_SET_DEFAULT,
         (Blt_CustomOption *)HIDDEN},
@@ -733,13 +826,18 @@ static Blt_ConfigSpec polygonConfigSpecs[] =
         Blt_Offset(PolygonMarker, axes.y), 0, &bltYAxisOption},
     {BLT_CONFIG_STRING, "-name", (char *)NULL, (char *)NULL, DEF_MARKER_NAME, 
         Blt_Offset(PolygonMarker, obj.name), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_CUSTOM, "-outline", "outline", "Outline", 
-        DEF_MARKER_OUTLINE_COLOR, Blt_Offset(PolygonMarker, outline),
-        BLT_CONFIG_NULL_OK, &colorPairOption},
+    {BLT_CONFIG_COLOR, "-outline", "outline", "Outline", 
+        DEF_MARKER_OUTLINE_COLOR, Blt_Offset(PolygonMarker, outlineColor),
+        BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_STATE, "-state", "state", "State", DEF_MARKER_STATE, 
         Blt_Offset(PolygonMarker, state), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_BITMAP, "-stipple", "stipple", "Stipple", DEF_MARKER_STIPPLE, 
         Blt_Offset(PolygonMarker, stipple), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_COLOR, "-stipplecolor", "stippleColor", "StippleColor",
+        DEF_MARKER_STIPPLE_COLOR, Blt_Offset(PolygonMarker, stippleColor), 0},
+    {BLT_CONFIG_COLOR, "-offdashcolor", "offDashColor", "OffDashColor",
+        DEF_MARKER_OFFDASH_COLOR, Blt_Offset(PolygonMarker, offDashColor),
+        BLT_CONFIG_NULL_OK | BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_CUSTOM, "-tags", "tags", "Tags", DEF_POLYGON_TAGS, 0,
         BLT_CONFIG_NULL_OK, &tagsOption},
     {BLT_CONFIG_BOOLEAN, "-under", "under", "Under", DEF_MARKER_UNDER, 
@@ -754,24 +852,28 @@ static Blt_ConfigSpec polygonConfigSpecs[] =
     {BLT_CONFIG_END, NULL, NULL, NULL, NULL, 0, 0}
 };
 
-static MarkerConfigProc PolygonConfigureProc;
-static MarkerCreateProc PolygonCreateProc;
-static MarkerDrawProc PolygonDrawProc;
-static MarkerFreeProc PolygonFreeProc;
-static MarkerMapProc PolygonMapProc;
-static MarkerPointProc PolygonPointProc;
-static MarkerPostScriptProc PolygonPostScriptProc;
-static MarkerAreaProc PolygonAreaProc;
+static MarkerConfigProc ConfigurePolygonMarkerProc;
+static MarkerCreateProc CreatePolygonMarkerProc;
+static MarkerDrawProc DrawPolygonMarkerProc;
+static MarkerFreeProc FreePolygonMarkerProc;
+static MarkerMapProc MapPolygonMarkerProc;
+static MarkerPointProc PointInPolygonMarkerProc;
+static MarkerToPostScriptProc PolygonMarkerToPostScriptProc;
+static MarkerToPdfProc PolygonMarkerToPdfProc;
+static MarkerToSvgProc PolygonMarkerToSvgProc;
+static MarkerAreaProc AreaInPolygonMarkerProc;
 
 static MarkerClass polygonMarkerClass = {
     polygonConfigSpecs,
-    PolygonConfigureProc,
-    PolygonDrawProc,
-    PolygonFreeProc,
-    PolygonMapProc,
-    PolygonPointProc,
-    PolygonAreaProc,
-    PolygonPostScriptProc,
+    ConfigurePolygonMarkerProc,
+    DrawPolygonMarkerProc,
+    FreePolygonMarkerProc,
+    MapPolygonMarkerProc,
+    PointInPolygonMarkerProc,
+    AreaInPolygonMarkerProc,
+    PolygonMarkerToPostScriptProc,
+    PolygonMarkerToPdfProc,
+    PolygonMarkerToSvgProc,
 };
 
 /*
@@ -782,7 +884,7 @@ static MarkerClass polygonMarkerClass = {
  *---------------------------------------------------------------------------
  */
 typedef struct {
-    GraphObj obj;                       /* Must be first field in
+    GraphObject obj;                    /* Must be first field in
                                          * marker. */
     MarkerClass *classPtr;
     Blt_HashEntry *hashPtr;
@@ -811,12 +913,13 @@ typedef struct {
     int state;
 
     /* Rectangle marker specific fields */
-    ColorPair outline;
-    ColorPair fill;
+    XColor *outlineColor;
+    XColor *offDashColor;
+    XColor *fillColor;
+    XColor *stippleColor;
     Pixmap stipple;                     /* Stipple pattern to fill the
                                          * rectangle. */
     int lineWidth;                      /* Width of rectangle outline. */
-    int capStyle;
     int joinStyle;
     Blt_Dashes dashes;                  /* List of dash values.  Indicates
                                          * how to draw the dashed line.  If
@@ -826,6 +929,8 @@ typedef struct {
     GC outlineGC;                       /* Graphics context to draw the
                                          * outline of the rectangle. */
     GC fillGC;                          /* Graphics context to draw the
+                                         * filled rectangle. */
+    GC stippleGC;                       /* Graphics context to draw the
                                          * filled rectangle. */
     Point2d corner1;
     Point2d corner2;
@@ -844,17 +949,13 @@ typedef struct {
                                          * clipping. */
     int numOutlineSegments;
     int xor;
-    int xorState;                       /* State of XOR drawing. Indicates
-                                         * if the marker is visible. We
-                                         * have to drawn it again to erase
-                                         * it. */
+    GC xorGC;
+    int fastRedraw;
 } RectangleMarker;
 
 static Blt_ConfigSpec rectangleConfigSpecs[] =
 {
     {BLT_CONFIG_SYNONYM, "-bindtags", "tags"},
-    {BLT_CONFIG_CAP_STYLE, "-cap", "cap", "Cap", DEF_MARKER_CAP_STYLE, 
-        Blt_Offset(RectangleMarker, capStyle), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_CUSTOM, "-coords", "coords", "Coords", DEF_MARKER_COORDS, 
         Blt_Offset(RectangleMarker, worldPts), BLT_CONFIG_NULL_OK,
         &coordsOption},
@@ -865,9 +966,8 @@ static Blt_ConfigSpec rectangleConfigSpecs[] =
         BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_STRING, "-element", "element", "Element", DEF_MARKER_ELEMENT, 
         Blt_Offset(RectangleMarker, elemName), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_CUSTOM, "-fill", "fill", "Fill", DEF_MARKER_FILL_COLOR, 
-        Blt_Offset(RectangleMarker, fill), BLT_CONFIG_NULL_OK,
-        &colorPairOption},
+    {BLT_CONFIG_COLOR, "-fill", "fill", "Fill", DEF_MARKER_FILL_COLOR, 
+        Blt_Offset(RectangleMarker, fillColor), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_BITMASK, "-hide", "hide", "Hide", DEF_MARKER_HIDE, 
         Blt_Offset(RectangleMarker, flags), BLT_CONFIG_DONT_SET_DEFAULT,
         (Blt_CustomOption *)HIDDEN},
@@ -882,13 +982,18 @@ static Blt_ConfigSpec rectangleConfigSpecs[] =
         Blt_Offset(RectangleMarker, axes.y), 0, &bltYAxisOption},
     {BLT_CONFIG_STRING, "-name", (char *)NULL, (char *)NULL, DEF_MARKER_NAME, 
         Blt_Offset(RectangleMarker, obj.name), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_CUSTOM, "-outline", "outline", "Outline", 
-        DEF_MARKER_OUTLINE_COLOR, Blt_Offset(RectangleMarker, outline),
-        BLT_CONFIG_NULL_OK, &colorPairOption},
+    {BLT_CONFIG_COLOR, "-outline", "outline", "Outline", 
+        DEF_MARKER_OUTLINE_COLOR, Blt_Offset(RectangleMarker, outlineColor),
+        BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_STATE, "-state", "state", "State", DEF_MARKER_STATE, 
         Blt_Offset(RectangleMarker, state), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_BITMAP, "-stipple", "stipple", "Stipple", DEF_MARKER_STIPPLE, 
         Blt_Offset(RectangleMarker, stipple), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_COLOR, "-stipplecolor", "stippleColor", "StippleColor",
+        DEF_MARKER_STIPPLE_COLOR, Blt_Offset(RectangleMarker, stippleColor), 0},
+    {BLT_CONFIG_COLOR, "-offdashcolor", "offDashColor", "OffDashColor",
+        DEF_MARKER_OFFDASH_COLOR, Blt_Offset(RectangleMarker, offDashColor),
+        BLT_CONFIG_NULL_OK | BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_CUSTOM, "-tags", "tags", "Tags", DEF_RECTANGLE_TAGS, 0,
         BLT_CONFIG_NULL_OK, &tagsOption},
     {BLT_CONFIG_BOOLEAN, "-under", "under", "Under", DEF_MARKER_UNDER, 
@@ -903,24 +1008,28 @@ static Blt_ConfigSpec rectangleConfigSpecs[] =
     {BLT_CONFIG_END, NULL, NULL, NULL, NULL, 0, 0}
 };
 
-static MarkerConfigProc RectangleConfigureProc;
-static MarkerCreateProc RectangleCreateProc;
-static MarkerDrawProc RectangleDrawProc;
-static MarkerFreeProc RectangleFreeProc;
-static MarkerMapProc RectangleMapProc;
-static MarkerPointProc RectanglePointProc;
-static MarkerPostScriptProc RectanglePostScriptProc;
-static MarkerAreaProc RectangleAreaProc;
+static MarkerConfigProc ConfigureRectangleMarkerProc;
+static MarkerCreateProc CreateRectangleMarkerProc;
+static MarkerDrawProc DrawRectangleMarkerProc;
+static MarkerFreeProc FreeRectangleMarkerProc;
+static MarkerMapProc MapRectangleMarkerProc;
+static MarkerPointProc PointInRectangleMarkerProc;
+static MarkerToPostScriptProc RectangleMarkerToPostScriptProc;
+static MarkerToPdfProc RectangleMarkerToPdfProc;
+static MarkerToSvgProc RectangleMarkerToSvgProc;
+static MarkerAreaProc AreaInRectangleMarkerProc;
 
 static MarkerClass rectangleMarkerClass = {
     rectangleConfigSpecs,
-    RectangleConfigureProc,
-    RectangleDrawProc,
-    RectangleFreeProc,
-    RectangleMapProc,
-    RectanglePointProc,
-    RectangleAreaProc,
-    RectanglePostScriptProc,
+    ConfigureRectangleMarkerProc,
+    DrawRectangleMarkerProc,
+    FreeRectangleMarkerProc,
+    MapRectangleMarkerProc,
+    PointInRectangleMarkerProc,
+    AreaInRectangleMarkerProc,
+    RectangleMarkerToPostScriptProc,
+    RectangleMarkerToPdfProc,
+    RectangleMarkerToSvgProc,
 };
 
 
@@ -932,7 +1041,7 @@ static MarkerClass rectangleMarkerClass = {
  *---------------------------------------------------------------------------
  */
 typedef struct {
-    GraphObj obj;                       /* Must be first field in
+    GraphObject obj;                    /* Must be first field in
                                          * marker. */
     MarkerClass *classPtr;
     Blt_HashEntry *hashPtr;
@@ -1036,24 +1145,28 @@ static Blt_ConfigSpec textConfigSpecs[] =
     {BLT_CONFIG_END, NULL, NULL, NULL, NULL, 0, 0}
 };
 
-static MarkerConfigProc TextConfigureProc;
-static MarkerCreateProc TextCreateProc;
-static MarkerDrawProc TextDrawProc;
-static MarkerFreeProc TextFreeProc;
-static MarkerMapProc TextMapProc;
-static MarkerPointProc TextPointProc;
-static MarkerPostScriptProc TextPostScriptProc;
-static MarkerAreaProc TextAreaProc;
+static MarkerConfigProc ConfigureTextMarkerProc;
+static MarkerCreateProc CreateTextMarkerProc;
+static MarkerDrawProc DrawTextMarkerProc;
+static MarkerFreeProc FreeTextMarkerProc;
+static MarkerMapProc MapTextMarkerProc;
+static MarkerPointProc PointInTextMarkerProc;
+static MarkerToPostScriptProc TextMarkerToPostScriptProc;
+static MarkerToPdfProc TextMarkerToPdfProc;
+static MarkerToSvgProc TextMarkerToSvgProc;
+static MarkerAreaProc AreaInTextMarkerProc;
 
 static MarkerClass textMarkerClass = {
     textConfigSpecs,
-    TextConfigureProc,
-    TextDrawProc,
-    TextFreeProc,
-    TextMapProc,
-    TextPointProc,
-    TextAreaProc,
-    TextPostScriptProc,
+    ConfigureTextMarkerProc,
+    DrawTextMarkerProc,
+    FreeTextMarkerProc,
+    MapTextMarkerProc,
+    PointInTextMarkerProc,
+    AreaInTextMarkerProc,
+    TextMarkerToPostScriptProc,
+    TextMarkerToPdfProc,
+    TextMarkerToSvgProc
 };
 
 /*
@@ -1064,7 +1177,7 @@ static MarkerClass textMarkerClass = {
  *---------------------------------------------------------------------------
  */
 typedef struct {
-    GraphObj obj;                       /* Must be first field in
+    GraphObject obj;                    /* Must be first field in
                                          * marker. */
     MarkerClass *classPtr;
     Blt_HashEntry *hashPtr;
@@ -1104,6 +1217,7 @@ typedef struct {
     int width, height;                  /* Current size of the child
                                          * window. */
 
+    XColor *fillColor;
 } WindowMarker;
 
 static Blt_ConfigSpec windowConfigSpecs[] =
@@ -1116,6 +1230,8 @@ static Blt_ConfigSpec windowConfigSpecs[] =
         &coordsOption},
     {BLT_CONFIG_STRING, "-element", "element", "Element", DEF_MARKER_ELEMENT, 
         Blt_Offset(WindowMarker, elemName), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_COLOR, "-fill", "fill", "Fill", (char *)NULL, 
+        Blt_Offset(WindowMarker, fillColor), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_PIXELS_POS, "-height", "height", "Height", DEF_MARKER_HEIGHT, 
         Blt_Offset(WindowMarker, reqHeight), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_BITMASK, "-hide", "hide", "Hide", DEF_MARKER_HIDE, 
@@ -1144,44 +1260,31 @@ static Blt_ConfigSpec windowConfigSpecs[] =
     {BLT_CONFIG_END, NULL, NULL, NULL, NULL, 0, 0}
 };
 
-static MarkerConfigProc WindowConfigureProc;
-static MarkerCreateProc WindowCreateProc;
-static MarkerDrawProc WindowDrawProc;
-static MarkerFreeProc WindowFreeProc;
-static MarkerMapProc WindowMapProc;
-static MarkerPointProc WindowPointProc;
-static MarkerPostScriptProc WindowPostScriptProc;
-static MarkerAreaProc WindowAreaProc;
+static MarkerConfigProc ConfigureWindowMarkerProc;
+static MarkerCreateProc CreateWindowMarkerProc;
+static MarkerDrawProc DrawWindowMarkerProc;
+static MarkerFreeProc FreeWindowMarkerProc;
+static MarkerMapProc MapWindowMarkerProc;
+static MarkerPointProc PointInWindowMarkerProc;
+static MarkerToPostScriptProc WindowMarkerToPostScriptProc;
+static MarkerToPdfProc WindowMarkerToPdfProc;
+static MarkerToSvgProc WindowMarkerToSvgProc;
+static MarkerAreaProc AreaInWindowMarkerProc;
 
 static MarkerClass windowMarkerClass = {
     windowConfigSpecs,
-    WindowConfigureProc,
-    WindowDrawProc,
-    WindowFreeProc,
-    WindowMapProc,
-    WindowPointProc,
-    WindowAreaProc,
-    WindowPostScriptProc,
+    ConfigureWindowMarkerProc,
+    DrawWindowMarkerProc,
+    FreeWindowMarkerProc,
+    MapWindowMarkerProc,
+    PointInWindowMarkerProc,
+    AreaInWindowMarkerProc,
+    WindowMarkerToPostScriptProc,
+    WindowMarkerToPdfProc,
+    WindowMarkerToSvgProc,
 };
 
 static Tk_ImageChangedProc ImageChangedProc;
-
-
-
-#ifdef notdef
-
-static MarkerClass ovalMarkerClass = {
-    ovalConfigSpecs,
-    OvalConfigureProc,
-    OvalDrawProc,
-    OvalFreeProc,
-    OvalMapProc,
-    OvalPointProc,
-    OvalAreaProc,
-    OvalPostScriptProc,
-};
-#endif
-
 static Tcl_FreeProc FreeMarker;
 
 #define SWAP(a,b)       { double tmp; tmp = a, a = b, b = tmp; }
@@ -1433,6 +1536,31 @@ BoxesDontOverlap(Graph *graphPtr, Region2d *rgnPtr)
             (rgnPtr->bottom < (double)graphPtr->y1));
 }
 
+/*
+ *---------------------------------------------------------------------------
+ *
+ * BoxesDontOverlap --
+ *
+ *      Tests if the bounding box of a marker overlaps the plotting area in
+ *      any way.  If so, the marker will be drawn.  Just do a min/max test
+ *      on the extents of both boxes.
+ *
+ *      Note: It's assumed that the extents of the bounding box lie within
+ *            the area.  So for a 10x10 rectangle, bottom and left would be
+ *            9.
+ *
+ * Results:
+ *      Returns 0 is the marker is visible in the plotting area, and 1
+ *      otherwise (marker is off screen).
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+BoxesDontOverlap2(Graph *graphPtr, double x, double y, double w, double h)
+{
+    return (((double)graphPtr->x2 < x) || ((double)graphPtr->y2 < y) ||
+            ((x + w) < (double)graphPtr->x1) || ((y + h) < (double)graphPtr->y1));
+}
 
 /*
  *---------------------------------------------------------------------------
@@ -1547,6 +1675,7 @@ ParseCoordinates(Tcl_Interp *interp, Marker *markerPtr, int objc,
     case CID_MARKER_POLYGON:
         minArgs = 6, maxArgs = 0;
         break;
+    case CID_MARKER_OVAL:
     case CID_MARKER_RECTANGLE:
         minArgs = 4, maxArgs = 4;
         break;
@@ -1555,7 +1684,6 @@ ParseCoordinates(Tcl_Interp *interp, Marker *markerPtr, int objc,
         minArgs = 2, maxArgs = 2;
         break;
     case CID_MARKER_IMAGE:
-    case CID_MARKER_BITMAP:
         minArgs = 2, maxArgs = 4;
         break;
     default:
@@ -1604,9 +1732,150 @@ ParseCoordinates(Tcl_Interp *interp, Marker *markerPtr, int objc,
     }
     markerPtr->worldPts = worldPts;
     markerPtr->numWorldPts = numWorldPts;
-    markerPtr->flags |= MAP_ITEM;
+    markerPtr->flags |= MAP_PENDING;
+    markerPtr->obj.graphPtr->flags |= MAP_PENDING;
     return TCL_OK;
 }
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ObjToArrows --
+ *
+ *      Converts the string representing the arrows into a bit mask.
+ *
+ * -------------------------------------------------------------------------- 
+ */
+/*ARGSUSED*/
+static int
+ObjToArrows(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+            Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
+{
+    char c;
+    const char *string;
+    int length;
+    unsigned int *flagsPtr = (unsigned int *)(widgRec + offset);
+    unsigned int mask;
+
+    string = Tcl_GetStringFromObj(objPtr, &length);
+    c = string[0];
+    
+    if ((c == 'n') && (strncmp(string, "none", length) == 0)) {
+        mask = 0;
+    } else if ((c == 'f') && (strncmp(string, "first", length) == 0)) {
+        mask = ARROWS_FIRST;
+    } else if ((c == 'l') && (strncmp(string, "last", length) == 0)) {
+        mask = ARROWS_LAST;
+    } else if ((c == 'b') && (strncmp(string, "both", length) == 0)) {
+        mask = ARROWS_LAST | ARROWS_FIRST;
+    } else {
+        Tcl_AppendResult(interp, "invalid arrows value \"", string,
+                "\" must be first, last, both or none", (char *)NULL);
+        return TCL_ERROR;
+    }
+    *flagsPtr &= ~ARROWS_MASK;
+    *flagsPtr |= mask;
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ArrowsToObj --
+ *
+ *      Convert the arrows bit flags a string.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static Tcl_Obj *
+ArrowsToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+            char *widgRec, int offset, int flags)
+{
+    unsigned int *flagsPtr = (unsigned int *)(widgRec + offset);
+    Tcl_Obj *objPtr;
+    
+    objPtr = NULL; /* Suppress compiler warning. */
+    switch (*flagsPtr & ARROWS_MASK) {
+    case ARROWS_FIRST:
+        objPtr = Tcl_NewStringObj("first", 5);  break;
+    case ARROWS_LAST:
+        objPtr = Tcl_NewStringObj("last", 4);   break;
+    case ARROWS_BOTH:
+        objPtr = Tcl_NewStringObj("both", 4);   break;
+    case ARROWS_NONE:
+        objPtr = Tcl_NewStringObj("none", 4);   break;
+    }
+    return objPtr;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ObjToArrowShape --
+ *
+ *      Converts the TCL list of 3 numbers.
+ *
+ * -------------------------------------------------------------------------- 
+ */
+/*ARGSUSED*/
+static int
+ObjToArrowShape(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+                Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
+{
+    Tcl_Obj **objv;
+    int objc;
+    double arrowShape[3];
+    LineMarker *lmPtr = (LineMarker *)(widgRec);
+    int i;
+    
+    if (Tcl_ListObjGetElements(interp, objPtr, &objc, &objv) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (objc != 3) {
+        Tcl_AppendResult(interp, "bad arrow shape \"", Tcl_GetString(objPtr),
+                "\": must be list of three numbers", NULL);
+    }
+    
+    for (i = 0; i < objc; i++) {
+        if (Blt_GetDoublePixelsFromObj(interp, tkwin, objv[i], PIXELS_POS,
+                arrowShape + i) != TCL_OK) {
+            return TCL_ERROR;
+        }
+    }
+    lmPtr->arrowShapeA = arrowShape[0];
+    lmPtr->arrowShapeB = arrowShape[1];
+    lmPtr->arrowShapeC = arrowShape[2];
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ArrowShapeToObj --
+ *
+ *      Convert the arrow shape value to a string.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static Tcl_Obj *
+ArrowShapeToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+                char *widgRec, int offset, int flags)
+{
+    LineMarker *lmPtr = (LineMarker *)(widgRec);
+    Tcl_Obj *objPtr, *listObjPtr;
+    
+    listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
+    objPtr = Tcl_NewDoubleObj(lmPtr->arrowShapeA);
+    Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+    objPtr = Tcl_NewDoubleObj(lmPtr->arrowShapeB);
+    Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+    objPtr = Tcl_NewDoubleObj(lmPtr->arrowShapeC);
+    Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+    return listObjPtr;
+}
+
 
 /*ARGSUSED*/
 static void
@@ -1688,182 +1957,6 @@ CoordsToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     return listObjPtr;
 }
 
-/*LINTLIBRARY*/
-static int
-GetColorPair(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *fgObjPtr,
-             Tcl_Obj *bgObjPtr, ColorPair *pairPtr, int allowDefault)
-{
-    XColor *fgColor, *bgColor;
-    const char *string;
-
-    fgColor = bgColor = NULL;
-    if (fgObjPtr != NULL) {
-        int length;
-
-        string = Tcl_GetStringFromObj(fgObjPtr, &length);
-        if (string[0] == '\0') {
-            fgColor = NULL;
-        } else if ((allowDefault) && (string[0] == 'd') &&
-                   (strncmp(string, "defcolor", length) == 0)) {
-            fgColor = COLOR_DEFAULT;
-        } else {
-            fgColor = Tk_AllocColorFromObj(interp, tkwin, fgObjPtr);
-            if (fgColor == NULL) {
-                return TCL_ERROR;
-            }
-        }
-    }
-    if (bgObjPtr != NULL) {
-        int length;
-
-        string = Tcl_GetStringFromObj(bgObjPtr, &length);
-        if (string[0] == '\0') {
-            bgColor = NULL;
-        } else if ((allowDefault) && (string[0] == 'd') &&
-                   (strncmp(string, "defcolor", length) == 0)) {
-            bgColor = COLOR_DEFAULT;
-        } else {
-            bgColor = Tk_AllocColorFromObj(interp, tkwin, bgObjPtr);
-            if (bgColor == NULL) {
-                return TCL_ERROR;
-            }
-        }
-    }
-    if (pairPtr->fgColor != NULL) {
-        Tk_FreeColor(pairPtr->fgColor);
-    }
-    if (pairPtr->bgColor != NULL) {
-        Tk_FreeColor(pairPtr->bgColor);
-    }
-    pairPtr->fgColor = fgColor;
-    pairPtr->bgColor = bgColor;
-    return TCL_OK;
-}
-
-void
-Blt_FreeColorPair(ColorPair *pairPtr)
-{
-    if ((pairPtr->bgColor != NULL) && (pairPtr->bgColor != COLOR_DEFAULT)) {
-        Tk_FreeColor(pairPtr->bgColor);
-    }
-    if ((pairPtr->fgColor != NULL) && (pairPtr->fgColor != COLOR_DEFAULT)) {
-        Tk_FreeColor(pairPtr->fgColor);
-    }
-    pairPtr->bgColor = pairPtr->fgColor = NULL;
-}
-
-static void
-ColorPairFreeProc(ClientData clientData, Display *display, char *widgRec,
-                  int offset)
-{
-    ColorPair *pairPtr = (ColorPair *)(widgRec + offset);
-
-    Blt_FreeColorPair(pairPtr);
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * ObjToColorPair --
- *
- *      Convert the color names into pair of XColor pointers.
- *
- * Results:
- *      A standard TCL result.  The color pointer is written into the
- *      widget record.
- *
- *---------------------------------------------------------------------------
- */
-/*ARGSUSED*/
-static int
-ObjToColorPair(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
-               Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
-{
-    ColorPair *pairPtr = (ColorPair *)(widgRec + offset);
-    Tcl_Obj **objv;
-    int state;
-    int objc;
-    size_t longValue = (size_t)clientData;
-
-    if (Tcl_ListObjGetElements(interp, objPtr, &objc, &objv) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    if (objc > 2) {
-        Tcl_AppendResult(interp, "too many names in colors list", 
-                (char *)NULL);
-        return TCL_ERROR;
-    }
-    if (objc == 0) {
-        Blt_FreeColorPair(pairPtr);
-        return TCL_OK;
-    }
-    state = (int)longValue;
-    if (objc == 1) {
-        if (GetColorPair(interp, tkwin, objv[0], NULL, pairPtr, state) 
-            != TCL_OK) {
-            return TCL_ERROR;
-        }
-    } else {
-        if (GetColorPair(interp, tkwin, objv[0], objv[1], pairPtr, state) 
-            != TCL_OK) {
-            return TCL_ERROR;
-        }
-    }
-    return TCL_OK;
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * NameOfColor --
- *
- *      Convert the color option value into a string.
- *
- * Results:
- *      The static string representing the color option is returned.
- *
- *---------------------------------------------------------------------------
- */
-static const char *
-NameOfColor(XColor *colorPtr)
-{
-    if (colorPtr == NULL) {
-        return "";
-    } else if (colorPtr == COLOR_DEFAULT) {
-        return "defcolor";
-    } else {
-        return Tk_NameOfColor(colorPtr);
-    }
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * ColorPairToObj --
- *
- *      Convert the color pairs into color names.
- *
- * Results:
- *      The string representing the symbol color is returned.
- *
- *---------------------------------------------------------------------------
- */
-/*ARGSUSED*/
-static Tcl_Obj *
-ColorPairToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
-               char *widgRec, int offset, int flags)
-{
-    ColorPair *pairPtr = (ColorPair *)(widgRec + offset);
-    Tcl_Obj *listObjPtr, *objPtr;
-
-    listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
-    objPtr = Tcl_NewStringObj(NameOfColor(pairPtr->fgColor), -1);
-    Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
-    objPtr = Tcl_NewStringObj(NameOfColor(pairPtr->bgColor), -1);
-    Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
-    return listObjPtr;
-}
-
 /*
  *---------------------------------------------------------------------------
  *
@@ -1884,19 +1977,19 @@ ImageChangedProc(ClientData clientData, int x, int y, int w, int h,
     ImageMarker *imPtr = clientData;
 
     graphPtr = imPtr->obj.graphPtr;
-    if (imPtr->picture != NULL) {
-        Blt_FreePicture(imPtr->picture);
+    if (imPtr->srcPict != NULL) {
+        Blt_FreePicture(imPtr->srcPict);
     }
-    imPtr->picture = NULL;
+    imPtr->srcPict = NULL;
     if (Blt_Image_IsDeleted(imPtr->tkImage)) {
         Tk_FreeImage(imPtr->tkImage);
         imPtr->tkImage = NULL;
         return;
     }
-    imPtr->picture = Blt_GetPictureFromTkImage(graphPtr->interp, imPtr->tkImage);
-    graphPtr->flags |= CACHE_DIRTY;
-    imPtr->flags |= MAP_ITEM;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    imPtr->srcPict = Blt_GetPictureFromTkImage(graphPtr->interp, imPtr->tkImage);
+    graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+    imPtr->flags |= MAP_PENDING;
+    Blt_Graph_EventuallyRedraw(graphPtr);
 }
 
 /*ARGSUSED*/
@@ -1906,10 +1999,10 @@ PictImageFreeProc(ClientData clientData, Display *display, char *widgRec,
 {
     ImageMarker *imPtr = (ImageMarker *)widgRec;
 
-    if (imPtr->picture != NULL) {
-        Blt_FreePicture(imPtr->picture);
+    if (imPtr->srcPict != NULL) {
+        Blt_FreePicture(imPtr->srcPict);
     }
-    imPtr->picture = NULL;
+    imPtr->srcPict = NULL;
     if (imPtr->tkImage != NULL) {
         Tk_FreeImage(imPtr->tkImage);
     }
@@ -2297,28 +2390,30 @@ CreateMarker(Graph *graphPtr, const char *name, ClassId classId)
 
     /* Create the new marker based upon the given type */
     switch (classId) {
-    case CID_MARKER_BITMAP:
-        markerPtr = BitmapCreateProc();         break;
-    case CID_MARKER_LINE:
-        markerPtr = LineCreateProc();           break;
     case CID_MARKER_IMAGE:
-        markerPtr = ImageCreateProc();          break;
-    case CID_MARKER_TEXT:
-        markerPtr = TextCreateProc();           break;
+        markerPtr = CreateImageMarkerProc();          break;
+    case CID_MARKER_LINE:
+        markerPtr = CreateLineMarkerProc();           break;
+    case CID_MARKER_OVAL:
+        markerPtr = CreateOvalMarkerProc();           break;
     case CID_MARKER_POLYGON:
-        markerPtr = PolygonCreateProc();        break;
+        markerPtr = CreatePolygonMarkerProc();        break;
     case CID_MARKER_RECTANGLE:
-        markerPtr = RectangleCreateProc();      break;
+        markerPtr = CreateRectangleMarkerProc();      break;
+    case CID_MARKER_TEXT:
+        markerPtr = CreateTextMarkerProc();           break;
     case CID_MARKER_WINDOW:
-        markerPtr = WindowCreateProc();         break;
+        markerPtr = CreateWindowMarkerProc();         break;
     default:
         return NULL;
     }
     markerPtr->obj.graphPtr = graphPtr;
     markerPtr->drawUnder = FALSE;
-    markerPtr->flags |= MAP_ITEM;
+    markerPtr->flags |= MAP_PENDING;
     markerPtr->obj.name = Blt_AssertStrdup(name);
-    Blt_GraphSetObjectClass(&markerPtr->obj, classId);
+    Blt_Graph_SetObjectClass(&markerPtr->obj, classId);
+    graphPtr->flags |= MAP_PENDING;
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return markerPtr;
 }
 
@@ -2344,12 +2439,12 @@ DestroyMarker(Marker *markerPtr)
 {
     Graph *graphPtr = markerPtr->obj.graphPtr;
 
-    markerPtr->obj.deleted = TRUE;      /* Mark it as deleted. */
+    markerPtr->obj.isDeleted = TRUE;    /* Mark it as deleted. */
 
     if (markerPtr->drawUnder) {
         /* If the marker to be deleted is currently displayed below the
          * elements, then backing store needs to be repaired. */
-        graphPtr->flags |= CACHE_DIRTY;
+        graphPtr->flags |= ELEMENT_CACHE_DIRTY;
     }
     Blt_Tags_ClearTagsFromItem(&graphPtr->markers.tags, markerPtr);
     /* 
@@ -2378,528 +2473,83 @@ DestroyMarker(Marker *markerPtr)
     Tcl_EventuallyFree(markerPtr, FreeMarker);
 }
 
-/*
- *---------------------------------------------------------------------------
- *
- * BitmapConfigureProc --
- *
- *      This procedure is called to process an objv/objc list, plus the Tk
- *      option database, in order to configure (or reconfigure) a bitmap
- *      marker.
- *
- * Results:
- *      A standard TCL result.  If TCL_ERROR is returned, then
- *      interp->result contains an error message.
- *
- * Side effects:
- *      Configuration information, such as bitmap pixmap, colors, rotation,
- *      etc. get set for markerPtr; old resources get freed, if there were
- *      any.  The marker is eventually redisplayed.
- *
- *---------------------------------------------------------------------------
- */
-/* ARGSUSED */
-static int
-BitmapConfigureProc(Marker *markerPtr)
-{
-    Graph *graphPtr = markerPtr->obj.graphPtr;
-    BitmapMarker *bmPtr = (BitmapMarker *)markerPtr;
-    GC newGC;
-    XGCValues gcValues;
-    unsigned long gcMask;
-
-    if (bmPtr->srcBitmap == None) {
-        return TCL_OK;
-    }
-    bmPtr->angle = FMOD(bmPtr->reqAngle, 360.0f);
-    if (bmPtr->angle < 0.0) {
-        bmPtr->angle += 360.0;
-    }
-    gcMask = 0;
-
-    if (bmPtr->outlineColor != NULL) {
-        gcMask |= GCForeground;
-        gcValues.foreground = bmPtr->outlineColor->pixel;
-    }
-
-    if (bmPtr->fillColor != NULL) {
-        /* Opaque bitmap: both foreground and background (fill) colors are
-         * used. */
-        gcValues.background = bmPtr->fillColor->pixel;
-        gcMask |= GCBackground;
-    } else {
-        /* Transparent bitmap: set the clip mask to the current bitmap. */
-        gcValues.clip_mask = bmPtr->srcBitmap;
-        gcMask |= GCClipMask;
-    }
-
-    /* 
-     * This is technically a shared GC, but we're going to set/change the
-     * clip origin anyways before we draw the bitmap.  This relies on the
-     * fact that no other client will be allocated this GC with the
-     * GCClipMask set to this particular bitmap.
-     */
-    newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
-    if (bmPtr->gc != NULL) {
-        Tk_FreeGC(graphPtr->display, bmPtr->gc);
-    }
-    bmPtr->gc = newGC;
-
-    /* Create the background GC containing the fill color. */
-
-    if (bmPtr->fillColor != NULL) {
-        gcValues.foreground = bmPtr->fillColor->pixel;
-        newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
-        if (bmPtr->fillGC != NULL) {
-            Tk_FreeGC(graphPtr->display, bmPtr->fillGC);
-        }
-        bmPtr->fillGC = newGC;
-    }
-
-    markerPtr->flags |= MAP_ITEM;
-    if (markerPtr->drawUnder) {
-        graphPtr->flags |= CACHE_DIRTY;
-    }
-
-    Blt_EventuallyRedrawGraph(graphPtr);
-    return TCL_OK;
-}
-
-#ifdef notdef
 static void
-PrintPolyPoint(char *mesg, Point2d *points, int numPoints)
+ComputeCropRegion(Graph *graphPtr, double w, double h, double cx, double cy,
+                     double xscale, double yscale, Box2i *bboxPtr)
 {
-    int i;
-
-    fprintf(stderr, "%s:\t\tpoint[0]=%g,%g\n", mesg, points[0].x, points[0].y);
-    for (i = 1; i < numPoints; i++) {
-        fprintf(stderr, "\t\tpoint[%d]=%g,%g\n", i, points[i].x, points[i].y);
-    }
-}       
+    double x1, y1, x2, y2;              /* Coordinates of viewport relative
+                                         * to the center of the picture. */
+    double ix1, iy1, ix2, iy2;          /* Coordinates of the image.  */
+    
+#ifdef DEBUGCROP
+    fprintf(stderr, "ComputeCropRegion: w=%g h=%g cx=%g cy=%g xs=%g ys=%g\n",
+            w, h, cx, cy, xscale, yscale);
 #endif
+    /* Make coordinates of both image and viewport relative to the center
+     * of the image. The center is 0,0.  */
+    ix1 = (w * -0.5);
+    iy1 = (h * -0.5);
+    ix2 = (w * 0.5);
+    iy2 = (h * 0.5);
+    /* Set coordinates of viewport and reverse the scale. */
+    x1 = (graphPtr->x1 - cx) / xscale;
+    y1 = (graphPtr->y1 - cy) / yscale;
+    x2 = (graphPtr->x2 - cx) / xscale;
+    y2 = (graphPtr->y2 - cy) / yscale;
+
+#ifdef DEBUGCROP
+    fprintf(stderr, "image before clip: %g %g %g %g (%g x %g)\n",
+            ix1, iy1, ix2, iy2, ix2 - ix1, iy2 - iy1);
+    fprintf(stderr, "viewport: %d %d %d %d (%d x %d)\n", graphPtr->x1,
+            graphPtr->y1, graphPtr->x2, graphPtr->y2,
+            graphPtr->x2 - graphPtr->x1,
+            graphPtr->y2 - graphPtr->x1);
+    fprintf(stderr, "before viewport: %g %g %g %g\n", graphPtr->x1-cx,
+            graphPtr->y1-cy, graphPtr->x2-cx, graphPtr->y2-cy);
+    fprintf(stderr, "after viewport: %g %g %g %g\n", x1, y1, x2, y2);
+#endif
+    /* Clip */
+    if (ix1 < x1) {
+        ix1 = x1;                       /* Image starts before the left
+                                         * edge of viewport. */
+    }
+    if (iy1 < y1) {
+        iy1 = y1;                       /* Image starts before the top edge
+                                         * of viewport. */
+    }
+    if (ix2 > x2) {
+        ix2 = x2;                       /* Image ends after the right edge
+                                         * of viewport. */
+    }
+    if (iy2 > y2) {
+        iy2 = y2;                       /* Image ends after the bottom edge
+                                         * of viewport. */
+    }
+#ifdef DEBUGCROP
+    fprintf(stderr, "after clip: %g %g %g %g\n", ix1, iy1, ix2, iy2);
+#endif
+    ix1 += (w * 0.5);
+    iy1 += (h * 0.5);
+    ix2 += (w * 0.5);
+    iy2 += (h * 0.5);
+    bboxPtr->x1 = (int)ceil(ix1);
+    bboxPtr->y1 = (int)ceil(iy1);
+    bboxPtr->x2 = (int)ceil(ix2);
+    bboxPtr->y2 = (int)ceil(iy2);
+#ifdef DEBUGCROP
+    fprintf(stderr, "picture coords: %g %g %g %g (%g x %g)\n",
+            ix1, iy1, ix2, iy2, ix2 - ix1, iy2 - iy1),
+    fprintf(stderr, "picture coords: %d %d %d %d (%d x %d)\n",
+            bboxPtr->x1, bboxPtr->y1, bboxPtr->x2, bboxPtr->y2,
+            bboxPtr->x2 - bboxPtr->x1,
+            bboxPtr->y2 - bboxPtr->y1);
+#endif
+}       
 
 /*
  *---------------------------------------------------------------------------
  *
- * BitmapMapProc --
- *
- *      This procedure gets called each time the layout of the graph
- *      changes.  The x, y window coordinates of the bitmap marker are
- *      saved in the marker structure.
- *
- *      Additionly, if no background color was specified, the
- *      GCTileStipXOrigin and GCTileStipYOrigin attributes are set in the
- *      private GC.
- *
- * Results:
- *      None.
- *
- * Side effects:
- *      Window coordinates are saved and if no background color was set,
- *      the GC stipple origins are changed to calculated window
- *      coordinates.
- *
- *---------------------------------------------------------------------------
- */
-static void
-BitmapMapProc(Marker *markerPtr)
-{
-    BitmapMarker *bmPtr = (BitmapMarker *)markerPtr;
-    Region2d extents;
-    Graph *graphPtr = markerPtr->obj.graphPtr;
-    Point2d anchorPt;
-    Point2d corner1, corner2;
-    int destWidth, destHeight;
-    int srcWidth, srcHeight;
-
-    if (bmPtr->srcBitmap == None) {
-        return;
-    }
-    if (bmPtr->destBitmap != None) {
-        Tk_FreePixmap(graphPtr->display, bmPtr->destBitmap);
-        bmPtr->destBitmap = None;
-    }
-    /* 
-     * Collect the coordinates.  The number of coordinates will determine
-     * the calculations to be made.
-     * 
-     *     x1 y1        A single pair of X-Y coordinates.  They represent
-     *                  the anchor position of the bitmap.  
-     *
-     *  x1 y1 x2 y2     Two pairs of X-Y coordinates.  They represent
-     *                  two opposite corners of a bounding rectangle. The
-     *                  bitmap is possibly rotated and scaled to fit into
-     *                  this box.
-     *
-     */   
-    Tk_SizeOfBitmap(graphPtr->display, bmPtr->srcBitmap, &srcWidth, 
-                    &srcHeight);
-    corner1 = MapPoint(markerPtr->worldPts, &markerPtr->axes);
-    if (markerPtr->numWorldPts > 1) {
-        double hold;
-
-        corner2 = MapPoint(markerPtr->worldPts + 1, &markerPtr->axes);
-        /* Flip the corners if necessary */
-        if (corner1.x > corner2.x) {
-            hold = corner1.x, corner1.x = corner2.x, corner2.x = hold;
-        }
-        if (corner1.y > corner2.y) {
-            hold = corner1.y, corner1.y = corner2.y, corner2.y = hold;
-        }
-    } else {
-        corner2.x = corner1.x + srcWidth - 1;
-        corner2.y = corner1.y + srcHeight - 1;
-    }
-    destWidth = (int)(corner2.x - corner1.x) + 1;
-    destHeight = (int)(corner2.y - corner1.y) + 1;
-
-    if (markerPtr->numWorldPts == 1) {
-        anchorPt = Blt_AnchorPoint(corner1.x, corner1.y, (double)destWidth, 
-                (double)destHeight, bmPtr->anchor);
-    } else {
-        anchorPt = corner1;
-    }
-    anchorPt.x += markerPtr->xOffset;
-    anchorPt.y += markerPtr->yOffset;
-
-    /* Check if the bitmap sits at least partially in the plot area. */
-    extents.left   = anchorPt.x;
-    extents.top    = anchorPt.y;
-    extents.right  = anchorPt.x + destWidth - 1;
-    extents.bottom = anchorPt.y + destHeight - 1;
-    markerPtr->offScreen = BoxesDontOverlap(graphPtr, &extents);
-    if (markerPtr->offScreen) {
-        return;                         /* Bitmap is offscreen. Don't
-                                         * generate rotated or scaled
-                                         * bitmaps. */
-    }
-
-    /*  
-     * Scale the bitmap if necessary. It's a little tricky because we only
-     * want to scale what's visible on the screen, not the entire bitmap.
-     */
-    if ((bmPtr->angle != 0.0f) || (destWidth != srcWidth) || 
-        (destHeight != srcHeight)) {
-        int regionX, regionY, regionWidth, regionHeight; 
-        double left, right, top, bottom;
-
-        /* Ignore parts of the bitmap outside of the plot area. */
-        left   = MAX(graphPtr->x1, extents.left);
-        right  = MIN(graphPtr->x2, extents.right);
-        top    = MAX(graphPtr->y1, extents.top);
-        bottom = MIN(graphPtr->y2, extents.bottom);
-
-        /* Determine the portion of the scaled bitmap to display. */
-        regionX = regionY = 0;
-        if (graphPtr->x1 > extents.left) {
-            regionX = (int)(graphPtr->x1 - extents.left);
-        }
-        if (graphPtr->y1 > extents.top) {
-            regionY = (int)(graphPtr->y1 - extents.top);
-        }           
-        regionWidth = (int)(right - left) + 1;
-        regionHeight = (int)(bottom - top) + 1;
-        
-        anchorPt.x = left;
-        anchorPt.y = top;
-        bmPtr->destBitmap = Blt_ScaleRotateBitmapArea(graphPtr->tkwin, 
-                bmPtr->srcBitmap, srcWidth, srcHeight, regionX, regionY, 
-                regionWidth, regionHeight, destWidth, destHeight, bmPtr->angle);
-        bmPtr->destWidth = regionWidth;
-        bmPtr->destHeight = regionHeight;
-    } else {
-        bmPtr->destWidth = srcWidth;
-        bmPtr->destHeight = srcHeight;
-        bmPtr->destBitmap = None;
-    }
-    bmPtr->anchorPt = anchorPt;
-    {
-        double xScale, yScale;
-        double tx, ty;
-        double rotWidth, rotHeight;
-        Point2d polygon[5];
-        int n;
-        int i;
-
-        /* 
-         * Compute a polygon to represent the background area of the
-         * bitmap.  This is needed for backgrounds of arbitrarily rotated
-         * bitmaps.  We also use it to print a background in PostScript.
-         */
-        Blt_GetBoundingBox((double)srcWidth, (double)srcHeight, bmPtr->angle, 
-                        &rotWidth, &rotHeight, polygon);
-        xScale = (double)destWidth / rotWidth;
-        yScale = (double)destHeight / rotHeight;
-        
-        /* 
-         * Adjust each point of the polygon. Both scale it to the new size
-         * and translate it to the actual screen position of the bitmap.
-         */
-        tx = extents.left + destWidth * 0.5;
-        ty = extents.top + destHeight * 0.5;
-        for (i = 0; i < 4; i++) {
-            polygon[i].x = (polygon[i].x * xScale) + tx;
-            polygon[i].y = (polygon[i].y * yScale) + ty;
-        }
-        GraphExtents(markerPtr, &extents);
-        n = Blt_PolyRectClip(&extents, polygon, 4, bmPtr->outlinePts); 
-        assert(n <= MAX_OUTLINE_POINTS);
-        if (n < 3) { 
-            memcpy(&bmPtr->outlinePts, polygon, sizeof(Point2d) * 4);
-            bmPtr->numOutlinePts = 4;
-        } else {
-            bmPtr->numOutlinePts = n;
-        }
-    }
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * BitmapPointProc --
- *
- *      Indicates if the given point is over the bitmap marker.  The area
- *      of the bitmap is the rectangle.
- *
- * Results:
- *      Returns 1 is the point is over the bitmap marker, 0 otherwise.
- *
- *---------------------------------------------------------------------------
- */
-static int
-BitmapPointProc(Marker *markerPtr, Point2d *samplePtr)
-{
-    BitmapMarker *bmPtr = (BitmapMarker *)markerPtr;
-
-    if (bmPtr->srcBitmap == None) {
-        return 0;
-    }
-    if (bmPtr->angle != 0.0f) {
-        Point2d points[MAX_OUTLINE_POINTS];
-        int i;
-
-        /*  
-         * Generate the bounding polygon (isolateral) for the bitmap and
-         * see if the point is inside of it.
-         */
-        for (i = 0; i < bmPtr->numOutlinePts; i++) {
-            points[i].x = bmPtr->outlinePts[i].x + bmPtr->anchorPt.x;
-            points[i].y = bmPtr->outlinePts[i].y + bmPtr->anchorPt.y;
-        }
-        return Blt_PointInPolygon(samplePtr, points, bmPtr->numOutlinePts);
-    }
-    return ((samplePtr->x >= bmPtr->anchorPt.x) && 
-            (samplePtr->x < (bmPtr->anchorPt.x + bmPtr->destWidth)) &&
-            (samplePtr->y >= bmPtr->anchorPt.y) && 
-            (samplePtr->y < (bmPtr->anchorPt.y + bmPtr->destHeight)));
-}
-
-
-/*
- *---------------------------------------------------------------------------
- *
- * BitmapAreaProc --
- *
- *---------------------------------------------------------------------------
- */
-static int
-BitmapAreaProc(Marker *markerPtr, Region2d *rgnPtr, int enclosed)
-{
-    BitmapMarker *bmPtr = (BitmapMarker *)markerPtr;
-
-    if (markerPtr->numWorldPts < 1) {
-        return FALSE;
-    }
-    if (bmPtr->angle != 0.0f) {
-        Point2d points[MAX_OUTLINE_POINTS];
-        int i;
-        
-        /*  
-         * Generate the bounding polygon (isolateral) for the bitmap and
-         * see if the point is inside of it.
-         */
-        for (i = 0; i < bmPtr->numOutlinePts; i++) {
-            points[i].x = bmPtr->outlinePts[i].x + bmPtr->anchorPt.x;
-            points[i].y = bmPtr->outlinePts[i].y + bmPtr->anchorPt.y;
-        }
-        return Blt_PolygonInRegion(points, bmPtr->numOutlinePts, rgnPtr,
-                   enclosed);
-    }
-    if (enclosed) {
-        return ((bmPtr->anchorPt.x >= rgnPtr->left) &&
-                (bmPtr->anchorPt.y >= rgnPtr->top) && 
-                ((bmPtr->anchorPt.x + bmPtr->destWidth) <= rgnPtr->right) &&
-                ((bmPtr->anchorPt.y + bmPtr->destHeight) <= rgnPtr->bottom));
-    }
-    return !((bmPtr->anchorPt.x >= rgnPtr->right) ||
-             (bmPtr->anchorPt.y >= rgnPtr->bottom) ||
-             ((bmPtr->anchorPt.x + bmPtr->destWidth) <= rgnPtr->left) ||
-             ((bmPtr->anchorPt.y + bmPtr->destHeight) <= rgnPtr->top));
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * BitmapDrawProc --
- *
- *      Draws the bitmap marker that have a transparent of filled background.
- *
- * Results:
- *      None.
- *
- * Side effects:
- *      GC stipple origins are changed to current window coordinates.
- *      Commands are output to X to draw the marker in its current mode.
- *
- *---------------------------------------------------------------------------
- */
-static void
-BitmapDrawProc(Marker *markerPtr, Drawable drawable)
-{
-    Graph *graphPtr = markerPtr->obj.graphPtr;
-    BitmapMarker *bmPtr = (BitmapMarker *)markerPtr;
-    double rangle;
-    Pixmap bitmap;
-
-    bitmap = GETBITMAP(bmPtr);
-    if ((bitmap == None) || (bmPtr->destWidth < 1) || (bmPtr->destHeight < 1)) {
-        return;
-    }
-    rangle = FMOD(bmPtr->angle, 90.0);
-    if ((bmPtr->fillColor == NULL) || (rangle != 0.0)) {
-
-        /* 
-         * If the bitmap is rotated and a filled background is required,
-         * then a filled polygon is drawn before the bitmap.
-         */
-        if (bmPtr->fillColor != NULL) {
-            int i;
-            XPoint polygon[MAX_OUTLINE_POINTS];
-
-            for (i = 0; i < bmPtr->numOutlinePts; i++) {
-                polygon[i].x = (short int)bmPtr->outlinePts[i].x;
-                polygon[i].y = (short int)bmPtr->outlinePts[i].y;
-            }
-            XFillPolygon(graphPtr->display, drawable, bmPtr->fillGC,
-                 polygon, bmPtr->numOutlinePts, Convex, CoordModeOrigin);
-        }
-        XSetClipMask(graphPtr->display, bmPtr->gc, bitmap);
-        XSetClipOrigin(graphPtr->display, bmPtr->gc, (int)bmPtr->anchorPt.x, 
-               (int)bmPtr->anchorPt.y);
-    } else {
-        XSetClipMask(graphPtr->display, bmPtr->gc, None);
-        XSetClipOrigin(graphPtr->display, bmPtr->gc, 0, 0);
-    }
-    XCopyPlane(graphPtr->display, bitmap, drawable, bmPtr->gc, 0, 0,
-        bmPtr->destWidth, bmPtr->destHeight, (int)bmPtr->anchorPt.x, 
-        (int)bmPtr->anchorPt.y, 1);
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * BitmapPostScriptProc --
- *
- *      Generates PostScript to print a bitmap marker.
- *
- * Results:
- *      None.
- *
- *---------------------------------------------------------------------------
- */
-static void
-BitmapPostScriptProc(Marker *markerPtr, Blt_Ps ps)
-{
-    Graph *graphPtr = markerPtr->obj.graphPtr;
-    BitmapMarker *bmPtr = (BitmapMarker *)markerPtr;
-    Pixmap bitmap;
-
-    bitmap = GETBITMAP(bmPtr);
-    if ((bitmap == None) || (bmPtr->destWidth < 1) || (bmPtr->destHeight < 1)) {
-        return;                         /* No bitmap to display. */
-    }
-    if (bmPtr->fillColor != NULL) {
-        Blt_Ps_XSetBackground(ps, bmPtr->fillColor);
-        Blt_Ps_XFillPolygon(ps, bmPtr->numOutlinePts, bmPtr->outlinePts);
-    }
-    Blt_Ps_XSetForeground(ps, bmPtr->outlineColor);
-
-    Blt_Ps_Format(ps, "gsave\n  %g %g translate\n  %d %d scale\n", 
-           bmPtr->anchorPt.x, bmPtr->anchorPt.y + bmPtr->destHeight, 
-           bmPtr->destWidth, -bmPtr->destHeight);
-    Blt_Ps_Format(ps, "  %d %d true [%d 0 0 %d 0 %d] {\n",
-        bmPtr->destWidth, bmPtr->destHeight, bmPtr->destWidth, 
-        -bmPtr->destHeight, bmPtr->destHeight);
-    Blt_Ps_XSetBitmapData(ps, graphPtr->display, bitmap,
-        bmPtr->destWidth, bmPtr->destHeight);
-    Blt_Ps_VarAppend(ps, 
-                     "  } imagemask\n",
-                     "grestore\n", (char *)NULL);
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * BitmapFreeProc --
- *
- *      Releases the memory and attributes of the bitmap marker.
- *
- * Results:
- *      None.
- *
- * Side effects:
- *      Bitmap attributes (GCs, colors, bitmap, etc) get destroyed.  Memory
- *      is released, X resources are freed, and the graph is redrawn.
- *
- *---------------------------------------------------------------------------
- */
-static void
-BitmapFreeProc(Marker *markerPtr)
-{
-    BitmapMarker *bmPtr = (BitmapMarker *)markerPtr;
-    Graph *graphPtr = markerPtr->obj.graphPtr;
-
-    if (bmPtr->gc != NULL) {
-        Tk_FreeGC(graphPtr->display, bmPtr->gc);
-    }
-    if (bmPtr->fillGC != NULL) {
-        Tk_FreeGC(graphPtr->display, bmPtr->fillGC);
-    }
-    if (bmPtr->destBitmap != None) {
-        Tk_FreePixmap(graphPtr->display, bmPtr->destBitmap);
-    }
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * BitmapCreateProc --
- *
- *      Allocate memory and initialize methods for the new bitmap marker.
- *
- * Results:
- *      The pointer to the newly allocated marker structure is returned.
- *
- * Side effects:
- *      Memory is allocated for the bitmap marker structure.
- *
- *---------------------------------------------------------------------------
- */
-static Marker *
-BitmapCreateProc(void)
-{
-    BitmapMarker *bmPtr;
-
-    bmPtr = Blt_AssertCalloc(1, sizeof(BitmapMarker));
-    bmPtr->classPtr = &bitmapMarkerClass;
-    return (Marker *)bmPtr;
-}
-
-
-/*
- *---------------------------------------------------------------------------
- *
- * ImageConfigureProc --
+ * ConfigureImageMarkerProc --
  *
  *      This procedure is called to process an objv/objc list, plus the Tk
  *      option database, in order to configure (or reconfigure) a image
@@ -2917,7 +2567,7 @@ BitmapCreateProc(void)
  *---------------------------------------------------------------------------
  */
 static int
-ImageConfigureProc(Marker *markerPtr)
+ConfigureImageMarkerProc(Marker *markerPtr)
 {
     ImageMarker *imPtr = (ImageMarker *)markerPtr;
     Graph *graphPtr = markerPtr->obj.graphPtr;
@@ -2935,18 +2585,72 @@ ImageConfigureProc(Marker *markerPtr)
         Blt_FreePainter(painter);
     }
     imPtr->painter = painter;
-    markerPtr->flags |= MAP_ITEM;
-    if (markerPtr->drawUnder) {
-        graphPtr->flags |= CACHE_DIRTY;
+    if (Blt_ConfigModified(markerPtr->classPtr->configSpecs,
+                "-anchor", "-coords", "-image", "-map*", "-rotate", "-*offset",
+                (char *)NULL)) {
+        markerPtr->flags |= MAP_PENDING;
     }
-    Blt_EventuallyRedrawGraph(graphPtr);
+    if (markerPtr->drawUnder) {
+        graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+    }
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
+
+
+static int
+GetImageCoords(ImageMarker *imPtr, double *xPtr, double *yPtr,
+               double *wPtr, double *hPtr)
+{
+    Point2d c1, c2, anchorPt;           /* Two corners of image. */
+    double x, y, w, h;
+
+    w = (double)Blt_Picture_Width(imPtr->srcPict);
+    h = (double)Blt_Picture_Height(imPtr->srcPict);
+    if ((w == 0.0) || (h == 0.0)) {
+        imPtr->offScreen = TRUE;
+        return 0;                       /* Empty image. */
+    }
+
+    c1 = MapPoint(imPtr->worldPts, &imPtr->axes);
+    if (imPtr->numWorldPts > 1) {
+        double hold;
+
+        c2 = MapPoint(imPtr->worldPts + 1, &imPtr->axes);
+        /* Flip the corners if necessary */
+        if (c1.x > c2.x) {
+            hold = c1.x, c1.x = c2.x, c2.x = hold;
+        }
+        if (c1.y > c2.y) {
+            hold = c1.y, c1.y = c2.y, c2.y = hold;
+        }
+    } else {
+        c2.x = c1.x + w - 1;
+        c2.y = c1.y + h - 1;
+    }
+
+    w = (int)(c2.x - c1.x) + 1;
+    h = (int)(c2.y - c1.y) + 1;
+    
+    if (imPtr->numWorldPts == 1) {
+        anchorPt = Blt_AnchorPoint(c1.x, c1.y, w, h, imPtr->anchor);
+    } else {
+        anchorPt = c1;
+    }
+    x = anchorPt.x + imPtr->xOffset;
+    y = anchorPt.y + imPtr->yOffset;
+    *xPtr = x;
+    *yPtr = y;
+    *wPtr = w;
+    *hPtr = h;
+    return 1;
+}
+
 
 /*
  *---------------------------------------------------------------------------
  *
- * ImageMapProc --
+ * MapImageMarkerProc --
  *
  *      This procedure gets called each time the layout of the graph
  *      changes.  The x, y window coordinates of the image marker are saved
@@ -2964,39 +2668,66 @@ ImageConfigureProc(Marker *markerPtr)
  *      the GC stipple origins are changed to calculated window
  *      coordinates.
  *
+ *
+ *      Rotate  scale   clip
+ *      no      no      no      done
+ *      yes     no      no      done
+ *      no     yes      no      done
+ *      yes    yes      no      done  (clipping already done in pdf/ps)
+ *      no      no      yes     done
+ *      yes     no      yes     done
+ *      yes    yes      yes
+ *
  *---------------------------------------------------------------------------
  */
 static void
-ImageMapProc(Marker *markerPtr)
+MapImageMarkerProc(Marker *markerPtr)
 {
-    Region2d extents;
+    Blt_Picture picture;
     Graph *graphPtr;
     ImageMarker *imPtr;
-    Point2d anchorPt;
-    Point2d c1, c2;
+    Point2d anchorPt, destAnchorPt;
+    Point2d c1, c2;                     /* Two corners representing the
+                                         * size of the image. */
+    double rw, rh;                      /* Size of rotated image.  */
+    double xScale, yScale;              /* Scale factors for image. */
+    int i;
+    int iw, ih;                         /* Size of original image. */
     int newWidth, newHeight;
-    int srcWidth, srcHeight;
-    int x, y, w, h;
-    int left, right, top, bottom;
-
+    double cx, cy;                      /* Center of rotated/scaled image. */
+    Box2i bbox;
+    int w, h;
+    Blt_Picture original;
+    
     imPtr = (ImageMarker *)markerPtr;
-    if (imPtr->picture == NULL) {
+    if (imPtr->srcPict == NULL) {
         return;
     }
-    if (imPtr->scaled != NULL) { 
-        Blt_FreePicture(imPtr->scaled);
-        imPtr->scaled = NULL;
+    if (imPtr->destPict != NULL) {
+        if (imPtr->destPict != imPtr->srcPict) { 
+            Blt_FreePicture(imPtr->destPict);
+        }
+        imPtr->destPict = NULL;
     }
-    graphPtr = markerPtr->obj.graphPtr;
-    c1 = MapPoint(markerPtr->worldPts, &markerPtr->axes);
-
-    imPtr->width = srcWidth = Blt_Picture_Width(imPtr->picture);
-    imPtr->height = srcHeight = Blt_Picture_Height(imPtr->picture);
-
-    if ((srcWidth == 0) || (srcHeight == 0)) {
+    original = picture = imPtr->srcPict;
+    iw = Blt_Picture_Width(picture);
+    ih = Blt_Picture_Height(picture);
+    if ((iw == 0) || (ih == 0)) {
         markerPtr->offScreen = TRUE;
         return;                         /* Empty image. */
     }
+    Blt_GetBoundingBox((double)iw, (double)ih, -imPtr->angle, &rw, &rh,
+                       imPtr->outlinePts);
+    imPtr->outlinePts[4] = imPtr->outlinePts[0];
+    
+    rw = ceil(rw);
+    rh = ceil(rh);
+    
+    imPtr->rotWidth = rw;
+    imPtr->rotHeight = rh;
+
+    graphPtr = markerPtr->obj.graphPtr;
+    c1 = MapPoint(markerPtr->worldPts, &markerPtr->axes);
     if (markerPtr->numWorldPts > 1) {
         double hold;
 
@@ -3008,79 +2739,147 @@ ImageMapProc(Marker *markerPtr)
         if (c1.y > c2.y) {
             hold = c1.y, c1.y = c2.y, c2.y = hold;
         }
-    } else {
-        c2.x = c1.x + srcWidth - 1;
-        c2.y = c1.y + srcHeight - 1;
-    }
-    newWidth = (int)(c2.x - c1.x) + 1;
-    newHeight = (int)(c2.y - c1.y) + 1;
-
-    if (markerPtr->numWorldPts == 1) {
-        anchorPt = Blt_AnchorPoint(c1.x, c1.y, (double)newWidth, 
-                (double)newHeight, imPtr->anchor);
-    } else {
         anchorPt = c1;
+        newWidth = (int)(c2.x - c1.x) + 1;
+        newHeight = (int)(c2.y - c1.y) + 1;
+        xScale = (c2.x - c1.x) / rw;
+        yScale = (c2.y - c1.y) / rh;
+    } else {
+        c2.x = c1.x + rw - 1;
+        c2.y = c1.y + rh - 1;
+        anchorPt = Blt_AnchorPoint(c1.x, c1.y, rw, rh, imPtr->anchor);
+        xScale = yScale = 1.0;
+        newWidth = (int)rw;
+        newHeight = (int)rh;
     }
+
     anchorPt.x += markerPtr->xOffset;
     anchorPt.y += markerPtr->yOffset;
+    destAnchorPt = anchorPt;
 
     /* Check if the image sits at least partially in the plot area. */
-    extents.left   = anchorPt.x;
-    extents.top    = anchorPt.y;
-    extents.right  = anchorPt.x + newWidth - 1;
-    extents.bottom = anchorPt.y + newHeight - 1;
-
-    markerPtr->offScreen = BoxesDontOverlap(graphPtr, &extents);
+    markerPtr->offScreen = BoxesDontOverlap2(graphPtr, anchorPt.x, anchorPt.y,
+                                             newWidth, newHeight);
     if (markerPtr->offScreen) {
-        return;                         /* Image is offscreen. Don't
-                                         * generate rotated or scaled
-                                         * images. */
+        return;                         /* Image marker is completely
+                                         * offscreen. */
+    }
+    
+    /* Compute center of rotated image. */
+    cx = anchorPt.x + newWidth * 0.5;
+    cy = anchorPt.y + newHeight * 0.5;
+
+    if (Blt_Picture_IsBitmap(imPtr->srcPict)) {
+        Blt_Picture colorized;
+
+        colorized = Blt_ClonePicture(picture);
+        Blt_ChangeBitmapColors(colorized, imPtr->fillColor, imPtr->outlineColor);
+        if (picture != original) {
+            Blt_FreePicture(picture);
+        }
+        picture = colorized;
     }
 
-    /* Determine the extents of the subimage inside of the destination
-     * image. */
-    left =   MAX((int)extents.left, graphPtr->x1);
-    top =    MAX((int)extents.top, graphPtr->y1);
-    right =  MIN((int)extents.right, graphPtr->x2);
-    bottom = MIN((int)extents.bottom, graphPtr->y2);
-    
-    /* Reset image location and coordinates to that of the region */
-    anchorPt.x = left;
-    anchorPt.y = top;
-    
-    x = y = 0;
-    if (graphPtr->x1 > (int)extents.left) {
-        x = graphPtr->x1 - (int)extents.left;
-    } 
-    if (graphPtr->y1 > (int)extents.top) {
-        y = graphPtr->y1 - (int)extents.top;
-    } 
-    w  = (int)(right - left + 1);
-    h = (int)(bottom - top + 1);
-    
-    if (markerPtr->numWorldPts > 1) {
-        Blt_Picture scaled;
-
-        scaled = Blt_ScalePictureArea(imPtr->picture, x, y, w, h, 
-                                      newWidth, newHeight);
-        imPtr->scaled = scaled;
-        imPtr->pictX = 0;
-        imPtr->pictY = 0;
-    } else {
-        imPtr->pictX = x;
-        imPtr->pictY = y;
+    /* Step 1. Rotate the image (if necessary). */
+    if (imPtr->angle != 0.0) {
+        Blt_Picture rotated;
+        
+        rotated = Blt_RotatePictureByShear(picture, imPtr->angle);
+        if (picture != original) {
+            Blt_FreePicture(picture);
+        }
+        picture = rotated;
     }
-    imPtr->width = newWidth;
-    imPtr->height = newHeight;
+
+#ifdef DEBUGCROP
+    fprintf(stderr, "Before crop bbox x1=0 y1=0 x2=%d y2=%d rw=%g rh=%g angle=%g\n",
+            newWidth, newHeight, rw, rh, imPtr->angle);
+#endif
+    ComputeCropRegion(graphPtr, (double)Blt_Picture_Width(picture),
+        (double)Blt_Picture_Height(picture), cx, cy, xScale, yScale, &bbox);
+
+#ifdef DEBUGCROP
+    fprintf(stderr, "After crop bbox x1=%d y1=%d x2=%d y2=%d\n",
+            bbox.x1, bbox.y1, bbox.x2, bbox.y2);
+#endif
+    w = bbox.x2 - bbox.x1;
+    h = bbox.y2 - bbox.y1;
+
+    /* Check if the image sits at least partially in the plot area. */
+    if ((w <= 0) || (h <= 0)) {
+        markerPtr->offScreen = TRUE;
+        if (picture != imPtr->srcPict) {
+            Blt_FreePicture(picture);
+        }
+        return;
+    }
+
+    /* Step 2. Crop the image (if necessary). */
+    if ((bbox.x1 > 0) || (bbox.y1 > 0) || (bbox.x2 < rw) || (bbox.y2 < rh)) {
+        Blt_Picture subarea;
+        
+#ifdef DEBUGCROP
+        fprintf(stderr, "Making subarea w=%d h=%d pw=%d ph=%d\n", w, h,
+                Blt_Picture_Width(picture), Blt_Picture_Height(picture));
+#endif
+        subarea = Blt_CreatePicture(w, h);
+        Blt_CopyArea(subarea, picture, bbox.x1, bbox.y1, w, h, 0, 0);
+        if (picture != original) {
+            Blt_FreePicture(picture);
+        }
+        picture = subarea;
+        if (bbox.x1 > 0) {
+            destAnchorPt.x = graphPtr->x1;
+        }
+        if (bbox.y1 > 0) {
+            destAnchorPt.y = graphPtr->y1;
+        }
+    } 
+
+    /* Step 3. Scale the image (if necessary) */
+    if ((xScale != 1.0) || (yScale != 1.0)) {
+        Blt_Picture resized;
+        int w, h;
+        Blt_ResampleFilter xFilter, yFilter;
+        
+        w = (int)ceil(Blt_Picture_Width(picture)  * xScale);
+        h = (int)ceil(Blt_Picture_Height(picture) * yScale);
+        if ((w <= 0) || (h <= 0)) {
+            markerPtr->offScreen = TRUE;
+            if (picture != original) {
+                Blt_FreePicture(picture);
+            }
+            return;
+        }
+#ifdef DEBUGCROP
+        fprintf(stderr, "Making scaled w=%d h=%d pw=%d ph=%d xs=%g ys=%f\n",
+                w, h, Blt_Picture_Width(picture), Blt_Picture_Height(picture),
+                xScale, yScale);
+#endif
+        resized = Blt_CreatePicture(w, h);
+        xFilter = (xScale < 1.0) ? bltBoxFilter : bltMitchellFilter;
+        yFilter = (yScale < 1.0) ? bltBoxFilter : bltMitchellFilter;
+        Blt_ResamplePicture(resized, picture, xFilter, yFilter);
+        if (picture != original) {
+            Blt_FreePicture(picture);
+        }
+        picture = resized;
+    }
+    for (i = 0; i < 5; i++) {
+        imPtr->outlinePts[i].x = (imPtr->outlinePts[i].x * xScale) + cx;
+        imPtr->outlinePts[i].y = (imPtr->outlinePts[i].y * yScale) + cy;
+    }
     imPtr->anchorPt = anchorPt;
+    imPtr->destAnchorPt = destAnchorPt;
+    imPtr->destPict = picture;
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * WindowPointProc --
+ * PointInImageMarkerProc --
  *
- *      Indicates if the given point is over the window marker.  The area
+ *      Indicates if the given point is over the image marker.  The area
  *      of the window is the rectangle.
  *
  * Results:
@@ -3089,53 +2888,38 @@ ImageMapProc(Marker *markerPtr)
  *---------------------------------------------------------------------------
  */
 static int
-ImagePointProc(Marker *markerPtr, Point2d *samplePtr)
+PointInImageMarkerProc(Marker *markerPtr, Point2d *samplePtr)
 {
     ImageMarker *imPtr = (ImageMarker *)markerPtr;
-    double left, right, top, bottom;
-    
-    left = imPtr->anchorPt.x;
-    right = imPtr->anchorPt.x + imPtr->width;
-    top = imPtr->anchorPt.y;
-    bottom = imPtr->anchorPt.y + imPtr->height;
-
-    return ((samplePtr->x >= left) && (samplePtr->x < right) &&
-            (samplePtr->y >= top) && (samplePtr->y < bottom));
+        
+    if (imPtr->srcPict == NULL) {
+        return FALSE;
+    }
+    return Blt_PointInPolygon(samplePtr, imPtr->outlinePts, 5);
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * ImageAreaProc --
+ * AreaInImageMarkerProc --
  *
  *---------------------------------------------------------------------------
  */
 static int
-ImageAreaProc(Marker *markerPtr, Region2d *regPtr, int enclosed)
+AreaInImageMarkerProc(Marker *markerPtr, Region2d *rgnPtr, int enclosed)
 {
     ImageMarker *imPtr = (ImageMarker *)markerPtr;
 
-    if (markerPtr->numWorldPts > 0) {
-        double left, right, top, bottom;
-
-        left = imPtr->anchorPt.x;
-        right = imPtr->anchorPt.x + imPtr->width;
-        top = imPtr->anchorPt.y;
-        bottom = imPtr->anchorPt.y + imPtr->height;
-        if (enclosed) {
-            return ((left >= regPtr->left) && (top >= regPtr->top) && 
-                    (right <= regPtr->right) && (bottom <= regPtr->bottom));
-        } 
-        return !((left >= regPtr->right) || (top >= regPtr->bottom) ||
-                 (right <= regPtr->left) || (bottom <= regPtr->top));
+    if (imPtr->srcPict == NULL) {
+        return FALSE;
     }
-    return FALSE;
+    return Blt_PolygonInRegion(imPtr->outlinePts, 5, rgnPtr, enclosed);
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * ImageDrawProc --
+ * DrawImageMarkerProc --
  *
  *      This procedure is invoked to draw a image marker.
  *
@@ -3149,23 +2933,40 @@ ImageAreaProc(Marker *markerPtr, Region2d *regPtr, int enclosed)
  *---------------------------------------------------------------------------
  */
 static void
-ImageDrawProc(Marker *markerPtr, Drawable drawable)
+DrawImageMarkerProc(Marker *markerPtr, Drawable drawable)
 {
     ImageMarker *imPtr = (ImageMarker *)markerPtr;
-    Blt_Picture picture;
-
-    picture = (imPtr->scaled != NULL) ? imPtr->scaled : imPtr->picture;
-    if (picture != NULL) {
-        Blt_PaintPicture(imPtr->painter, drawable, picture, 
-                imPtr->pictX, imPtr->pictY, imPtr->width, imPtr->height, 
-                (int)imPtr->anchorPt.x, (int)imPtr->anchorPt.y);
+    
+    if (imPtr->destPict != NULL) {
+        double x, y;
+        int w, h;
+        
+        x = imPtr->destAnchorPt.x; 
+        y = imPtr->destAnchorPt.y; 
+        w = Blt_Picture_Width(imPtr->destPict);
+        h = Blt_Picture_Height(imPtr->destPict);
+        Blt_PaintPicture(imPtr->painter, drawable, imPtr->destPict, 
+                         0, 0, w, h, (int)x, (int)y);
     }
+#ifdef notdef
+    {
+        int i;
+        XPoint polygon[4];
+
+        for (i = 0; i < 4; i++) {
+            polygon[i].x = imPtr->outlinePts[i].x;
+            polygon[i].y = imPtr->outlinePts[i].y;
+        }
+        XFillPolygon(imPtr->obj.graphPtr->display, drawable, imPtr->gc,
+                     polygon, 4, Convex, CoordModeOrigin);
+    }
+#endif
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * ImagePostScriptProc --
+ * ImageMarkerToPostScriptProc --
  *
  *      This procedure is invoked to print a image marker.
  *
@@ -3175,21 +2976,273 @@ ImageDrawProc(Marker *markerPtr, Drawable drawable)
  *---------------------------------------------------------------------------
  */
 static void
-ImagePostScriptProc(Marker *markerPtr, Blt_Ps ps)
+ImageMarkerToPostScriptProc(Marker *markerPtr, Blt_Ps ps)
 {
     ImageMarker *imPtr = (ImageMarker *)markerPtr;
-    Blt_Picture picture;
-
-    picture = (imPtr->scaled != NULL) ? imPtr->scaled : imPtr->picture;
-    if (picture != NULL) {
-        Blt_Ps_DrawPicture(ps, picture, imPtr->anchorPt.x, imPtr->anchorPt.y);
+    Point2d center;
+    double iw, ih;
+    double rw, rh;
+    double x, y, w, h;
+    
+    if (imPtr->srcPict == NULL) {
+        return;
     }
+    if (!GetImageCoords(imPtr, &x, &y, &w, &h)) {
+        return;
+    }
+    iw  = Blt_Picture_Width(imPtr->srcPict);
+    ih  = Blt_Picture_Height(imPtr->srcPict);
+    rw = w;
+    rh = h;
+    if (imPtr->numWorldPts == 1) {
+        int xdpi, ydpi;
+        Graph *graphPtr;
+
+        Blt_GetBoundingBox(iw, ih, imPtr->angle, &rw, &rh, NULL);
+        graphPtr = Blt_Ps_GetClientData(ps);
+        Blt_ScreenDPI(graphPtr->tkwin, &xdpi, &ydpi);
+        iw = (w / (double)xdpi) * 300.0;
+        ih = (h / (double)ydpi) * 300.0;
+    }
+
+    center.x = x + (w * 0.5);
+    center.y = y + (h * 0.5);
+
+    if (Blt_Picture_IsBitmap(imPtr->srcPict)) {
+        Blt_Ps_Append(ps, "/Bg {");
+        if (imPtr->fillColor != NULL) {
+            Blt_Ps_XSetBackground(ps, imPtr->fillColor);
+        }
+        Blt_Ps_Append(ps, "} def\n");
+        Blt_Ps_Append(ps, "/Fg {");
+        if (imPtr->outlineColor != NULL) {
+            Blt_Ps_XSetForeground(ps, imPtr->outlineColor);
+        }
+        Blt_Ps_Append(ps, "} def\n");
+        if ((!Blt_Picture_IsMasked(imPtr->srcPict)) &&
+            (imPtr->fillColor != NULL)) {
+            Blt_Ps_Polygon(ps, imPtr->outlinePts, 5);
+            Blt_Ps_Append(ps, "Bg fill \n");
+        }
+    }
+
+    /*
+     * Move the origin to the center of the scaled bitmap. 
+     * Then scale the image to fit the region.
+     */
+    Blt_Ps_Format(ps,
+                  "gsave    %% Begin image\n"
+                  /* Origin is center of image. */
+                  "  %g %g translate\n"
+                  "  %g %g scale\n",
+                  center.x, center.y,
+                  rw  / imPtr->rotWidth, rh / imPtr->rotHeight);
+
+    if (imPtr->angle != 0.0) {
+        Blt_Ps_Format(ps,
+                      "  %f rotate\n",
+                      -imPtr->angle);
+    }
+
+    /* Move back to the start of source image. */
+    Blt_Ps_Format(ps,
+                   "  %g %g translate\n", 
+                   -(iw * 0.5), -(ih * 0.5));
+
+    if (imPtr->fillColor != NULL) {
+        Blt_Ps_Rectangle(ps, 0.0, 0.0, iw, ih);
+        Blt_Ps_Format(ps, 
+                      "/Bg\n"
+                      "fill\n");
+    }
+
+    Blt_Ps_Format(ps,
+                  "  0 %g translate\n"
+                  "  %g %g scale\n",
+                  ih, iw, -ih);
+    Blt_Ps_DrawPicture(ps, imPtr->srcPict);
+    Blt_Ps_Format(ps,
+                  "grestore\n");
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * ImageFreeProc --
+ * ImageMarkerToPdfProc --
+ *
+ *      This procedure is invoked to print an image marker.
+ *
+ *      We'll let PDF do all the transformations scaling/rotating or
+ *      of the source picture.  Don't care about scale.  Assume PDF
+ *      will clip effectively.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+ImageMarkerToPdfProc(Marker *markerPtr, Blt_Pdf pdf)
+{
+    ImageMarker *imPtr = (ImageMarker *)markerPtr;
+    int id;
+    double x, y, w, h;
+    double iw, ih;
+    double cx, cy;
+    double rw, rh;
+
+    if (imPtr->srcPict == NULL) {
+        return;
+    }
+    if (!GetImageCoords(imPtr, &x, &y, &w, &h)) {
+        return;
+    }
+    
+    iw  = Blt_Picture_Width(imPtr->srcPict);
+    ih  = Blt_Picture_Height(imPtr->srcPict);
+    rw = w;
+    rh = h;
+    if (imPtr->numWorldPts == 1) {
+        Graph *graphPtr;
+        int xdpi, ydpi;
+
+        Blt_GetBoundingBox(iw, ih, imPtr->angle, &rw, &rh, NULL);
+        graphPtr = Blt_Pdf_GetClientData(pdf);
+        Blt_ScreenDPI(graphPtr->tkwin, &xdpi, &ydpi);
+        iw = (w / (double)xdpi) * 300.0;
+        ih = (h / (double)ydpi) * 300.0;
+    }
+
+    cx = x + (w * 0.5);
+    cy = y + (h * 0.5);
+
+
+    /*
+     * Move the origin to the center of the scaled bitmap. 
+     * Then scale the image to fit the region.
+     */
+    Blt_Pdf_Format(pdf,
+                   "  q    %% Begin image\n"
+                   /* Origin is center of image. */
+                   "    %g 0 0 %g %g %g cm\n",
+                   rw  / imPtr->rotWidth, rh / imPtr->rotHeight,
+                   cx, cy);
+                       
+    if (imPtr->angle != 0.0) {
+        double cosTheta, sinTheta, radians;
+        
+        radians = -imPtr->angle * DEG2RAD;
+        cosTheta = cos(radians), sinTheta = sin(radians);
+        Blt_Pdf_Format(pdf,
+                       "    %% Rotate image by %g degrees\n"
+                       "    %f %f %f %f 0 0 cm\n" ,
+                       imPtr->angle, 
+                       cosTheta, sinTheta, -sinTheta, cosTheta);
+    }
+
+    /* Move back to the start of source image. */
+    Blt_Pdf_Format(pdf,
+                   "    1 0 0 1 %g %g cm\n", 
+                   -(iw * 0.5), -(ih * 0.5));
+
+    id = Blt_Pdf_GetPicture(pdf, imPtr->srcPict);
+    if (Blt_Picture_IsBitmap(imPtr->srcPict)) {
+        if (imPtr->fillColor != NULL) {
+            Blt_Pdf_SetFillColor(pdf, imPtr->fillColor);
+            if (Blt_Picture_IsMasked(imPtr->srcPict)) {
+                Blt_Pdf_Format(pdf, 
+                               "    /Imm%d Do\n",
+                               id);
+            } else {
+                Blt_Pdf_Format(pdf,
+                               "    0 0 %g %g re\n"
+                               "    f\n",
+                               iw, ih);
+            }
+        }
+        Blt_Pdf_SetFillColor(pdf, imPtr->outlineColor);
+        Blt_Pdf_Format(pdf,
+                       "    %g 0 0 %g 0 %g cm\n"
+                       "    /Im%d Do\n",
+                       iw, -ih, ih, id);
+    } else {
+        Blt_Pdf_Format(pdf,
+                       "    %g 0 0 %g 0 %g cm\n"
+                       "    /Im%d Do\n",
+                       iw, -ih, ih, id);
+    }
+    Blt_Pdf_Append(pdf, "  Q    % End image\n");
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ImageMarkerToSvgProc --
+ *
+ *      This procedure is invoked to print a image marker.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+ImageMarkerToSvgProc(Marker *markerPtr, Blt_Svg svg)
+{
+    ImageMarker *imPtr = (ImageMarker *)markerPtr;
+    Point2d center;
+    double iw, ih;
+    double rw, rh;
+    double x, y, w, h;
+    Blt_Picture picture;
+
+    if (imPtr->srcPict == NULL) {
+        return;
+    }
+    if (!GetImageCoords(imPtr, &x, &y, &w, &h)) {
+        return;
+    }
+    iw  = Blt_Picture_Width(imPtr->srcPict);
+    ih  = Blt_Picture_Height(imPtr->srcPict);
+    rw = w;
+    rh = h;
+    center.x = x + (w * 0.5);
+    center.y = y + (h * 0.5);
+
+    picture = imPtr->srcPict;
+    if (Blt_Picture_IsBitmap(imPtr->srcPict)) {
+        Blt_Picture colorized;
+
+        colorized = Blt_ClonePicture(imPtr->srcPict);
+        Blt_ChangeBitmapColors(colorized, imPtr->fillColor,
+                               imPtr->outlineColor);
+        picture = colorized;
+    }
+
+    /*
+     * Move the origin to the center of the scaled bitmap. 
+     * Then scale the image to fit the region.
+     */
+    Blt_Svg_Format(svg,
+                   "<g transform=\"\n"
+                   "   translate(%g,%g)\n"
+                   "   scale(%g,%g)\n"
+                   "   rotate(%f)\n"
+                   "   translate(%g,%g)\">\n",
+                   center.x, center.y,
+                   rw  / imPtr->rotWidth, rh / imPtr->rotHeight,
+                   -imPtr->angle,
+                   -(iw * 0.5), -(ih * 0.5));
+    Blt_Svg_DrawPicture(svg, picture);
+    Blt_Svg_Format(svg,
+                  "</g>\n");
+    if (picture != imPtr->srcPict) {
+        Blt_FreePicture(picture);
+    }
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FreeImageMarkerProc --
  *
  *      Destroys the structure containing the attributes of the image
  *      marker.
@@ -3204,7 +3257,7 @@ ImagePostScriptProc(Marker *markerPtr, Blt_Ps ps)
  *---------------------------------------------------------------------------
  */
 static void
-ImageFreeProc(Marker *markerPtr)
+FreeImageMarkerProc(Marker *markerPtr)
 {
     ImageMarker *imPtr = (ImageMarker *)markerPtr;
     Graph *graphPtr = markerPtr->obj.graphPtr;
@@ -3212,8 +3265,8 @@ ImageFreeProc(Marker *markerPtr)
     if (imPtr->painter != NULL) {
         Blt_FreePainter(imPtr->painter);
     }
-    if (imPtr->scaled != NULL) {
-        Blt_FreePicture(imPtr->scaled);
+    if ((imPtr->destPict != NULL) && (imPtr->destPict != imPtr->srcPict)) { 
+        Blt_FreePicture(imPtr->destPict);
     }
     if (imPtr->gc != NULL) {
         Tk_FreeGC(graphPtr->display, imPtr->gc);
@@ -3223,7 +3276,7 @@ ImageFreeProc(Marker *markerPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * ImageCreateProc --
+ * CreateImageMarkerProc --
  *
  *      Allocate memory and initialize methods for the new image marker.
  *
@@ -3236,7 +3289,7 @@ ImageFreeProc(Marker *markerPtr)
  *---------------------------------------------------------------------------
  */
 static Marker *
-ImageCreateProc(void)
+CreateImageMarkerProc(void)
 {
     ImageMarker *imPtr;
 
@@ -3248,7 +3301,7 @@ ImageCreateProc(void)
 /*
  *---------------------------------------------------------------------------
  *
- * TextConfigureProc --
+ * ConfigureTextMarkerProc --
  *
  *      This procedure is called to process an objv/objc list, plus the Tk
  *      option database, in order to configure (or reconfigure) a text
@@ -3266,7 +3319,7 @@ ImageCreateProc(void)
  *---------------------------------------------------------------------------
  */
 static int
-TextConfigureProc(Marker *markerPtr)
+ConfigureTextMarkerProc(Marker *markerPtr)
 {
     Graph *graphPtr = markerPtr->obj.graphPtr;
     TextMarker *tmPtr = (TextMarker *)markerPtr;
@@ -3290,18 +3343,24 @@ TextConfigureProc(Marker *markerPtr)
     }
     tmPtr->fillGC = newGC;
 
-    markerPtr->flags |= MAP_ITEM;
-    if (markerPtr->drawUnder) {
-        graphPtr->flags |= CACHE_DIRTY;
+    /* Reasons for re-map.
+     * font, text, coords, mapx, mapy, padx, pady, rotate, xoffset, yoffset*/
+    if (Blt_ConfigModified(markerPtr->classPtr->configSpecs,
+                "-font", "-text", "-coords", "-map*", "-pad*", "-rotate",
+                "-*offset", (char *)NULL)) {
+        markerPtr->flags |= MAP_PENDING;
     }
-    Blt_EventuallyRedrawGraph(graphPtr);
+    if (markerPtr->drawUnder) {
+        graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+    }
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * TextMapProc --
+ * MapTextMarkerProc --
  *
  *      Calculate the layout position for a text marker.  Positional
  *      information is saved in the marker.  If the text is rotated, a
@@ -3318,7 +3377,7 @@ TextConfigureProc(Marker *markerPtr)
  *---------------------------------------------------------------------------
  */
 static void
-TextMapProc(Marker *markerPtr)
+MapTextMarkerProc(Marker *markerPtr)
 {
     Graph *graphPtr = markerPtr->obj.graphPtr;
     TextMarker *tmPtr = (TextMarker *)markerPtr;
@@ -3337,17 +3396,17 @@ TextMapProc(Marker *markerPtr)
                 tmPtr->outlinePts);
     tmPtr->width = ROUND(rw);
     tmPtr->height = ROUND(rh);
-    for (i = 0; i < 4; i++) {
-        tmPtr->outlinePts[i].x += ROUND(rw * 0.5);
-        tmPtr->outlinePts[i].y += ROUND(rh * 0.5);
-    }
-    tmPtr->outlinePts[4].x = tmPtr->outlinePts[0].x;
-    tmPtr->outlinePts[4].y = tmPtr->outlinePts[0].y;
     anchorPt = MapPoint(markerPtr->worldPts, &markerPtr->axes);
     anchorPt = Blt_AnchorPoint(anchorPt.x, anchorPt.y, (double)(tmPtr->width), 
         (double)(tmPtr->height), tmPtr->anchor);
     anchorPt.x += markerPtr->xOffset;
     anchorPt.y += markerPtr->yOffset;
+
+    for (i = 0; i < 4; i++) {
+        tmPtr->outlinePts[i].x += (rw * 0.5) + anchorPt.x;
+        tmPtr->outlinePts[i].y += (rh * 0.5) + anchorPt.y;
+    }
+    tmPtr->outlinePts[4] = tmPtr->outlinePts[0];
     /*
      * Determine the bounding box of the text and test to see if it is at
      * least partially contained within the plotting area.
@@ -3362,78 +3421,39 @@ TextMapProc(Marker *markerPtr)
 }
 
 static int
-TextPointProc(Marker *markerPtr, Point2d *samplePtr)
+PointInTextMarkerProc(Marker *markerPtr, Point2d *samplePtr)
 {
     TextMarker *tmPtr = (TextMarker *)markerPtr;
-
+ 
     if (tmPtr->string == NULL) {
         return 0;
     }
-    if (tmPtr->style.angle != 0.0f) {
-        Point2d points[5];
-        int i;
+    return Blt_PointInPolygon(samplePtr, tmPtr->outlinePts, 5);
 
-        /* 
-         * Figure out the bounding polygon (isolateral) for the text and
-         * see if the point is inside of it.
-         */
-        for (i = 0; i < 5; i++) {
-            points[i].x = tmPtr->outlinePts[i].x + tmPtr->anchorPt.x;
-            points[i].y = tmPtr->outlinePts[i].y + tmPtr->anchorPt.y;
-        }
-        return Blt_PointInPolygon(samplePtr, points, 5);
-    } 
-    return ((samplePtr->x >= tmPtr->anchorPt.x) && 
-            (samplePtr->x < (tmPtr->anchorPt.x + tmPtr->width)) &&
-            (samplePtr->y >= tmPtr->anchorPt.y) && 
-            (samplePtr->y < (tmPtr->anchorPt.y + tmPtr->height)));
-}
+} 
 
 /*
  *---------------------------------------------------------------------------
  *
- * TextAreaProc --
+ * AreaInTextMarkerProc --
  *
  *---------------------------------------------------------------------------
  */
 static int
-TextAreaProc(Marker *markerPtr, Region2d *rgnPtr, int enclosed)
+AreaInTextMarkerProc(Marker *markerPtr, Region2d *rgnPtr, int enclosed)
 {
     TextMarker *tmPtr = (TextMarker *)markerPtr;
 
     if (markerPtr->numWorldPts < 1) {
         return FALSE;
     }
-    if (tmPtr->style.angle != 0.0f) {
-        Point2d points[5];
-        int i;
-        
-        /*  
-         * Generate the bounding polygon (isolateral) for the bitmap and
-         * see if the point is inside of it.
-         */
-        for (i = 0; i < 4; i++) {
-            points[i].x = tmPtr->outlinePts[i].x + tmPtr->anchorPt.x;
-            points[i].y = tmPtr->outlinePts[i].y + tmPtr->anchorPt.y;
-        }
-        return Blt_PolygonInRegion(points, 4, rgnPtr, enclosed);
-    } 
-    if (enclosed) {
-        return ((tmPtr->anchorPt.x >= rgnPtr->left) &&
-                (tmPtr->anchorPt.y >= rgnPtr->top) && 
-                ((tmPtr->anchorPt.x + tmPtr->width) <= rgnPtr->right) &&
-                ((tmPtr->anchorPt.y + tmPtr->height) <= rgnPtr->bottom));
-    }
-    return !((tmPtr->anchorPt.x >= rgnPtr->right) ||
-             (tmPtr->anchorPt.y >= rgnPtr->bottom) ||
-             ((tmPtr->anchorPt.x + tmPtr->width) <= rgnPtr->left) ||
-             ((tmPtr->anchorPt.y + tmPtr->height) <= rgnPtr->top));
+    return Blt_PolygonInRegion(tmPtr->outlinePts, 4, rgnPtr, enclosed);
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * TextDrawProc --
+ * DrawTextMarkerProc --
  *
  *      Draws the text marker on the graph.
  *
@@ -3446,7 +3466,7 @@ TextAreaProc(Marker *markerPtr, Region2d *rgnPtr, int enclosed)
  *---------------------------------------------------------------------------
  */
 static void
-TextDrawProc(Marker *markerPtr, Drawable drawable) 
+DrawTextMarkerProc(Marker *markerPtr, Drawable drawable) 
 {
     TextMarker *tmPtr = (TextMarker *)markerPtr;
     Graph *graphPtr = markerPtr->obj.graphPtr;
@@ -3455,21 +3475,15 @@ TextDrawProc(Marker *markerPtr, Drawable drawable)
         return;
     }
     if (tmPtr->fillGC != NULL) {
-        XPoint points[4];
+        XPoint points[5];
         int i;
 
-        /*
-         * Simulate the rotated background of the bitmap by filling a
-         * bounding polygon with the background color.
-         */
         for (i = 0; i < 4; i++) {
-            points[i].x = (short int)(tmPtr->outlinePts[i].x +
-                                      tmPtr->anchorPt.x);
-            points[i].y = (short int)(tmPtr->outlinePts[i].y +
-                                      tmPtr->anchorPt.y);
+            points[i].x = (int)tmPtr->outlinePts[i].x;
+            points[i].y = (int)tmPtr->outlinePts[i].y;
         }
-        XFillPolygon(graphPtr->display, drawable, tmPtr->fillGC, points, 4,
-            Convex, CoordModeOrigin);
+        XFillPolygon(graphPtr->display, drawable, tmPtr->fillGC,
+                     points, 4, Convex, CoordModeOrigin);
     }
     if (tmPtr->style.color != NULL) {
         Blt_Ts_DrawText(graphPtr->tkwin, drawable, tmPtr->string, -1,
@@ -3480,7 +3494,7 @@ TextDrawProc(Marker *markerPtr, Drawable drawable)
 /*
  *---------------------------------------------------------------------------
  *
- * TextPostScriptProc --
+ * TextMarkerToPostScriptProc --
  *
  *      Outputs PostScript commands to draw a text marker at a given x,y
  *      coordinate, rotation, anchor, and font.
@@ -3494,7 +3508,7 @@ TextDrawProc(Marker *markerPtr, Drawable drawable)
  *---------------------------------------------------------------------------
  */
 static void
-TextPostScriptProc(Marker *markerPtr, Blt_Ps ps)
+TextMarkerToPostScriptProc(Marker *markerPtr, Blt_Ps ps)
 {
     TextMarker *tmPtr = (TextMarker *)markerPtr;
 
@@ -3502,19 +3516,8 @@ TextPostScriptProc(Marker *markerPtr, Blt_Ps ps)
         return;
     }
     if (tmPtr->fillGC != NULL) {
-        Point2d points[4];
-        int i;
-
-        /*
-         * Simulate the rotated background of the bitmap by filling a
-         * bounding polygon with the background color.
-         */
-        for (i = 0; i < 4; i++) {
-            points[i].x = tmPtr->outlinePts[i].x + tmPtr->anchorPt.x;
-            points[i].y = tmPtr->outlinePts[i].y + tmPtr->anchorPt.y;
-        }
         Blt_Ps_XSetBackground(ps, tmPtr->fillColor);
-        Blt_Ps_XFillPolygon(ps, 4, points);
+        Blt_Ps_FillPolygon(ps, 4, tmPtr->outlinePts);
     }
     Blt_Ps_DrawText(ps, tmPtr->string, &tmPtr->style, tmPtr->anchorPt.x, 
         tmPtr->anchorPt.y);
@@ -3523,7 +3526,69 @@ TextPostScriptProc(Marker *markerPtr, Blt_Ps ps)
 /*
  *---------------------------------------------------------------------------
  *
- * TextFreeProc --
+ * TextMarkerToPdfProc --
+ *
+ *      Outputs PDF commands to draw a text marker at a given x,y
+ *      coordinate, rotation, anchor, and font.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      PostScript font and color settings are changed.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+TextMarkerToPdfProc(Marker *markerPtr, Blt_Pdf pdf)
+{
+    TextMarker *tmPtr = (TextMarker *)markerPtr;
+
+    if (tmPtr->string == NULL) {
+        return;
+    }
+    if (tmPtr->fillGC != NULL) {
+        Blt_Pdf_SetFillColor(pdf, tmPtr->fillColor);
+        Blt_Pdf_Polygon(pdf, 4, tmPtr->outlinePts);
+        Blt_Pdf_Append(pdf, "f\n");
+    }
+    Blt_Pdf_DrawText(pdf, tmPtr->string, &tmPtr->style, tmPtr->anchorPt.x, 
+        tmPtr->anchorPt.y);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TextMarkerToSvgProc --
+ *
+ *      Outputs SVG commands to draw a text marker at a given x,y
+ *      coordinate, rotation, anchor, and font.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+TextMarkerToSvgProc(Marker *markerPtr, Blt_Svg svg)
+{
+    TextMarker *tmPtr = (TextMarker *)markerPtr;
+
+    if (tmPtr->string == NULL) {
+        return;
+    }
+    if (tmPtr->fillGC != NULL) {
+        Blt_Svg_SetFillColor(svg, tmPtr->fillColor);
+        Blt_Svg_Polygon(svg, 4, tmPtr->outlinePts);
+    }
+    Blt_Svg_DrawText(svg, tmPtr->string, &tmPtr->style, tmPtr->anchorPt.x, 
+        tmPtr->anchorPt.y);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FreeTextMarkerProc --
  *
  *      Destroys the structure containing the attributes of the text
  *      marker.
@@ -3539,7 +3604,7 @@ TextPostScriptProc(Marker *markerPtr, Blt_Ps ps)
  *---------------------------------------------------------------------------
  */
 static void
-TextFreeProc(Marker *markerPtr)
+FreeTextMarkerProc(Marker *markerPtr)
 {
     TextMarker *tmPtr = (TextMarker *)markerPtr;
     Graph *graphPtr = markerPtr->obj.graphPtr;
@@ -3550,7 +3615,7 @@ TextFreeProc(Marker *markerPtr)
 /*
  *---------------------------------------------------------------------------
 
- * TextCreateProc --
+ * CreateTextMarkerProc --
  *
  *      Allocate memory and initialize methods for the new text marker.
  *
@@ -3563,7 +3628,7 @@ TextFreeProc(Marker *markerPtr)
  *---------------------------------------------------------------------------
  */
 static Marker *
-TextCreateProc(void)
+CreateTextMarkerProc(void)
 {
     TextMarker *tmPtr;
 
@@ -3571,8 +3636,8 @@ TextCreateProc(void)
     tmPtr->classPtr = &textMarkerClass;
     Blt_Ts_InitStyle(tmPtr->style);
     tmPtr->style.anchor = TK_ANCHOR_NW;
-    tmPtr->style.padLeft = tmPtr->style.padRight = 4;
-    tmPtr->style.padTop = tmPtr->style.padBottom = 4;
+    tmPtr->style.padLeft = tmPtr->style.padRight = 0;
+    tmPtr->style.padTop = tmPtr->style.padBottom = 0;
     return (Marker *)tmPtr;
 }
 
@@ -3592,7 +3657,7 @@ static Tk_GeomMgr winMarkerMgrInfo =
 /*
  *---------------------------------------------------------------------------
  *
- * WindowConfigureProc --
+ * ConfigureWindowMarkerProc --
  *
  *      This procedure is called to process an objv/objc list, plus the Tk
  *      option database, in order to configure (or reconfigure) a window
@@ -3610,7 +3675,7 @@ static Tk_GeomMgr winMarkerMgrInfo =
  *---------------------------------------------------------------------------
  */
 static int
-WindowConfigureProc(Marker *markerPtr)
+ConfigureWindowMarkerProc(Marker *markerPtr)
 {
     Graph *graphPtr = markerPtr->obj.graphPtr;
     WindowMarker *wmPtr = (WindowMarker *)markerPtr;
@@ -3642,18 +3707,22 @@ WindowConfigureProc(Marker *markerPtr)
         Tk_ManageGeometry(tkwin, &winMarkerMgrInfo, wmPtr);
     }
     wmPtr->child = tkwin;
-    markerPtr->flags |= MAP_ITEM;
-    if (markerPtr->drawUnder) {
-        graphPtr->flags |= CACHE_DIRTY;
+    if (Blt_ConfigModified(markerPtr->classPtr->configSpecs,
+                           "-anchor", "-coords", "-height", "-map*",
+                           "-*offset", "-width", (char *)NULL)) {
+        markerPtr->flags |= MAP_PENDING;
     }
-    Blt_EventuallyRedrawGraph(graphPtr);
+    if (markerPtr->drawUnder) {
+        graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+    }
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * WindowMapProc --
+ * MapWindowMarkerProc --
  *
  *      Calculate the layout position for a window marker.  Positional
  *      information is saved in the marker.
@@ -3664,7 +3733,7 @@ WindowConfigureProc(Marker *markerPtr)
  *---------------------------------------------------------------------------
  */
 static void
-WindowMapProc(Marker *markerPtr)
+MapWindowMarkerProc(Marker *markerPtr)
 {
     WindowMarker *wmPtr = (WindowMarker *)markerPtr;
     Graph *graphPtr = markerPtr->obj.graphPtr;
@@ -3698,20 +3767,25 @@ WindowMapProc(Marker *markerPtr)
      */
     extents.left = wmPtr->anchorPt.x;
     extents.top = wmPtr->anchorPt.y;
-    extents.right = wmPtr->anchorPt.x + wmPtr->width - 1;
-    extents.bottom = wmPtr->anchorPt.y + wmPtr->height - 1;
+    extents.right = wmPtr->anchorPt.x + wmPtr->width;
+    extents.bottom = wmPtr->anchorPt.y + wmPtr->height;
     markerPtr->offScreen = BoxesDontOverlap(graphPtr, &extents);
+    if (wmPtr->offScreen) {
+        if (Tk_IsMapped(wmPtr->child)) {
+            Tk_UnmapWindow(wmPtr->child);
+        }
+    }
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * WindowPointProc --
+ * PointInWindowMarkerProc --
  *
  *---------------------------------------------------------------------------
  */
 static int
-WindowPointProc(Marker *markerPtr, Point2d *samplePtr)
+PointInWindowMarkerProc(Marker *markerPtr, Point2d *samplePtr)
 {
     WindowMarker *wmPtr = (WindowMarker *)markerPtr;
 
@@ -3724,12 +3798,12 @@ WindowPointProc(Marker *markerPtr, Point2d *samplePtr)
 /*
  *---------------------------------------------------------------------------
  *
- * WindowAreaProc --
+ * AreaInWindowMarkerProc --
  *
  *---------------------------------------------------------------------------
  */
 static int
-WindowAreaProc(Marker *markerPtr, Region2d *rgnPtr, int enclosed)
+AreaInWindowMarkerProc(Marker *markerPtr, Region2d *rgnPtr, int enclosed)
 {
     WindowMarker *wmPtr = (WindowMarker *)markerPtr;
 
@@ -3751,13 +3825,13 @@ WindowAreaProc(Marker *markerPtr, Region2d *rgnPtr, int enclosed)
 /*
  *---------------------------------------------------------------------------
  *
- * WindowDrawProc --
+ * DrawWindowMarkerProc --
  *
  *---------------------------------------------------------------------------
  */
 /*ARGSUSED*/
 static void
-WindowDrawProc(Marker *markerPtr, Drawable drawable)
+DrawWindowMarkerProc(Marker *markerPtr, Drawable drawable)
 {
     WindowMarker *wmPtr = (WindowMarker *)markerPtr;
 
@@ -3779,28 +3853,186 @@ WindowDrawProc(Marker *markerPtr, Drawable drawable)
 /*
  *---------------------------------------------------------------------------
  *
- * WindowPostScriptProc --
+ * WindowMarkerToPostScriptProc --
  *
  *---------------------------------------------------------------------------
  */
 static void
-WindowPostScriptProc(Marker *markerPtr, Blt_Ps ps)
+WindowMarkerToPostScriptProc(Marker *markerPtr, Blt_Ps ps)
 {
     WindowMarker *wmPtr = (WindowMarker *)markerPtr;
-
+    int xdpi, ydpi;
+    double s;
+    Blt_Picture picture;
+    Point2d center;
+    
     if (wmPtr->child == NULL) {
         return;
     }
-    if (Tk_IsMapped(wmPtr->child)) {
-        Blt_Ps_XDrawWindow(ps, wmPtr->child, wmPtr->anchorPt.x, 
-                           wmPtr->anchorPt.y);
+    center.x = wmPtr->anchorPt.x + (wmPtr->width  * 0.5); 
+    center.y = wmPtr->anchorPt.y + (wmPtr->height * 0.5); 
+    
+    if (!Tk_IsMapped(wmPtr->child)) {
+        /* Can't grab window image so paint the window area grey */
+        Blt_Ps_Format(ps, 
+                      "%% Window \"%s\" isn't mapped\n",
+                      Tk_PathName(wmPtr->child));
+        goto error;
     }
+    picture = Blt_DrawableToPicture(wmPtr->child, Tk_WindowId(wmPtr->child),
+        0, 0, Tk_Width(wmPtr->child), Tk_Height(wmPtr->child), GAMMA);
+    if (picture == NULL) {
+        /* Can't grab window image so paint the window area grey */
+        Blt_Ps_Format(ps, 
+                      "%% Can't grab window \"%s\"\n",
+                      Tk_PathName(wmPtr->child));
+        goto error;
+    }
+    Blt_ScreenDPI(wmPtr->child, &xdpi, &ydpi);
+    
+    s = 300.0 / xdpi;
+    Blt_Ps_Format(ps,
+                  "gsave\n"
+                  "  %g %g translate\n"
+                  "  %g %g scale\n"
+                  "  %g %g translate\n"
+                  "  %d %d scale\n",
+                  center.x, center.y,
+                  s, s,
+                  -wmPtr->width * 0.5, -wmPtr->height * 0.5 + wmPtr->height,
+                  wmPtr->width, -wmPtr->height);
+    Blt_Ps_DrawPicture(ps, picture);
+    Blt_Ps_Format(ps,
+                  "grestore\n");
+    Blt_FreePicture(picture);
+    return;
+ error:
+    Blt_Ps_Append(ps, "  0.5 0.5 0.5 setrgbcolor\n");
+    Blt_Ps_Rectangle(ps, center.x, center.y, (double)Tk_Width(wmPtr->child),
+                      (double)Tk_Height(wmPtr->child));
+    Blt_Ps_Append(ps, "  fill\n");
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * WindowFreeProc --
+ * WindowMarkerToPdfProc --
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+WindowMarkerToPdfProc(Marker *markerPtr, Blt_Pdf pdf)
+{
+    WindowMarker *wmPtr = (WindowMarker *)markerPtr;
+    int id;
+    int xdpi, ydpi;
+    Point2d center;
+    double x, y, w, h;
+    Blt_Picture picture;
+    
+    if (wmPtr->child == NULL) {
+        return;
+    }
+
+    center.x = wmPtr->anchorPt.x + (wmPtr->width  * 0.5); 
+    center.y = wmPtr->anchorPt.y + (wmPtr->height * 0.5); 
+    x = wmPtr->anchorPt.x;
+    y = wmPtr->anchorPt.y;
+
+    if (!Tk_IsMapped(wmPtr->child)) {
+        /* Can't grab window image so paint the window area grey */
+        Blt_Pdf_Format(pdf, "%% Window \"%s\" isn't mapped\n",
+                       Tk_PathName(wmPtr->child));
+        goto error;
+    }
+    picture = Blt_DrawableToPicture(wmPtr->child, Tk_WindowId(wmPtr->child),
+        0, 0, Tk_Width(wmPtr->child), Tk_Height(wmPtr->child), GAMMA);
+    if (picture == NULL) {
+        /* Can't grab window image so paint the window area grey */
+        Blt_Pdf_Format(pdf, "%% Can't grab window \"%s\"\n",
+                       Tk_PathName(wmPtr->child));
+        goto error;
+    }
+    Blt_ScreenDPI(wmPtr->child, &xdpi, &ydpi);
+    w = (wmPtr->width / (double)xdpi) * 300.0;
+    h = (wmPtr->height / (double)ydpi) * 300.0;
+
+    Blt_Picture_SetDisposalFlag(picture);
+    Blt_Pdf_Append(pdf, "  q    % Begin image\n");
+    id = Blt_Pdf_GetPicture(pdf, picture);
+    Blt_Pdf_Format(pdf,
+                   "    %g 0 0 %g %g %g cm\n"
+                   "    /Im%d Do\n",
+                   w, -h, 
+                   center.x - (w * 0.5), 
+                   center.y + (h * 0.5), id);
+    Blt_Pdf_Append(pdf, "  Q    % End image\n");
+    return;
+ error:
+    Blt_Pdf_Append(pdf, "  0.5 0.5 0.5 rg\n");
+    Blt_Pdf_Rectangle(pdf, x, y, (double)Tk_Width(wmPtr->child),
+                      (double)Tk_Height(wmPtr->child));
+    Blt_Pdf_Append(pdf, "  f\n");
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * WindowMarkerToSvgProc --
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+WindowMarkerToSvgProc(Marker *markerPtr, Blt_Svg svg)
+{
+    WindowMarker *wmPtr = (WindowMarker *)markerPtr;
+    Blt_Picture picture;
+    Blt_Pixel grey;
+    Point2d center;
+    
+    if (wmPtr->child == NULL) {
+        return;
+    }
+    center.x = wmPtr->anchorPt.x + (wmPtr->width  * 0.5); 
+    center.y = wmPtr->anchorPt.y + (wmPtr->height * 0.5); 
+    
+    if (!Tk_IsMapped(wmPtr->child)) {
+        /* Can't grab window image so paint the window area grey */
+        Blt_Svg_Format(svg, 
+                      "<!-- Window \"%s\" isn't mapped -->\n",
+                      Tk_PathName(wmPtr->child));
+        goto error;
+    }
+    picture = Blt_DrawableToPicture(wmPtr->child, Tk_WindowId(wmPtr->child),
+        0, 0, Tk_Width(wmPtr->child), Tk_Height(wmPtr->child), GAMMA);
+    if (picture == NULL) {
+        /* Can't grab window image so paint the window area grey */
+        Blt_Svg_Format(svg, 
+                      "<!-- Can't grab window \"%s\" -->\n",
+                      Tk_PathName(wmPtr->child));
+        goto error;
+    }
+    Blt_Svg_Format(svg,
+                   "<g transform=\"translate(%g,%g)\">\n",
+                   center.x - (wmPtr->width * 0.5),
+                   center.y - (wmPtr->height * 0.5));
+    Blt_Svg_DrawPicture(svg, picture);
+    Blt_Svg_Format(svg,
+                  "</g>\n");
+    Blt_FreePicture(picture);
+    return;
+ error:
+    grey.Red = grey.Green = grey.Blue = 0x80;
+    Blt_Svg_FormatAttribute(svg, "  fill=\"%s\"\n",
+                            Blt_Svg_PixelToSvg(svg, &grey));
+    Blt_Svg_Rectangle(svg, center.x, center.y, (double)Tk_Width(wmPtr->child),
+                      (double)Tk_Height(wmPtr->child));
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FreeWindowMarkerProc --
  *
  *      Destroys the structure containing the attributes of the window
  *      marker.
@@ -3814,7 +4046,7 @@ WindowPostScriptProc(Marker *markerPtr, Blt_Ps ps)
  *---------------------------------------------------------------------------
  */
 static void
-WindowFreeProc(Marker *markerPtr)
+FreeWindowMarkerProc(Marker *markerPtr)
 {
     WindowMarker *wmPtr = (WindowMarker *)markerPtr;
 
@@ -3829,7 +4061,7 @@ WindowFreeProc(Marker *markerPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * WindowCreateProc --
+ * CreateWindowMarkerProc --
  *
  *      Allocate memory and initialize methods for the new window marker.
  *
@@ -3842,7 +4074,7 @@ WindowFreeProc(Marker *markerPtr)
  *---------------------------------------------------------------------------
  */
 static Marker *
-WindowCreateProc(void)
+CreateWindowMarkerProc(void)
 {
     WindowMarker *wmPtr;
 
@@ -3941,13 +4173,13 @@ ChildCustodyProc(ClientData clientData, Tk_Window tkwin)
      * Not really needed. We should get an Expose event when the child
      * window is unmapped.
      */
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * LineFreeProc --
+ * FreeLineMarkerProc --
  *
  *      Destroys the structure and attributes of a line marker.
  *
@@ -3961,7 +4193,7 @@ ChildCustodyProc(ClientData clientData, Tk_Window tkwin)
  *---------------------------------------------------------------------------
  */
 static void
-LineFreeProc(Marker *markerPtr)
+FreeLineMarkerProc(Marker *markerPtr)
 {
     LineMarker *lmPtr = (LineMarker *)markerPtr;
     Graph *graphPtr = markerPtr->obj.graphPtr;
@@ -3978,7 +4210,7 @@ LineFreeProc(Marker *markerPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * LineCreateProc --
+ * CreateLineMarkerProc --
  *
  *      Allocate memory and initialize methods for a new line marker.
  *
@@ -3991,7 +4223,7 @@ LineFreeProc(Marker *markerPtr)
  *---------------------------------------------------------------------------
  */
 static Marker *
-LineCreateProc(void)
+CreateLineMarkerProc(void)
 {
     LineMarker *lmPtr;
 
@@ -4000,13 +4232,153 @@ LineCreateProc(void)
     lmPtr->xor = FALSE;
     lmPtr->capStyle = CapButt;
     lmPtr->joinStyle = JoinMiter;
+    lmPtr->arrowShapeA = (float)8.0;
+    lmPtr->arrowShapeB = (float)10.0;
+    lmPtr->arrowShapeC = (float)3.0;
     return (Marker *)lmPtr;
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * LineMapProc --
+ * MapArrows --
+ *
+ *      If arrowheads have been requested for a line, this procedure makes
+ *      arrangements for the arrowheads.
+ *
+ *
+ *                      x
+ *                      
+ *                     xxx
+ *                  x       x
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+MapArrows(LineMarker *lmPtr, Point2d *outlinePts)
+{
+    double fracHeight;                  /* Line width as fraction of
+                                         * arrowhead width. */
+    double backup;                      /* Distance to backup end points so
+                                         * the line ends in the middle of
+                                         * the arrowhead. */
+    double shapeA, shapeB, shapeC;      /* Adjusted coordinates (see
+                                         * explanation below). */
+    double width;
+
+    if (lmPtr->numWorldPts <2) {
+        return;
+    }
+
+    width = lmPtr->lineWidth;
+    /*
+     * The code below makes a tiny increase in the shape parameters for the
+     * line.  This is a bit of a hack, but it seems to result in displays
+     * that more closely approximate the specified parameters.  Without the
+     * adjustment, the arrows come out smaller than expected.
+     */
+
+    shapeA = lmPtr->arrowShapeA + 0.001;
+    shapeB = lmPtr->arrowShapeB + 0.001;
+    shapeC = lmPtr->arrowShapeC + width/2.0 + 0.001;
+
+    /*
+     * If there's an arrowhead on the first point of the line, compute its
+     * polygon and adjust the first point of the line so that the line
+     * doesn't stick out past the leading edge of the arrowhead.
+     */
+    fracHeight = (width/2.0)/shapeC;
+    backup = fracHeight*shapeB + shapeA*(1.0 - fracHeight)/2.0;
+    if (lmPtr->arrowFlags & ARROWS_FIRST) {
+        Point2d *points, p, q;
+        double dx, dy, length, sinTheta, cosTheta, temp;
+        double vertX, vertY;                /* Position of arrowhead vertex. */
+
+        points = lmPtr->firstArrow;
+        p = outlinePts[0];
+        q = outlinePts[1];
+        points[0].x = points[5].x = p.x;
+        points[0].y = points[5].y = p.y;
+        dx = points[0].x - q.x;
+        dy = points[0].y - q.y;
+        length = hypot(dx, dy);
+        if (length == 0) {
+            sinTheta = cosTheta = 0.0;
+        } else {
+            sinTheta = dy/length;
+            cosTheta = dx/length;
+        }
+        vertX = points[0].x - shapeA*cosTheta;
+        vertY = points[0].y - shapeA*sinTheta;
+        temp = shapeC*sinTheta;
+        points[1].x = points[0].x - shapeB*cosTheta + temp;
+        points[4].x = points[1].x - 2*temp;
+        temp = shapeC*cosTheta;
+        points[1].y = points[0].y - shapeB*sinTheta - temp;
+        points[4].y = points[1].y + 2*temp;
+        points[2].x = points[1].x*fracHeight + vertX*(1.0-fracHeight);
+        points[2].y = points[1].y*fracHeight + vertY*(1.0-fracHeight);
+        points[3].x = points[4].x*fracHeight + vertX*(1.0-fracHeight);
+        points[3].y = points[4].y*fracHeight + vertY*(1.0-fracHeight);
+
+        /*
+         * Polygon done.  Now move the first point towards the second so
+         * that the corners at the end of the line are inside the
+         * arrowhead.
+         */
+
+        outlinePts[0].x = points[0].x - backup*cosTheta;
+        outlinePts[0].y = points[0].y - backup*sinTheta;
+    }
+
+    /*
+     * Similar arrowhead calculation for the last point of the line.
+     */
+
+    if (lmPtr->arrowFlags & ARROWS_LAST) {
+        double dx, dy, length, sinTheta, cosTheta, temp;
+        int last;
+        Point2d *points, p, q;
+        double vertX, vertY;                /* Position of arrowhead vertex. */
+        
+        last = lmPtr->numWorldPts - 1;
+        p = outlinePts[last];
+        q = outlinePts[last-1];
+        points = lmPtr->lastArrow;
+        points[0].x = points[5].x = p.x;
+        points[0].y = points[5].y = p.y;
+        dx = points[0].x - q.x;
+        dy = points[0].y - q.y;
+
+        length = hypot(dx, dy);
+        if (length == 0) {
+            sinTheta = cosTheta = 0.0;
+        } else {
+            sinTheta = dy/length;
+            cosTheta = dx/length;
+        }
+
+        vertX = points[0].x - shapeA*cosTheta;
+        vertY = points[0].y - shapeA*sinTheta;
+        temp = shapeC*sinTheta;
+        points[1].x = points[0].x - shapeB*cosTheta + temp;
+        points[4].x = points[1].x - 2*temp;
+        temp = shapeC*cosTheta;
+        points[1].y = points[0].y - shapeB*sinTheta - temp;
+        points[4].y = points[1].y + 2*temp;
+        points[2].x = points[1].x*fracHeight + vertX*(1.0-fracHeight);
+        points[2].y = points[1].y*fracHeight + vertY*(1.0-fracHeight);
+        points[3].x = points[4].x*fracHeight + vertX*(1.0-fracHeight);
+        points[3].y = points[4].y*fracHeight + vertY*(1.0-fracHeight);
+        outlinePts[last].x = points[0].x - backup*cosTheta;
+        outlinePts[last].y = points[0].y - backup*sinTheta;
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * MapLineMarkerProc --
  *
  *      Calculate the layout position for a line marker.  Positional
  *      information is saved in the marker.  The line positions are stored
@@ -4018,13 +4390,14 @@ LineCreateProc(void)
  *---------------------------------------------------------------------------
  */
 static void
-LineMapProc(Marker *markerPtr)
+MapLineMarkerProc(Marker *markerPtr)
 {
     LineMarker *lmPtr = (LineMarker *)markerPtr;
-    Point2d *srcPtr, *pend;
     Segment2d *segments, *segPtr;
     Point2d p, q;
     Region2d extents;
+    Point2d *outlinePts;
+    int i;
 
     lmPtr->numSegments = 0;
     if (lmPtr->segments != NULL) {
@@ -4035,6 +4408,13 @@ LineMapProc(Marker *markerPtr)
     }
     GraphExtents(markerPtr, &extents);
 
+    outlinePts = Blt_AssertMalloc(markerPtr->numWorldPts * sizeof(Point2d));
+    for (i = 0; i < markerPtr->numWorldPts; i++) {
+        outlinePts[i] = MapPoint(lmPtr->worldPts + i, &lmPtr->axes);
+        outlinePts[i].x += markerPtr->xOffset;
+        outlinePts[i].y += markerPtr->yOffset;
+    }
+    MapArrows(lmPtr, outlinePts);
     /* 
      * Allow twice the number of world coordinates. The line will
      * represented as series of line segments, not one continous polyline.
@@ -4042,34 +4422,25 @@ LineMapProc(Marker *markerPtr)
      * into several disconnected segments.
      */
     segments = Blt_AssertMalloc(markerPtr->numWorldPts * sizeof(Segment2d));
-    srcPtr = markerPtr->worldPts;
-    p = MapPoint(srcPtr, &markerPtr->axes);
-    p.x += markerPtr->xOffset;
-    p.y += markerPtr->yOffset;
-
+    p = outlinePts[0];
     segPtr = segments;
-    for (srcPtr++, pend = markerPtr->worldPts + markerPtr->numWorldPts; 
-         srcPtr < pend; srcPtr++) {
-        Point2d next;
-
-        next = MapPoint(srcPtr, &markerPtr->axes);
-        next.x += markerPtr->xOffset;
-        next.y += markerPtr->yOffset;
-        q = next;
+    for (i = 1; i < markerPtr->numWorldPts; i++) {
+        q = outlinePts[i];
         if (Blt_LineRectClip(&extents, &p, &q)) {
             segPtr->p = p;
             segPtr->q = q;
             segPtr++;
         }
-        p = next;
+        p = q;
     }
+    Blt_Free(outlinePts);
     lmPtr->numSegments = segPtr - segments;
     lmPtr->segments = segments;
     markerPtr->offScreen = (lmPtr->numSegments == 0);
 }
 
 static int
-LinePointProc(Marker *markerPtr, Point2d *samplePtr)
+PointInLineMarkerProc(Marker *markerPtr, Point2d *samplePtr)
 {
     LineMarker *lmPtr = (LineMarker *)markerPtr;
 
@@ -4080,12 +4451,12 @@ LinePointProc(Marker *markerPtr, Point2d *samplePtr)
 /*
  *---------------------------------------------------------------------------
  *
- * LineAreaProc --
+ * AreaInLineMarkerProc --
  *
  *---------------------------------------------------------------------------
  */
 static int
-LineAreaProc(Marker *markerPtr, Region2d *rgnPtr, int enclosed)
+AreaInLineMarkerProc(Marker *markerPtr, Region2d *rgnPtr, int enclosed)
 {
     if (markerPtr->numWorldPts < 2) {
         return FALSE;
@@ -4128,30 +4499,48 @@ LineAreaProc(Marker *markerPtr, Region2d *rgnPtr, int enclosed)
 /*
  *---------------------------------------------------------------------------
  *
- * LineDrawProc --
+ * DrawLineMarkerProc --
  *
  *---------------------------------------------------------------------------
  */
 static void
-LineDrawProc(Marker *markerPtr, Drawable drawable)
+DrawLineMarkerProc(Marker *markerPtr, Drawable drawable)
 {
     LineMarker *lmPtr = (LineMarker *)markerPtr;
+    Graph *graphPtr = markerPtr->obj.graphPtr;
 
     if (lmPtr->numSegments > 0) {
-        Graph *graphPtr = markerPtr->obj.graphPtr;
-
         Blt_DrawSegments2d(graphPtr->display, drawable, lmPtr->gc, 
                 lmPtr->segments, lmPtr->numSegments);
-        if (lmPtr->xor) {               /* Toggle the drawing state */
-            lmPtr->xorState = (lmPtr->xorState == 0);
+    }
+    if (lmPtr->arrowFlags & ARROWS_FIRST) {
+        XPoint points[6];
+        int i;
+
+        for (i = 0; i < 6; i++) {
+            points[i].x = lmPtr->firstArrow[i].x;
+            points[i].y = lmPtr->firstArrow[i].y;
         }
+        XFillPolygon(graphPtr->display, drawable, lmPtr->gc, points, 
+                6, Complex, CoordModeOrigin);
+    }
+    if (lmPtr->arrowFlags & ARROWS_LAST) {
+        XPoint points[6];
+        int i;
+
+        for (i = 0; i < 6; i++) {
+            points[i].x = lmPtr->lastArrow[i].x;
+            points[i].y = lmPtr->lastArrow[i].y;
+        }
+        XFillPolygon(graphPtr->display, drawable, lmPtr->gc, points, 
+                6, Complex, CoordModeOrigin);
     }
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * LineConfigureProc --
+ * ConfigureLineMarkerProc --
  *
  *      This procedure is called to process an objv/objc list, plus the Tk
  *      option database, in order to configure (or reconfigure) a line
@@ -4170,7 +4559,7 @@ LineDrawProc(Marker *markerPtr, Drawable drawable)
  */
 /*ARGSUSED*/
 static int
-LineConfigureProc(Marker *markerPtr)
+ConfigureLineMarkerProc(Marker *markerPtr)
 {
     Graph *graphPtr = markerPtr->obj.graphPtr;
     LineMarker *lmPtr = (LineMarker *)markerPtr;
@@ -4180,68 +4569,78 @@ LineConfigureProc(Marker *markerPtr)
     Drawable drawable;
 
     drawable = Tk_WindowId(graphPtr->tkwin);
-    gcMask = (GCLineWidth | GCLineStyle | GCCapStyle | GCJoinStyle);
-    if (lmPtr->outlineColor != NULL) {
-        gcMask |= GCForeground;
-        gcValues.foreground = lmPtr->outlineColor->pixel;
+    if ((lmPtr->fastRedraw) && (lmPtr->gc != NULL) && (drawable != None)) {
+        /* This effectively erases the old line,*/
+        DrawLineMarkerProc(markerPtr, drawable);
     }
-    if (lmPtr->fillColor != NULL) {
-        gcMask |= GCBackground;
-        gcValues.background = lmPtr->fillColor->pixel;
-    }
-    gcValues.cap_style = lmPtr->capStyle;
-    gcValues.join_style = lmPtr->joinStyle;
-    gcValues.line_width = LineWidth(lmPtr->lineWidth);
-    gcValues.line_style = LineSolid;
-    if (LineIsDashed(lmPtr->dashes)) {
-        gcValues.line_style = 
-            (gcMask & GCBackground) ? LineDoubleDash : LineOnOffDash;
-    }
-    if (lmPtr->xor) {
-        unsigned long pixel;
-        gcValues.function = GXxor;
 
-        gcMask |= GCFunction;
+    lmPtr->fastRedraw = ((lmPtr->xor) && 
+                         (lmPtr->outlineColor == NULL));
+    newGC = NULL;
+    if (lmPtr->fillColor != NULL) {
+        unsigned long bgPixel, fgPixel;
+        
         if (graphPtr->plotBg == NULL) {
-            pixel = WhitePixelOfScreen(Tk_Screen(graphPtr->tkwin));
+            /* The graph's color option may not have been set yet */
+            bgPixel = WhitePixelOfScreen(Tk_Screen(graphPtr->tkwin));
         } else {
-            pixel = Blt_Bg_BorderColor(graphPtr->plotBg)->pixel;
+            bgPixel = Blt_Bg_BorderColor(graphPtr->plotBg)->pixel;
         }
-        if (gcMask & GCBackground) {
-            gcValues.background ^= pixel;
+        fgPixel = lmPtr->fillColor->pixel;
+        gcMask = (GCLineWidth | GCLineStyle | GCForeground | GCBackground |
+                  GCCapStyle | GCJoinStyle);
+        gcValues.foreground = fgPixel;
+        gcValues.background = bgPixel;
+        gcValues.cap_style = lmPtr->capStyle;
+        gcValues.join_style = lmPtr->joinStyle;
+        gcValues.line_style = LineSolid;
+        gcValues.dash_offset = 0;
+        gcValues.line_width = LineWidth(lmPtr->lineWidth);
+        if (lmPtr->outlineColor != NULL) {
+             gcValues.background = lmPtr->outlineColor->pixel;
+        } else if (lmPtr->xor) {
+            gcMask |= GCFunction;
+            gcValues.function = GXxor;
+            gcValues.foreground = fgPixel ^ bgPixel;
+         }
+        if (LineIsDashed(lmPtr->dashes)) {
+            gcValues.line_style = (lmPtr->outlineColor == NULL)
+                ? LineOnOffDash : LineDoubleDash;
         }
-        gcValues.foreground ^= pixel;
-        if (drawable != None) {
-            LineDrawProc(markerPtr, drawable);
+        newGC = Blt_GetPrivateGC(graphPtr->tkwin, gcMask, &gcValues);
+        if (LineIsDashed(lmPtr->dashes)) {
+            Blt_SetDashes(graphPtr->display, newGC, &lmPtr->dashes);
         }
-    }
-    newGC = Blt_GetPrivateGC(graphPtr->tkwin, gcMask, &gcValues);
-    if (LineIsDashed(lmPtr->dashes)) {
-        Blt_SetDashes(graphPtr->display, newGC, &lmPtr->dashes);
     }
     if (lmPtr->gc != NULL) {
         Blt_FreePrivateGC(graphPtr->display, lmPtr->gc);
     }
     lmPtr->gc = newGC;
-    if (lmPtr->xor) {
-        if (drawable != None) {
-            LineMapProc(markerPtr);
-            LineDrawProc(markerPtr, drawable);
-        }
+    
+    if ((lmPtr->fastRedraw) && ((graphPtr->flags & RESET_AXES) == 0)) {
+        MapLineMarkerProc(markerPtr);
+        DrawLineMarkerProc(markerPtr, drawable);
         return TCL_OK;
     }
-    markerPtr->flags |= MAP_ITEM;
-    if (markerPtr->drawUnder) {
-        graphPtr->flags |= CACHE_DIRTY;
+    lmPtr->fastRedraw = FALSE;
+    if (Blt_ConfigModified(markerPtr->classPtr->configSpecs,
+                           "-arrows", "-arrowshape", "-coords",
+                           "-linewidth", "-map*", "-*offset", (char *)NULL)) {
+        markerPtr->flags |= MAP_PENDING;
     }
-    Blt_EventuallyRedrawGraph(graphPtr);
+    lmPtr->flags |= MAP_PENDING;
+    if (lmPtr->drawUnder) {
+        graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+    }
+    graphPtr->flags |= MAP_PENDING;
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * LinePostScriptProc --
+ * LineMarkerToPostScriptProc --
  *
  *      Prints postscript commands to display the connect line.  Dashed
  *      lines need to be handled specially, especially if a background
@@ -4257,17 +4656,19 @@ LineConfigureProc(Marker *markerPtr)
  *---------------------------------------------------------------------------
  */
 static void
-LinePostScriptProc(Marker *markerPtr, Blt_Ps ps)
+LineMarkerToPostScriptProc(Marker *markerPtr, Blt_Ps ps)
 {
     LineMarker *lmPtr = (LineMarker *)markerPtr;
 
     if (lmPtr->numSegments > 0) {
-        Blt_Ps_XSetLineAttributes(ps, lmPtr->outlineColor, 
+
+        Blt_Ps_XSetLineAttributes(ps, lmPtr->fillColor, 
                 lmPtr->lineWidth, &lmPtr->dashes, lmPtr->capStyle,
                 lmPtr->joinStyle);
-        if ((LineIsDashed(lmPtr->dashes)) && (lmPtr->fillColor != NULL)) {
+
+        if ((LineIsDashed(lmPtr->dashes)) && (lmPtr->outlineColor != NULL)) {
             Blt_Ps_Append(ps, "/DashesProc {\n  gsave\n    ");
-            Blt_Ps_XSetBackground(ps, lmPtr->fillColor);
+            Blt_Ps_XSetBackground(ps, lmPtr->outlineColor);
             Blt_Ps_Append(ps, "    ");
             Blt_Ps_XSetDashes(ps, (Blt_Dashes *)NULL);
             Blt_Ps_VarAppend(ps,
@@ -4279,13 +4680,104 @@ LinePostScriptProc(Marker *markerPtr, Blt_Ps ps)
         }
         Blt_Ps_DrawSegments2d(ps, lmPtr->numSegments, lmPtr->segments);
     }
+    if (lmPtr->arrowFlags & ARROWS_FIRST) {
+        Blt_Ps_Polygon(ps, lmPtr->firstArrow, 6);
+        Blt_Ps_Append(ps, "  fill\n");
+    }
+    if (lmPtr->arrowFlags & ARROWS_LAST) {
+        Blt_Ps_Polygon(ps, lmPtr->lastArrow, 6);
+        Blt_Ps_Append(ps, "  fill\n");
+    }
 }
-
 
 /*
  *---------------------------------------------------------------------------
  *
- * PolygonFreeProc --
+ * LineMarkerToPdfProc --
+ *
+ *      Prints PDF commands to display the connect line.  Dashed lines need
+ *      to be handled specially, especially if a background color is
+ *      designated.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+LineMarkerToPdfProc(Marker *markerPtr, Blt_Pdf pdf)
+{
+    LineMarker *lmPtr = (LineMarker *)markerPtr;
+
+    if (lmPtr->numSegments > 0) {
+
+        Blt_Pdf_XSetLineAttributes(pdf, lmPtr->fillColor, 
+                lmPtr->lineWidth, &lmPtr->dashes, lmPtr->capStyle,
+                lmPtr->joinStyle);
+        Blt_Pdf_DrawSegments2d(pdf, lmPtr->numSegments, lmPtr->segments);
+
+        if ((LineIsDashed(lmPtr->dashes)) && (lmPtr->outlineColor != NULL)) {
+            Blt_Pdf_SetFillColor(pdf, lmPtr->outlineColor);
+            Blt_Pdf_Append(pdf, "    ");
+            Blt_Pdf_XSetDashes(pdf, (Blt_Dashes *)NULL);
+            Blt_Pdf_DrawSegments2d(pdf, lmPtr->numSegments, lmPtr->segments);
+        }
+    }
+    if (lmPtr->arrowFlags & ARROWS_FIRST) {
+        Blt_Pdf_Polygon(pdf, 6, lmPtr->firstArrow);
+        Blt_Pdf_Append(pdf, "  b\n");
+    }
+    if (lmPtr->arrowFlags & ARROWS_LAST) {
+        Blt_Pdf_Polygon(pdf, 6, lmPtr->lastArrow);
+        Blt_Pdf_Append(pdf, "  b\n");
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * LineMarkerToSvg --
+ *
+ *      Prints SVG commands to display the connect line.  Dashed lines need
+ *      to be handled specially, especially if a background color is
+ *      designated.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+LineMarkerToSvgProc(Marker *markerPtr, Blt_Svg svg)
+{
+    LineMarker *lmPtr = (LineMarker *)markerPtr;
+
+    if (lmPtr->numSegments > 0) {
+        Blt_Svg_XSetLineAttributes(svg, lmPtr->fillColor, 
+                lmPtr->lineWidth, &lmPtr->dashes, lmPtr->capStyle,
+                lmPtr->joinStyle);
+        Blt_Svg_DrawSegments2d(svg, lmPtr->numSegments, lmPtr->segments);
+
+        if ((LineIsDashed(lmPtr->dashes)) && (lmPtr->outlineColor != NULL)) {
+            Blt_Svg_SetStrokeColor(svg, lmPtr->outlineColor);
+            Blt_Svg_XSetDashes(svg, (Blt_Dashes *)NULL);
+            Blt_Svg_DrawSegments2d(svg, lmPtr->numSegments, lmPtr->segments);
+        }
+    }
+    if (lmPtr->arrowFlags & ARROWS_FIRST) {
+        Blt_Svg_SetFillColor(svg, lmPtr->fillColor);
+        Blt_Svg_Polygon(svg, 6, lmPtr->firstArrow);
+    }
+    if (lmPtr->arrowFlags & ARROWS_LAST) {
+        Blt_Svg_SetFillColor(svg, lmPtr->fillColor);
+        Blt_Svg_Polygon(svg, 6, lmPtr->lastArrow);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FreePolygonMarkerProc --
  *
  *      Release memory and resources allocated for the polygon element.
  *
@@ -4298,7 +4790,7 @@ LinePostScriptProc(Marker *markerPtr, Blt_Ps ps)
  *---------------------------------------------------------------------------
  */
 static void
-PolygonFreeProc(Marker *markerPtr)
+FreePolygonMarkerProc(Marker *markerPtr)
 {
     PolygonMarker *pmPtr = (PolygonMarker *)markerPtr;
     Graph *graphPtr = markerPtr->obj.graphPtr;
@@ -4308,6 +4800,9 @@ PolygonFreeProc(Marker *markerPtr)
     }
     if (pmPtr->outlineGC != NULL) {
         Blt_FreePrivateGC(graphPtr->display, pmPtr->outlineGC);
+    }
+    if (pmPtr->stippleGC != NULL) {
+        Tk_FreeGC(graphPtr->display, pmPtr->stippleGC);
     }
     if (pmPtr->fillPts != NULL) {
         Blt_Free(pmPtr->fillPts);
@@ -4323,7 +4818,7 @@ PolygonFreeProc(Marker *markerPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * PolygonCreateProc --
+ * CreatePolygonMarkerProc --
  *
  *      Allocate memory and initialize methods for the new polygon marker.
  *
@@ -4336,13 +4831,12 @@ PolygonFreeProc(Marker *markerPtr)
  * -------------------------------------------------------------------------- 
  */
 static Marker *
-PolygonCreateProc(void)
+CreatePolygonMarkerProc(void)
 {
     PolygonMarker *pmPtr;
 
     pmPtr = Blt_AssertCalloc(1, sizeof(PolygonMarker));
     pmPtr->classPtr = &polygonMarkerClass;
-    pmPtr->capStyle = CapButt;
     pmPtr->joinStyle = JoinMiter;
     return (Marker *)pmPtr;
 }
@@ -4350,7 +4844,7 @@ PolygonCreateProc(void)
 /*
  *---------------------------------------------------------------------------
  *
- * PolygonConfigureProc --
+ * ConfigurePolygonMarkerProc --
  *
  *      This procedure is called to process an objv/objc list, plus the Tk
  *      option database, in order to configure (or reconfigure) a polygon
@@ -4369,7 +4863,7 @@ PolygonCreateProc(void)
  */
 /*ARGSUSED*/
 static int
-PolygonConfigureProc(Marker *markerPtr)
+ConfigurePolygonMarkerProc(Marker *markerPtr)
 {
     Graph *graphPtr = markerPtr->obj.graphPtr;
     PolygonMarker *pmPtr = (PolygonMarker *)markerPtr;
@@ -4379,94 +4873,105 @@ PolygonConfigureProc(Marker *markerPtr)
     Drawable drawable;
 
     drawable = Tk_WindowId(graphPtr->tkwin);
-    gcMask = (GCLineWidth | GCLineStyle);
-    if (pmPtr->outline.fgColor != NULL) {
-        gcMask |= GCForeground;
-        gcValues.foreground = pmPtr->outline.fgColor->pixel;
-    }
-    if (pmPtr->outline.bgColor != NULL) {
-        gcMask |= GCBackground;
-        gcValues.background = pmPtr->outline.bgColor->pixel;
-    }
-    gcMask |= (GCCapStyle | GCJoinStyle);
-    gcValues.cap_style = pmPtr->capStyle;
-    gcValues.join_style = pmPtr->joinStyle;
-    gcValues.line_style = LineSolid;
-    gcValues.dash_offset = 0;
-    gcValues.line_width = LineWidth(pmPtr->lineWidth);
-    if (LineIsDashed(pmPtr->dashes)) {
-        gcValues.line_style = (pmPtr->outline.bgColor == NULL)
-            ? LineOnOffDash : LineDoubleDash;
-    }
-    if (pmPtr->xor) {
-        unsigned long pixel;
-        gcValues.function = GXxor;
 
-        gcMask |= GCFunction;
-        if (graphPtr->plotBg == NULL) {
-            /* The graph's color option may not have been set yet */
-            pixel = WhitePixelOfScreen(Tk_Screen(graphPtr->tkwin));
-        } else {
-            pixel = Blt_Bg_BorderColor(graphPtr->plotBg)->pixel;
-        }
-        if (gcMask & GCBackground) {
-            gcValues.background ^= pixel;
-        }
-        gcValues.foreground ^= pixel;
-        if (drawable != None) {
-            PolygonDrawProc(markerPtr, drawable);
-        }
-    }
-    newGC = Blt_GetPrivateGC(graphPtr->tkwin, gcMask, &gcValues);
-    if (LineIsDashed(pmPtr->dashes)) {
-        Blt_SetDashes(graphPtr->display, newGC, &pmPtr->dashes);
-    }
-    if (pmPtr->outlineGC != NULL) {
-        Blt_FreePrivateGC(graphPtr->display, pmPtr->outlineGC);
-    }
-    pmPtr->outlineGC = newGC;
+     if ((pmPtr->fastRedraw) && (pmPtr->outlineGC != None)) {
+        /* This effectively erases the old rectangle,*/
+         DrawPolygonMarkerProc(markerPtr, drawable);
+     }
 
-    gcMask = 0;
-    if (pmPtr->fill.fgColor != NULL) {
-        gcMask |= GCForeground;
-        gcValues.foreground = pmPtr->fill.fgColor->pixel;
-    }
-    if (pmPtr->fill.bgColor != NULL) {
-        gcMask |= GCBackground;
-        gcValues.background = pmPtr->fill.bgColor->pixel;
-    }
-    if (pmPtr->stipple != None) {
-        gcValues.stipple = pmPtr->stipple;
-        gcValues.fill_style = (pmPtr->fill.bgColor != NULL)
-            ? FillOpaqueStippled : FillStippled;
-        gcMask |= (GCStipple | GCFillStyle);
-    }
-    newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
-    if (pmPtr->fillGC != NULL) {
-        Tk_FreeGC(graphPtr->display, pmPtr->fillGC);
-    }
-    pmPtr->fillGC = newGC;
+     pmPtr->fastRedraw = ((pmPtr->xor) &&
+                          (pmPtr->fillColor == NULL) &&
+                          (pmPtr->offDashColor == NULL) &&
+                          (pmPtr->stipple == None));
 
-    if ((gcMask == 0) && !(graphPtr->flags & RESET_AXES) && (pmPtr->xor)) {
-        if (drawable != None) {
-            PolygonMapProc(markerPtr);
-            PolygonDrawProc(markerPtr, drawable);
-        }
-        return TCL_OK;
+    newGC = NULL;
+     if (pmPtr->outlineColor != NULL) {
+         unsigned long bgPixel, fgPixel;
+         
+         if (graphPtr->plotBg == NULL) {
+             /* The graph's color option may not have been set yet */
+             bgPixel = WhitePixelOfScreen(Tk_Screen(graphPtr->tkwin));
+         } else {
+             bgPixel = Blt_Bg_BorderColor(graphPtr->plotBg)->pixel;
+         }
+         fgPixel = pmPtr->outlineColor->pixel;
+         gcMask = (GCLineWidth | GCLineStyle | GCForeground | GCBackground |
+                   GCJoinStyle);
+         gcValues.foreground = fgPixel;
+         gcValues.background = bgPixel;
+         gcValues.join_style = pmPtr->joinStyle;
+         gcValues.line_style = LineSolid;
+         gcValues.dash_offset = 0;
+         gcValues.line_width = LineWidth(pmPtr->lineWidth);
+         if (pmPtr->offDashColor != NULL) {
+             gcValues.background = pmPtr->offDashColor->pixel;
+         } else if (pmPtr->xor) {
+             gcMask |= GCFunction;
+             gcValues.function = GXxor;
+             gcValues.foreground = fgPixel ^ bgPixel;
+         }
+         if (LineIsDashed(pmPtr->dashes)) {
+             gcValues.line_style = (pmPtr->offDashColor == NULL)
+                 ? LineOnOffDash : LineDoubleDash;
+         }
+         newGC = Blt_GetPrivateGC(graphPtr->tkwin, gcMask, &gcValues);
+         if (LineIsDashed(pmPtr->dashes)) {
+             Blt_SetDashes(graphPtr->display, newGC, &pmPtr->dashes);
+         }
+     }
+     if (pmPtr->outlineGC != NULL) {
+         Blt_FreePrivateGC(graphPtr->display, pmPtr->outlineGC);
+     }
+     pmPtr->outlineGC = newGC;
+     
+     newGC = NULL;
+     if (pmPtr->fillColor != NULL) {
+         gcMask = GCForeground;
+         gcValues.foreground = pmPtr->fillColor->pixel;
+         newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
+     }
+     if (pmPtr->fillGC != NULL) {
+         Tk_FreeGC(graphPtr->display, pmPtr->fillGC);
+     }
+     pmPtr->fillGC = newGC;
+     
+     newGC = NULL;
+     if (pmPtr->stipple != None) {
+         gcMask = (GCStipple | GCFillStyle | GCForeground);
+         gcValues.background = None;
+         gcValues.foreground = pmPtr->stippleColor->pixel;
+         gcValues.stipple = pmPtr->stipple;
+         gcValues.fill_style = FillStippled;
+         newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
+     }
+     if (pmPtr->stippleGC != NULL) {
+         Tk_FreeGC(graphPtr->display, pmPtr->stippleGC);
+     }
+     pmPtr->stippleGC = newGC;
+     
+     if ((pmPtr->fastRedraw) && !(graphPtr->flags & RESET_AXES)) {
+         MapPolygonMarkerProc(markerPtr);
+         DrawPolygonMarkerProc(markerPtr, drawable);
+         return TCL_OK;
+     }
+     pmPtr->fastRedraw = FALSE;
+     if (Blt_ConfigModified(markerPtr->classPtr->configSpecs,
+                           "-coords", "-linewidth", "-map*", "-*offset",
+                            (char *)NULL)) {
+        markerPtr->flags |= MAP_PENDING;
     }
-    markerPtr->flags |= MAP_ITEM;
-    if (markerPtr->drawUnder) {
-        graphPtr->flags |= CACHE_DIRTY;
-    }
-    graphPtr->flags |= RESET_WORLD;
-    Blt_EventuallyRedrawGraph(graphPtr);
-    return TCL_OK;
+     if (pmPtr->drawUnder) {
+         graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+     }
+     graphPtr->flags |= RESET_WORLD;
+     Blt_Graph_EventuallyRedraw(graphPtr);
+     return TCL_OK;
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * PolygonMapProc --
+ * MapPolygonMarkerProc --
  *
  *      Calculate the layout position for a polygon marker.  Positional
  *      information is saved in the polygon in an array of points
@@ -4478,7 +4983,7 @@ PolygonConfigureProc(Marker *markerPtr)
  *---------------------------------------------------------------------------
  */
 static void
-PolygonMapProc(Marker *markerPtr)
+MapPolygonMarkerProc(Marker *markerPtr)
 {
     PolygonMarker *pmPtr = (PolygonMarker *)markerPtr;
     Point2d *screenPts;
@@ -4524,7 +5029,7 @@ PolygonMapProc(Marker *markerPtr)
     }
     GraphExtents(markerPtr, &extents);
     markerPtr->offScreen = TRUE;
-    if (pmPtr->fill.fgColor != NULL) {  /* Polygon fill required. */
+    {
         Point2d *fillPts;
         int n;
 
@@ -4539,7 +5044,7 @@ PolygonMapProc(Marker *markerPtr)
             markerPtr->offScreen = FALSE;
         }
     }
-    if ((pmPtr->outline.fgColor != NULL) && (pmPtr->lineWidth > 0)) { 
+    if ((pmPtr->outlineColor != NULL) && (pmPtr->lineWidth > 0)) { 
         Segment2d *outlineSegments;
         Segment2d *segPtr;
         Point2d *sp, *send;
@@ -4591,7 +5096,7 @@ GradientCalcProc(ClientData clientData, int x, int y, double *valuePtr)
      * y y 
      */
     graphPtr = elemPtr->obj.graphPtr;
-    point = Blt_InvMap2D(graphPtr, x, y, &elemPtr->axes);
+    point = Blt_Graph_InvMap2D(graphPtr, x, y, &elemPtr->axes);
     rangePtr = &elemPtr->zAxisPtr->dataRange;
     if (elemPtr->zAxisPtr->obj.classId == CID_AXIS_Y) {
         value = point.y;
@@ -4661,13 +5166,13 @@ DrawGradientPolygon(Graph *graphPtr, Drawable drawable,
 #endif
 
 static void
-PolygonDrawProc(Marker *markerPtr, Drawable drawable)
+DrawPolygonMarkerProc(Marker *markerPtr, Drawable drawable)
 {
     Graph *graphPtr = markerPtr->obj.graphPtr;
     PolygonMarker *pmPtr = (PolygonMarker *)markerPtr;
 
     /* Draw polygon fill region */
-    if ((pmPtr->numFillPts > 0) && (pmPtr->fill.fgColor != NULL)) {
+    if (pmPtr->numFillPts > 0) {
         XPoint *dp, *points;
         Point2d *sp, *send;
         
@@ -4682,13 +5187,19 @@ PolygonDrawProc(Marker *markerPtr, Drawable drawable)
             dp->y = (short int)sp->y;
             dp++;
         }
-        XFillPolygon(graphPtr->display, drawable, pmPtr->fillGC, points, 
-                pmPtr->numFillPts, Complex, CoordModeOrigin);
+        if (pmPtr->fillColor != NULL) {
+            XFillPolygon(graphPtr->display, drawable, pmPtr->fillGC, points, 
+                         pmPtr->numFillPts, Complex, CoordModeOrigin);
+        }
+        if (pmPtr->stipple != None) {
+            XFillPolygon(graphPtr->display, drawable, pmPtr->stippleGC, points, 
+                         pmPtr->numFillPts, Complex, CoordModeOrigin);
+        }
         Blt_Free(points);
     }
     /* and then the outline */
     if ((pmPtr->numOutlineSegments > 0) && (pmPtr->lineWidth > 0) && 
-        (pmPtr->outline.fgColor != NULL)) {
+        (pmPtr->outlineColor != NULL)) {
         Blt_DrawSegments2d(graphPtr->display, drawable, pmPtr->outlineGC,
             pmPtr->outlineSegments, pmPtr->numOutlineSegments);
     }
@@ -4696,57 +5207,46 @@ PolygonDrawProc(Marker *markerPtr, Drawable drawable)
 
 
 static void
-PolygonPostScriptProc(Marker *markerPtr, Blt_Ps ps)
+PolygonMarkerToPostScriptProc(Marker *markerPtr, Blt_Ps ps)
 {
     Graph *graphPtr = markerPtr->obj.graphPtr;
     PolygonMarker *pmPtr = (PolygonMarker *)markerPtr;
 
-    if (pmPtr->fill.fgColor != NULL) {
-
-        /*
-         * Options:  fg bg
-         *                      Draw outline only.
-         *           x          Draw solid or stipple.
-         *           x  x       Draw solid or stipple.
-         */
-
-        /* Create a path to use for both the polygon and its outline. */
-        Blt_Ps_Polyline(ps, pmPtr->numFillPts, pmPtr->fillPts);
-
-        /* If the background fill color was specified, draw the polygon in
-         * a solid fashion with that color.  */
-        if (pmPtr->fill.bgColor != NULL) {
-            /* Draw the solid background as the background layer of the
-             * opaque stipple */
-            Blt_Ps_XSetBackground(ps, pmPtr->fill.bgColor);
-            /* Retain the path. We'll need it for the foreground layer. */
-            Blt_Ps_Append(ps, "gsave fill grestore\n");
-        }
-        Blt_Ps_XSetForeground(ps, pmPtr->fill.fgColor);
-        if (pmPtr->stipple != None) {
-            /* Draw the stipple in the foreground color. */
-            Blt_Ps_XSetStipple(ps, graphPtr->display, pmPtr->stipple);
-        } else {
-            Blt_Ps_Append(ps, "fill\n");
-        }
+    /*
+     * Options:  fg bg
+     *                      Draw outline only.
+     *           x          Draw solid or stipple.
+     *           x  x       Draw solid or stipple.
+     */
+    
+    /* Create a path to use for both the polygon and its outline. */
+    Blt_Ps_Polyline(ps, pmPtr->numFillPts, pmPtr->fillPts);
+    
+    /* If the background fill color was specified, draw the polygon in
+     * a solid fashion with that color.  */
+    if (pmPtr->fillColor != NULL) {
+        Blt_Ps_XSetBackground(ps, pmPtr->fillColor);
+        Blt_Ps_Append(ps, "gsave fill grestore\n");
     }
-
+    if (pmPtr->stipple != None) {
+        Blt_Ps_XSetForeground(ps, pmPtr->stippleColor);
+        Blt_Ps_StippleFill(ps, graphPtr->display, pmPtr->stipple);
+    }
     /* Draw the outline in the foreground color.  */
-    if ((pmPtr->lineWidth > 0) && (pmPtr->outline.fgColor != NULL)) {
+    if ((pmPtr->lineWidth > 0) && (pmPtr->outlineColor != NULL)) {
 
         /*  Set up the line attributes.  */
-        Blt_Ps_XSetLineAttributes(ps, pmPtr->outline.fgColor,
-            pmPtr->lineWidth, &pmPtr->dashes, pmPtr->capStyle,
-            pmPtr->joinStyle);
+        Blt_Ps_XSetLineAttributes(ps, pmPtr->outlineColor,
+            pmPtr->lineWidth, &pmPtr->dashes, CapButt, pmPtr->joinStyle);
 
         /*  
          * Define on-the-fly a PostScript macro "DashesProc" that will be
          * executed for each call to the Polygon drawing routine.  If the
          * line isn't dashed, simply make this an empty definition.
          */
-        if ((pmPtr->outline.bgColor != NULL) && (LineIsDashed(pmPtr->dashes))) {
+        if ((pmPtr->offDashColor != NULL) && (LineIsDashed(pmPtr->dashes))) {
             Blt_Ps_Append(ps, "/DashesProc {\ngsave\n    ");
-            Blt_Ps_XSetBackground(ps, pmPtr->outline.bgColor);
+            Blt_Ps_XSetBackground(ps, pmPtr->offDashColor);
             Blt_Ps_Append(ps, "    ");
             Blt_Ps_XSetDashes(ps, (Blt_Dashes *)NULL);
             Blt_Ps_Append(ps, "stroke\n  grestore\n} def\n");
@@ -4758,15 +5258,136 @@ PolygonPostScriptProc(Marker *markerPtr, Blt_Ps ps)
     }
 }
 
+/* 
+ *     Fill color Outline color   Stipple
+ *     fg   bg    fg  bg
+ *     no   no    no  no          no              Invisible
+ *     no   no    no  no          yes             Invisible
+ *     yes  no    no  no          no              Solid, no outline.
+ *     yes  no    no  no          yes             Stipple see thru, no outline.
+ *     yes  yes   no  no          no              Solid, no outline.
+ *     yes  yes   no  no          yes             Stipple 2 colors, no outline.
+ *     yes  yes   yes no          no              Solid + outline (dashed)
+ *     yes  yes   yes no          yes             Stipple 2 color + outline 
+ *                                                (dashed)
+ *     yes  yes   yes yes         no              Solid + outline (2 color)
+ *     yes  yes   yes yes         yes             Stipple 2 color + 2 color line
+ */     
+static void
+PolygonMarkerToPdfProc(Marker *markerPtr, Blt_Pdf pdf)
+{
+    Graph *graphPtr = markerPtr->obj.graphPtr;
+    PolygonMarker *pmPtr = (PolygonMarker *)markerPtr;
+
+    if ((pmPtr->fillColor == NULL) && (pmPtr->outlineColor == NULL)) {
+        return;                         /* Invisible marker. */
+    }
+    if (pmPtr->fillColor != NULL) {
+        Blt_Pdf_Append(pdf, "% Polygon marker filled background\n");
+        /* Solid fill background. */
+        Blt_Pdf_SetFillColor(pdf, pmPtr->fillColor);
+        Blt_Pdf_Polyline(pdf, pmPtr->numFillPts, pmPtr->fillPts);
+        Blt_Pdf_Append(pdf, "f\n");
+    }
+    if (pmPtr->stipple != None) {
+        Blt_Pdf_Append(pdf, "% Polygon marker filled foreground\n");
+        Blt_Pdf_SetStipple(pdf, graphPtr->display, pmPtr->stipple,
+                           pmPtr->stippleColor);
+        Blt_Pdf_Polyline(pdf, pmPtr->numFillPts, pmPtr->fillPts);
+        Blt_Pdf_Append(pdf, "  b\n");
+    }
+    /* Draw the outline in the foreground color.  */
+    if ((pmPtr->lineWidth > 0) && (pmPtr->numOutlineSegments > 0)) {
+        Blt_Pdf_Append(pdf, "% Polygon marker outline\n");
+        Blt_Pdf_XSetLineWidth(pdf, pmPtr->lineWidth);
+        Blt_Pdf_XSetJoinStyle(pdf, pmPtr->joinStyle);
+        if (pmPtr->offDashColor != NULL) {
+            Blt_Pdf_SetStrokeColor(pdf, pmPtr->offDashColor);
+            Blt_Pdf_XSetDashes(pdf, NULL);
+            Blt_Pdf_DrawSegments2d(pdf, pmPtr->numOutlineSegments,
+                pmPtr->outlineSegments);
+            Blt_Pdf_Format(pdf, "  s\n");
+        }
+        if (pmPtr->outlineColor != NULL) {
+            Blt_Pdf_SetStrokeColor(pdf, pmPtr->outlineColor);
+            Blt_Pdf_XSetDashes(pdf, &pmPtr->dashes);
+            Blt_Pdf_DrawSegments2d(pdf, pmPtr->numOutlineSegments,
+                pmPtr->outlineSegments);
+            Blt_Pdf_Format(pdf, "  s\n");
+        }            
+    }
+}
+
+/* 
+ *     Fill color Outline color   Stipple
+ *     fg   bg    fg  bg
+ *     no   no    no  no          no              Invisible
+ *     no   no    no  no          yes             Invisible
+ *     yes  no    no  no          no              Solid, no outline.
+ *     yes  no    no  no          yes             Stipple see thru, no outline.
+ *     yes  yes   no  no          no              Solid, no outline.
+ *     yes  yes   no  no          yes             Stipple 2 colors, no outline.
+ *     yes  yes   yes no          no              Solid + outline (dashed)
+ *     yes  yes   yes no          yes             Stipple 2 color + outline 
+ *                                                (dashed)
+ *     yes  yes   yes yes         no              Solid + outline (2 color)
+ *     yes  yes   yes yes         yes             Stipple 2 color + 2 color line
+ */     
+static void
+PolygonMarkerToSvgProc(Marker *markerPtr, Blt_Svg svg)
+{
+    Graph *graphPtr = markerPtr->obj.graphPtr;
+    PolygonMarker *pmPtr = (PolygonMarker *)markerPtr;
+
+    if ((pmPtr->fillColor == NULL) && (pmPtr->outlineColor == NULL)) {
+        return;                         /* Invisible marker. */
+    }
+    if (pmPtr->fillColor != NULL) {
+        Blt_Svg_Append(svg, "<!-- Polygon marker filled background -->\n");
+        /* Solid fill background. */
+        Blt_Svg_SetFillColor(svg, pmPtr->fillColor);
+        Blt_Svg_Polygon(svg, pmPtr->numFillPts, pmPtr->fillPts);
+    }
+    if (pmPtr->stipple != None) {
+        double x1, y1, x2, y2;
+        
+        Blt_Svg_Append(svg, "<!-- Polygon marker filled foreground -->\n");
+        Blt_GetPolygonBoundingBox(pmPtr->fillPts, pmPtr->numFillPts, &x1, &y1,
+                &x2, &y2);
+        Blt_Svg_SetFillColor(svg, pmPtr->stippleColor);
+        Blt_Svg_SetStipple(svg, graphPtr->display, pmPtr->stipple,
+                           x1, y1, x2-x2, y2-y1);
+        Blt_Svg_Polygon(svg, pmPtr->numFillPts, pmPtr->fillPts);
+    }
+    /* Draw the outline in the foreground color.  */
+    if ((pmPtr->lineWidth > 0) && (pmPtr->numOutlineSegments > 0)) {
+        Blt_Svg_Append(svg, "<!-- Polygon marker outline -->\n");
+        Blt_Svg_XSetLineWidth(svg, pmPtr->lineWidth);
+        Blt_Svg_XSetJoinStyle(svg, pmPtr->joinStyle);
+        if (pmPtr->offDashColor != NULL) {
+            Blt_Svg_SetStrokeColor(svg, pmPtr->offDashColor);
+            Blt_Svg_XSetDashes(svg, NULL);
+            Blt_Svg_DrawSegments2d(svg, pmPtr->numOutlineSegments,
+                pmPtr->outlineSegments);
+        }
+        if (pmPtr->outlineColor != NULL) {
+            Blt_Svg_SetStrokeColor(svg, pmPtr->outlineColor);
+            Blt_Svg_XSetDashes(svg, &pmPtr->dashes);
+            Blt_Svg_DrawSegments2d(svg, pmPtr->numOutlineSegments,
+                pmPtr->outlineSegments);
+        }            
+    }
+}
+
 /*
  *---------------------------------------------------------------------------
  *
- * PolygonPointProc --
+ * PointInPolygonMarkerProc --
  *
  *---------------------------------------------------------------------------
  */
 static int
-PolygonPointProc(Marker *markerPtr, Point2d *samplePtr)
+PointInPolygonMarkerProc(Marker *markerPtr, Point2d *samplePtr)
 {
     PolygonMarker *pmPtr = (PolygonMarker *)markerPtr;
 
@@ -4780,12 +5401,12 @@ PolygonPointProc(Marker *markerPtr, Point2d *samplePtr)
 /*
  *---------------------------------------------------------------------------
  *
- * PolygonAreaProc --
+ * AreaInPolygonMarkerProc --
  *
  *---------------------------------------------------------------------------
  */
 static int
-PolygonAreaProc(Marker *markerPtr, Region2d *regionPtr, int enclosed)
+AreaInPolygonMarkerProc(Marker *markerPtr, Region2d *regionPtr, int enclosed)
 {
     PolygonMarker *pmPtr = (PolygonMarker *)markerPtr;
     
@@ -4800,7 +5421,7 @@ PolygonAreaProc(Marker *markerPtr, Region2d *regionPtr, int enclosed)
 /*
  *---------------------------------------------------------------------------
  *
- * RectangleFreeProc --
+ * FreeRectangleMarkerProc --
  *
  *      Release memory and resources allocated for the rectangle element.
  *
@@ -4813,23 +5434,26 @@ PolygonAreaProc(Marker *markerPtr, Region2d *regionPtr, int enclosed)
  *---------------------------------------------------------------------------
  */
 static void
-RectangleFreeProc(Marker *basePtr)
+FreeRectangleMarkerProc(Marker *markerPtr)
 {
-    RectangleMarker *markerPtr = (RectangleMarker *)basePtr;
-    Graph *graphPtr = basePtr->obj.graphPtr;
+    RectangleMarker *rmPtr = (RectangleMarker *)markerPtr;
+    Graph *graphPtr = markerPtr->obj.graphPtr;
 
-    if (markerPtr->fillGC != NULL) {
-        Tk_FreeGC(graphPtr->display, markerPtr->fillGC);
+    if (rmPtr->fillGC != NULL) {
+        Tk_FreeGC(graphPtr->display, rmPtr->fillGC);
     }
-    if (markerPtr->outlineGC != NULL) {
-        Blt_FreePrivateGC(graphPtr->display, markerPtr->outlineGC);
+    if (rmPtr->outlineGC != NULL) {
+        Blt_FreePrivateGC(graphPtr->display, rmPtr->outlineGC);
+    }
+    if (rmPtr->stippleGC != NULL) {
+        Tk_FreeGC(graphPtr->display, rmPtr->stippleGC);
     }
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * RectangleCreateProc --
+ * CreateRectangleMarkerProc --
  *
  *      Allocate memory and initialize methods for the new rectangle marker.
  *
@@ -4842,21 +5466,37 @@ RectangleFreeProc(Marker *basePtr)
  * -------------------------------------------------------------------------- 
  */
 static Marker *
-RectangleCreateProc(void)
+CreateRectangleMarkerProc(void)
 {
-    RectangleMarker *markerPtr;
+    RectangleMarker *rmPtr;
 
-    markerPtr = Blt_AssertCalloc(1, sizeof(RectangleMarker));
-    markerPtr->classPtr = &rectangleMarkerClass;
-    markerPtr->capStyle = CapButt;
-    markerPtr->joinStyle = JoinMiter;
-    return (Marker *)markerPtr;
+    rmPtr = Blt_AssertCalloc(1, sizeof(RectangleMarker));
+    rmPtr->classPtr = &rectangleMarkerClass;
+    rmPtr->joinStyle = JoinMiter;
+    return (Marker *)rmPtr;
+}
+
+static void
+DrawRectangleMarker(Marker *markerPtr, Drawable drawable)
+{
+    Graph *graphPtr;
+    RectangleMarker *rmPtr = (RectangleMarker *)markerPtr;
+
+    if ((rmPtr->numWorldPts != 2) && (rmPtr->offScreen)) {
+        return;
+    }
+    graphPtr = rmPtr->obj.graphPtr;
+    if ((rmPtr->numOutlineSegments > 0) && (rmPtr->lineWidth > 0) && 
+        (rmPtr->outlineColor != NULL)) {
+        Blt_DrawSegments2d(graphPtr->display, drawable, rmPtr->outlineGC,
+            rmPtr->outlineSegments, rmPtr->numOutlineSegments);
+    }
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * RectangleConfigureProc --
+ * ConfigureRectangleMarkerProc --
  *
  *      This procedure is called to process an objv/objc list, plus the Tk
  *      option database, in order to configure (or reconfigure) a rectangle
@@ -4875,105 +5515,117 @@ RectangleCreateProc(void)
  */
 /*ARGSUSED*/
 static int
-RectangleConfigureProc(Marker *basePtr)
+ConfigureRectangleMarkerProc(Marker *markerPtr)
 {
     Graph *graphPtr;
-    RectangleMarker *markerPtr = (RectangleMarker *)basePtr;
+    RectangleMarker *rmPtr = (RectangleMarker *)markerPtr;
     GC newGC;
     XGCValues gcValues;
     unsigned long gcMask;
     Drawable drawable;
-
-    graphPtr = markerPtr->obj.graphPtr;
+    
+    graphPtr = rmPtr->obj.graphPtr;
     drawable = Tk_WindowId(graphPtr->tkwin);
-    gcMask = (GCLineWidth | GCLineStyle);
-    if (markerPtr->outline.fgColor != NULL) {
-        gcMask |= GCForeground;
-        gcValues.foreground = markerPtr->outline.fgColor->pixel;
-    }
-    if (markerPtr->outline.bgColor != NULL) {
-        gcMask |= GCBackground;
-        gcValues.background = markerPtr->outline.bgColor->pixel;
-    }
-    gcMask |= (GCCapStyle | GCJoinStyle);
-    gcValues.cap_style = markerPtr->capStyle;
-    gcValues.join_style = markerPtr->joinStyle;
-    gcValues.line_style = LineSolid;
-    gcValues.dash_offset = 0;
-    gcValues.line_width = LineWidth(markerPtr->lineWidth);
-    if (LineIsDashed(markerPtr->dashes)) {
-        gcValues.line_style = (markerPtr->outline.bgColor == NULL)
-            ? LineOnOffDash : LineDoubleDash;
-    }
-    if (markerPtr->xor) {
-        unsigned long pixel;
-        gcValues.function = GXxor;
 
-        gcMask |= GCFunction;
+    if ((rmPtr->fastRedraw) && (rmPtr->outlineGC != None)) {
+        /* This effectively erases the old rectangle,*/
+        DrawRectangleMarker(markerPtr, drawable);
+    }
+
+    rmPtr->fastRedraw = ((rmPtr->xor) &&
+                         (rmPtr->fillColor == NULL) &&
+                         (rmPtr->offDashColor == NULL) &&
+                         (rmPtr->stipple == None));
+
+    newGC = NULL;
+    if (rmPtr->outlineColor != NULL) {
+        unsigned long bgPixel, fgPixel;
+
         if (graphPtr->plotBg == NULL) {
             /* The graph's color option may not have been set yet */
-            pixel = WhitePixelOfScreen(Tk_Screen(graphPtr->tkwin));
+            bgPixel = WhitePixelOfScreen(Tk_Screen(graphPtr->tkwin));
         } else {
-            pixel = Blt_Bg_BorderColor(graphPtr->plotBg)->pixel;
+            bgPixel = Blt_Bg_BorderColor(graphPtr->plotBg)->pixel;
         }
-        if (gcMask & GCBackground) {
-            gcValues.background ^= pixel;
+        fgPixel = rmPtr->outlineColor->pixel;
+        gcMask = (GCForeground | GCBackground | GCLineWidth |
+                  GCLineStyle | GCJoinStyle);
+        gcValues.background = bgPixel;
+        gcValues.foreground = fgPixel;
+        if (rmPtr->offDashColor != NULL) {
+            gcValues.background = rmPtr->offDashColor->pixel;
+        } else if (rmPtr->xor) {
+            gcMask |= GCFunction;
+            gcValues.function = GXxor;
+            gcValues.background = bgPixel;
+            gcValues.foreground = fgPixel ^ bgPixel;
         }
-        gcValues.foreground ^= pixel;
-        if (drawable != None) {
-            RectangleDrawProc(basePtr, drawable);
+        gcValues.join_style = rmPtr->joinStyle;
+        gcValues.line_style = LineSolid;
+        gcValues.dash_offset = 0;
+        gcValues.line_width = LineWidth(rmPtr->lineWidth);
+        if (LineIsDashed(rmPtr->dashes)) {
+            gcValues.line_style = (rmPtr->offDashColor == NULL)
+                ? LineOnOffDash : LineDoubleDash;
+        }
+        newGC = Blt_GetPrivateGC(graphPtr->tkwin, gcMask, &gcValues);
+        if (LineIsDashed(rmPtr->dashes)) {
+            Blt_SetDashes(graphPtr->display, newGC, &rmPtr->dashes);
         }
     }
-    newGC = Blt_GetPrivateGC(graphPtr->tkwin, gcMask, &gcValues);
-    if (LineIsDashed(markerPtr->dashes)) {
-        Blt_SetDashes(graphPtr->display, newGC, &markerPtr->dashes);
+    if (rmPtr->outlineGC != NULL) {
+        Blt_FreePrivateGC(graphPtr->display, rmPtr->outlineGC);
     }
-    if (markerPtr->outlineGC != NULL) {
-        Blt_FreePrivateGC(graphPtr->display, markerPtr->outlineGC);
-    }
-    markerPtr->outlineGC = newGC;
+    rmPtr->outlineGC = newGC;
 
-    gcMask = 0;
-    if (markerPtr->fill.fgColor != NULL) {
-        gcMask |= GCForeground;
-        gcValues.foreground = markerPtr->fill.fgColor->pixel;
+    newGC = NULL;
+    if (rmPtr->fillColor != NULL) {
+        gcMask = GCForeground;
+        gcValues.foreground = rmPtr->fillColor->pixel;
+        newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
     }
-    if (markerPtr->fill.bgColor != NULL) {
-        gcMask |= GCBackground;
-        gcValues.background = markerPtr->fill.bgColor->pixel;
+    if (rmPtr->fillGC != NULL) {
+        Tk_FreeGC(graphPtr->display, rmPtr->fillGC);
     }
-    if (markerPtr->stipple != None) {
-        gcValues.stipple = markerPtr->stipple;
-        gcValues.fill_style = (markerPtr->fill.bgColor != NULL)
-            ? FillOpaqueStippled : FillStippled;
-        gcMask |= (GCStipple | GCFillStyle);
-    }
-    newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
-    if (markerPtr->fillGC != NULL) {
-        Tk_FreeGC(graphPtr->display, markerPtr->fillGC);
-    }
-    markerPtr->fillGC = newGC;
+    rmPtr->fillGC = newGC;
 
-    if ((gcMask == 0) && !(graphPtr->flags & RESET_AXES) && (markerPtr->xor)) {
-        if (drawable != None) {
-            RectangleMapProc(basePtr);
-            RectangleDrawProc(basePtr, drawable);
-        }
+    newGC = NULL;
+    if (rmPtr->stipple != None) {
+        gcMask = (GCStipple | GCFillStyle| GCForeground);
+        gcValues.background = None;
+        gcValues.foreground = rmPtr->stippleColor->pixel;
+        gcValues.stipple = rmPtr->stipple;
+        gcValues.fill_style = FillStippled;
+        newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
+    }
+    if (rmPtr->stippleGC != NULL) {
+        Tk_FreeGC(graphPtr->display, rmPtr->stippleGC);
+    }
+    rmPtr->stippleGC = newGC;
+
+    if ((rmPtr->fastRedraw) && ((graphPtr->flags & RESET_AXES) == 0)) {
+        MapRectangleMarkerProc(markerPtr);
+        DrawRectangleMarker(markerPtr, drawable);
         return TCL_OK;
     }
-    basePtr->flags |= MAP_ITEM;
-    if (basePtr->drawUnder) {
-        graphPtr->flags |= CACHE_DIRTY;
+    if (Blt_ConfigModified(markerPtr->classPtr->configSpecs,
+                           "-coords", "-linewidth", "-map*", "-*offset",
+                           (char *)NULL)) {
+        markerPtr->flags |= MAP_PENDING;
     }
-    graphPtr->flags |= RESET_WORLD;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    rmPtr->flags |= MAP_PENDING;
+    if (rmPtr->drawUnder) {
+        graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+    }
+    graphPtr->flags |= MAP_PENDING;
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * RectangleMapProc --
+ * MapRectangleMarkerProc --
  *
  *      Calculate the layout position for a rectangle marker.  Positional
  *      information is saved in the rectangle in an array of points
@@ -4985,83 +5637,81 @@ RectangleConfigureProc(Marker *basePtr)
  *---------------------------------------------------------------------------
  */
 static void
-RectangleMapProc(Marker *basePtr)
+MapRectangleMarkerProc(Marker *markerPtr)
 {
-    RectangleMarker *markerPtr = (RectangleMarker *)basePtr;
+    RectangleMarker *rmPtr = (RectangleMarker *)markerPtr;
     Region2d extents;
 
-    if (basePtr->numWorldPts != 2) {
+    if (rmPtr->numWorldPts != 2) {
         return;                         /* Too few points */
     }
-    markerPtr->corner1 = MapPoint(markerPtr->worldPts,     &markerPtr->axes);
-    markerPtr->corner2 = MapPoint(markerPtr->worldPts + 1, &markerPtr->axes);
+    rmPtr->corner1 = MapPoint(rmPtr->worldPts,     &rmPtr->axes);
+    rmPtr->corner2 = MapPoint(rmPtr->worldPts + 1, &rmPtr->axes);
 
-    if (markerPtr->corner1.x > markerPtr->corner2.x) {
-        SWAP(markerPtr->corner1.x, markerPtr->corner2.x);
+    if (rmPtr->corner1.x > rmPtr->corner2.x) {
+        SWAP(rmPtr->corner1.x, rmPtr->corner2.x);
     }
-    if (markerPtr->corner1.y > markerPtr->corner2.y) {
-        SWAP(markerPtr->corner1.y, markerPtr->corner2.y);
+    if (rmPtr->corner1.y > rmPtr->corner2.y) {
+        SWAP(rmPtr->corner1.y, rmPtr->corner2.y);
     }
-    GraphExtents(basePtr, &extents);
+    GraphExtents(markerPtr, &extents);
 
-    markerPtr->offScreen = FALSE;
-    if ((markerPtr->outline.fgColor != NULL) && (markerPtr->lineWidth > 0)) { 
+    rmPtr->offScreen = FALSE;
+    if (rmPtr->lineWidth > 0) { 
         Segment2d *s;
 
-        s = markerPtr->outlineSegments;
+        s = rmPtr->outlineSegments;
         /* AB x1, y1 --> x1, y2 */
-        s->p.x = markerPtr->corner1.x;
-        s->p.y = markerPtr->corner1.y;
-        s->q.x = markerPtr->corner1.x;
-        s->q.y = markerPtr->corner2.y;
+        s->p.x = rmPtr->corner1.x;
+        s->p.y = rmPtr->corner1.y;
+        s->q.x = rmPtr->corner1.x;
+        s->q.y = rmPtr->corner2.y;
         if (Blt_LineRectClip(&extents, &s->p, &s->q)) {
             s++;
         }
         /* BC x1, y2 --> x2, y2 */
-        s->p.x = markerPtr->corner1.x;
-        s->p.y = markerPtr->corner2.y;
-        s->q.x = markerPtr->corner2.x;
-        s->q.y = markerPtr->corner2.y;
+        s->p.x = rmPtr->corner1.x;
+        s->p.y = rmPtr->corner2.y;
+        s->q.x = rmPtr->corner2.x;
+        s->q.y = rmPtr->corner2.y;
         if (Blt_LineRectClip(&extents, &s->p, &s->q)) {
             s++;
         }
         /* CD x2, y2 --> x2, y1 */
-        s->p.x = markerPtr->corner2.x;
-        s->p.y = markerPtr->corner2.y;
-        s->q.x = markerPtr->corner2.x;
-        s->q.y = markerPtr->corner1.y;
+        s->p.x = rmPtr->corner2.x;
+        s->p.y = rmPtr->corner2.y;
+        s->q.x = rmPtr->corner2.x;
+        s->q.y = rmPtr->corner1.y;
         if (Blt_LineRectClip(&extents, &s->p, &s->q)) {
             s++;
         }
         /* DA x2, y1 --> x1, y1 */
-        s->p.x = markerPtr->corner2.x;
-        s->p.y = markerPtr->corner1.y;
-        s->q.x = markerPtr->corner1.x;
-        s->q.y = markerPtr->corner1.y;
+        s->p.x = rmPtr->corner2.x;
+        s->p.y = rmPtr->corner1.y;
+        s->q.x = rmPtr->corner1.x;
+        s->q.y = rmPtr->corner1.y;
         if (Blt_LineRectClip(&extents, &s->p, &s->q)) {
             s++;
         }
-        markerPtr->numOutlineSegments = s - markerPtr->outlineSegments;
-        if (markerPtr->numOutlineSegments > 0) {
-            markerPtr->offScreen = FALSE;
+        rmPtr->numOutlineSegments = s - rmPtr->outlineSegments;
+        if (rmPtr->numOutlineSegments > 0) {
+            rmPtr->offScreen = FALSE;
         }
     }
-    if (markerPtr->fill.fgColor != NULL) {  /* Rectangle fill required. */
-        if (markerPtr->corner1.x < extents.left) {
-            markerPtr->corner1.x = extents.left;
-        }
-        if (markerPtr->corner2.x > extents.right) {
-            markerPtr->corner2.x = extents.right;
-        }
-        if (markerPtr->corner1.y < extents.top) {
-            markerPtr->corner1.y = extents.top;
-        }
-        if (markerPtr->corner2.y > extents.bottom) {
-            markerPtr->corner2.y = extents.bottom;
-        }
-        markerPtr->fillPts[0] = markerPtr->corner1;
-        markerPtr->fillPts[1] = markerPtr->corner2;
+    if (rmPtr->corner1.x < extents.left) {
+        rmPtr->corner1.x = extents.left;
     }
+    if (rmPtr->corner2.x > extents.right) {
+        rmPtr->corner2.x = extents.right;
+    }
+    if (rmPtr->corner1.y < extents.top) {
+        rmPtr->corner1.y = extents.top;
+    }
+    if (rmPtr->corner2.y > extents.bottom) {
+        rmPtr->corner2.y = extents.bottom;
+    }
+    rmPtr->fillPts[0] = rmPtr->corner1;
+    rmPtr->fillPts[1] = rmPtr->corner2;
 }
 
 #ifdef notdef
@@ -5070,7 +5720,7 @@ static int
 GradientCalcProc(ClientData clientData, int x, int y, double *valuePtr)
 {
     Graph *graphPtr;
-    RectangleMarker *markerPtr = clientData;
+    RectangleMarker *rmPtr = clientData;
     double value;
     Point2d point;
     AxisRange *rangePtr;
@@ -5081,7 +5731,7 @@ GradientCalcProc(ClientData clientData, int x, int y, double *valuePtr)
      * y y 
      */
     graphPtr = elemPtr->obj.graphPtr;
-    point = Blt_InvMap2D(graphPtr, x, y, &elemPtr->axes);
+    point = Blt_Graph_InvMap2D(graphPtr, x, y, &elemPtr->axes);
     rangePtr = &elemPtr->zAxisPtr->dataRange;
     if (elemPtr->zAxisPtr->obj.classId == CID_AXIS_Y) {
         value = point.y;
@@ -5106,7 +5756,7 @@ GradientCalcProc(ClientData clientData, int x, int y, double *valuePtr)
  */
 static void
 DrawGradientRectangle(Graph *graphPtr, Drawable drawable,
-                    RectangleMarker *markerPtr, int n, XPoint *points)
+                    RectangleMarker *rmPtr, int n, XPoint *points)
 {
     Blt_PaintBrush brush;
     Blt_Painter painter;
@@ -5119,7 +5769,7 @@ DrawGradientRectangle(Graph *graphPtr, Drawable drawable,
     if (n < 3) {
         return;                         /* Not enough points for rectangle */
     }
-    if (markerPtr->palette == NULL) {
+    if (rmPtr->palette == NULL) {
         return;                         /* No palette defined. */
     }
     /* Grab the rectangular background that covers the rectangle. */
@@ -5140,8 +5790,8 @@ DrawGradientRectangle(Graph *graphPtr, Drawable drawable,
     
     brush = Blt_NewLinearGradientBrush();
     Blt_SetBrushOrigin(brush, -x1, -y1);
-    Blt_SetLinearGradientBrushPalette(brush, markerPtr->palette);
-    Blt_SetLinearGradientBrushCalcProc(brush, GradientCalcProc, markerPtr);
+    Blt_SetLinearGradientBrushPalette(brush, rmPtr->palette);
+    Blt_SetLinearGradientBrushCalcProc(brush, GradientCalcProc, rmPtr);
     Blt_PaintRectangle(bg, n, vertices, brush);
     Blt_FreeBrush(brush);
     Blt_Free(vertices);
@@ -5151,142 +5801,927 @@ DrawGradientRectangle(Graph *graphPtr, Drawable drawable,
 }
 #endif
 
-static void
-RectangleDrawProc(Marker *basePtr, Drawable drawable)
-{
-    Graph *graphPtr = basePtr->obj.graphPtr;
-    RectangleMarker *markerPtr = (RectangleMarker *)basePtr;
 
-    if (markerPtr->numWorldPts != 2) {
+static void
+DrawRectangleMarkerProc(Marker *markerPtr, Drawable drawable)
+{
+    Graph *graphPtr;
+    RectangleMarker *rmPtr = (RectangleMarker *)markerPtr;
+    int x, y, w, h;
+
+    if (rmPtr->numWorldPts != 2) {
         return;
     }
-    if (markerPtr->fill.fgColor != NULL) {
-        int x, y, w, h;
+    graphPtr = rmPtr->obj.graphPtr;
         
-        x = (int)markerPtr->fillPts[0].x;
-        y = (int)markerPtr->fillPts[0].y;
-        w = (int)(markerPtr->fillPts[1].x - markerPtr->fillPts[0].x);
-        h = (int)(markerPtr->fillPts[1].y - markerPtr->fillPts[0].y);
-        if ((w > 0) && (h > 0)) {
-            XFillRectangle(graphPtr->display, drawable, markerPtr->fillGC,
+    x = (int)rmPtr->fillPts[0].x;
+    y = (int)rmPtr->fillPts[0].y;
+    w = (int)(rmPtr->fillPts[1].x - rmPtr->fillPts[0].x);
+    h = (int)(rmPtr->fillPts[1].y - rmPtr->fillPts[0].y);
+
+    if ((w > 0) && (h > 0)) {
+        if (rmPtr->fillColor != NULL) {
+            XFillRectangle(graphPtr->display, drawable, rmPtr->fillGC,
+                           x, y, w, h);
+        }
+        if (rmPtr->stipple != None) {
+            XFillRectangle(graphPtr->display, drawable, rmPtr->stippleGC,
                            x, y, w, h);
         }
     }
-    if ((markerPtr->numOutlineSegments > 0) && (markerPtr->lineWidth > 0) && 
-        (markerPtr->outline.fgColor != NULL)) {
-        Blt_DrawSegments2d(graphPtr->display, drawable, markerPtr->outlineGC,
-            markerPtr->outlineSegments, markerPtr->numOutlineSegments);
+    if ((rmPtr->numOutlineSegments > 0) && (rmPtr->lineWidth > 0) && 
+        (rmPtr->outlineColor != NULL)) {
+        Blt_DrawSegments2d(graphPtr->display, drawable, rmPtr->outlineGC,
+            rmPtr->outlineSegments, rmPtr->numOutlineSegments);
     }
 }
 
-
 static void
-RectanglePostScriptProc(Marker *basePtr, Blt_Ps ps)
+RectangleMarkerToPostScriptProc(Marker *markerPtr, Blt_Ps ps)
 {
-    Graph *graphPtr = basePtr->obj.graphPtr;
-    RectangleMarker *markerPtr = (RectangleMarker *)basePtr;
+    Graph *graphPtr = markerPtr->obj.graphPtr;
+    RectangleMarker *rmPtr = (RectangleMarker *)markerPtr;
 
-    if ((markerPtr->numWorldPts != 2) || (markerPtr->offScreen)) {
+    if ((rmPtr->numWorldPts != 2) || (rmPtr->offScreen)) {
         return;
     }
-    if (markerPtr->fill.fgColor != NULL) {
-
-        /*
-         * Options:  fg bg
-         *                      Draw outline only.
-         *           x          Draw solid or stipple.
-         *           x  x       Draw solid or stipple.
-         */
-
-        /* Create a path to use for both the rectangle and its outline. */
-        Blt_Ps_Rectangle2(ps, markerPtr->fillPts[0].x, markerPtr->fillPts[0].y,
-                markerPtr->fillPts[1].x, markerPtr->fillPts[1].y);
-
-        /* If the background fill color was specified, draw the rectangle in
-         * a solid fashion with that color.  */
-        if (markerPtr->fill.bgColor != NULL) {
-            /* Draw the solid background as the background layer of the
-             * opaque stipple */
-            Blt_Ps_XSetBackground(ps, markerPtr->fill.bgColor);
-            /* Retain the path. We'll need it for the foreground layer. */
-            Blt_Ps_Append(ps, "gsave fill grestore\n");
-        }
-        Blt_Ps_XSetForeground(ps, markerPtr->fill.fgColor);
-        if (markerPtr->stipple != None) {
-            /* Draw the stipple in the foreground color. */
-            Blt_Ps_XSetStipple(ps, graphPtr->display, markerPtr->stipple);
-        } else {
-            Blt_Ps_Append(ps, "fill\n");
-        }
+    /*
+     * Options:  fg bg
+     *                      Draw outline only.
+     *           x          Draw solid or stipple.
+     *           x  x       Draw solid or stipple.
+     */
+    
+    /* Create a path to use for both the rectangle and its outline. */
+    Blt_Ps_Rectangle2(ps, rmPtr->fillPts[0].x, rmPtr->fillPts[0].y,
+                      rmPtr->fillPts[1].x, rmPtr->fillPts[1].y);
+    
+    if (rmPtr->fillColor != NULL) {
+        /* If the background fill color was specified, draw the rectangle
+         * in a solid fashion with that color.  */
+        Blt_Ps_XSetBackground(ps, rmPtr->fillColor);
+        Blt_Ps_Append(ps, "gsave fill grestore\n");
+    }
+    if (rmPtr->stipple != None) {
+        Blt_Ps_XSetForeground(ps, rmPtr->stippleColor);
+        Blt_Ps_StippleFill(ps, graphPtr->display, rmPtr->stipple);
     }
 
     /* Draw the outline in the foreground color.  */
-    if ((markerPtr->lineWidth > 0) && (markerPtr->outline.fgColor != NULL)) {
+    if ((rmPtr->lineWidth > 0) && (rmPtr->outlineColor != NULL)) {
 
         /*  Set up the line attributes.  */
-        Blt_Ps_XSetLineAttributes(ps, markerPtr->outline.fgColor,
-            markerPtr->lineWidth, &markerPtr->dashes, markerPtr->capStyle,
-            markerPtr->joinStyle);
+        Blt_Ps_XSetLineAttributes(ps, rmPtr->outlineColor,
+            rmPtr->lineWidth, &rmPtr->dashes, CapButt, rmPtr->joinStyle);
 
         /*  
          * Define on-the-fly a PostScript macro "DashesProc" that will be
          * executed for each call to the Rectangle drawing routine.  If the
          * line isn't dashed, simply make this an empty definition.
          */
-        if ((markerPtr->outline.bgColor != NULL) &&
-            (LineIsDashed(markerPtr->dashes))) {
+        if ((rmPtr->offDashColor != NULL) &&
+            (LineIsDashed(rmPtr->dashes))) {
             Blt_Ps_Append(ps, "/DashesProc {\ngsave\n    ");
-            Blt_Ps_XSetBackground(ps, markerPtr->outline.bgColor);
+            Blt_Ps_XSetBackground(ps, rmPtr->offDashColor);
             Blt_Ps_Append(ps, "    ");
             Blt_Ps_XSetDashes(ps, (Blt_Dashes *)NULL);
             Blt_Ps_Append(ps, "stroke\n  grestore\n} def\n");
         } else {
             Blt_Ps_Append(ps, "/DashesProc {} def\n");
         }
-        Blt_Ps_DrawSegments2d(ps, markerPtr->numOutlineSegments,
-                markerPtr->outlineSegments);
+        Blt_Ps_DrawSegments2d(ps, rmPtr->numOutlineSegments,
+                rmPtr->outlineSegments);
+    }
+}
+
+static void
+RectangleMarkerToPdfProc(Marker *markerPtr, Blt_Pdf pdf)
+{
+    Graph *graphPtr = markerPtr->obj.graphPtr;
+    RectangleMarker *rmPtr = (RectangleMarker *)markerPtr;
+
+    if ((rmPtr->numWorldPts != 2) || (rmPtr->offScreen)) {
+        return;                         /* Invisible marker. */
+    }
+    if (rmPtr->fillColor != NULL) {
+        Blt_Pdf_Append(pdf, "% Rectangle marker filled background\n");
+        /* Solid fill background. */
+        Blt_Pdf_SetFillColor(pdf, rmPtr->fillColor);
+        Blt_Pdf_Rectangle(pdf, (double)rmPtr->fillPts[0].x,
+                          (double)rmPtr->fillPts[0].y,
+                          (double)rmPtr->fillPts[1].x - rmPtr->fillPts[0].x,
+                          (double)rmPtr->fillPts[1].y - rmPtr->fillPts[0].y);
+        Blt_Pdf_Append(pdf, "  f\n");
+    }
+    if (rmPtr->stipple != None) {
+        Blt_Pdf_Append(pdf, "% Rectangle marker filled foreground\n");
+        Blt_Pdf_SetStipple(pdf, graphPtr->display,
+                           rmPtr->stipple, rmPtr->stippleColor);
+        Blt_Pdf_Rectangle(pdf, (double)rmPtr->fillPts[0].x,
+                          (double)rmPtr->fillPts[0].y,
+                          (double)rmPtr->fillPts[1].x - rmPtr->fillPts[0].x,
+                          (double)rmPtr->fillPts[1].y - rmPtr->fillPts[0].y);
+        Blt_Pdf_Append(pdf, "  b\n");
+    }
+    /* Draw the outline in the foreground color.  */
+    if ((rmPtr->lineWidth > 0) && (rmPtr->numOutlineSegments > 0)) {
+        Blt_Pdf_Append(pdf, "% Rectangle marker outline\n");
+        Blt_Pdf_XSetLineWidth(pdf, rmPtr->lineWidth);
+        Blt_Pdf_XSetJoinStyle(pdf, rmPtr->joinStyle);
+        if (rmPtr->offDashColor != NULL) {
+            Blt_Pdf_SetStrokeColor(pdf, rmPtr->offDashColor);
+            Blt_Pdf_XSetDashes(pdf, NULL);
+            Blt_Pdf_DrawSegments2d(pdf, rmPtr->numOutlineSegments,
+                rmPtr->outlineSegments);
+        }
+        if (rmPtr->outlineColor != NULL) {
+            Blt_Pdf_SetStrokeColor(pdf, rmPtr->outlineColor);
+            Blt_Pdf_XSetDashes(pdf, &rmPtr->dashes);
+            Blt_Pdf_DrawSegments2d(pdf, rmPtr->numOutlineSegments,
+                rmPtr->outlineSegments);
+        }            
+    }
+}
+
+static void
+RectangleMarkerToSvgProc(Marker *markerPtr, Blt_Svg svg)
+{
+    Graph *graphPtr = markerPtr->obj.graphPtr;
+    RectangleMarker *rmPtr = (RectangleMarker *)markerPtr;
+
+    if ((rmPtr->numWorldPts != 2) || (rmPtr->offScreen)) {
+        return;                         /* Invisible marker. */
+    }
+    if (rmPtr->fillColor != NULL) {
+        Blt_Svg_Append(svg, "<!-- Rectangle marker filled background -->\n");
+        /* Solid fill background. */
+        Blt_Svg_SetFillColor(svg, rmPtr->fillColor);
+        Blt_Svg_Rectangle(svg, (double)rmPtr->fillPts[0].x,
+                          (double)rmPtr->fillPts[0].y,
+                          (double)rmPtr->fillPts[1].x - rmPtr->fillPts[0].x,
+                          (double)rmPtr->fillPts[1].y - rmPtr->fillPts[0].y);
+    }
+    if (rmPtr->stipple != None) {
+        Blt_Svg_Append(svg, "<!-- Rectangle marker filled foreground-->\n");
+        Blt_Svg_SetFillColor(svg, rmPtr->stippleColor);
+        Blt_Svg_SetStipple(svg, graphPtr->display, rmPtr->stipple, 
+                          (double)rmPtr->fillPts[0].x,
+                          (double)rmPtr->fillPts[0].y,
+                          (double)rmPtr->fillPts[1].x - rmPtr->fillPts[0].x,
+                          (double)rmPtr->fillPts[1].y - rmPtr->fillPts[0].y);
+        Blt_Svg_Rectangle(svg, (double)rmPtr->fillPts[0].x,
+                          (double)rmPtr->fillPts[0].y,
+                          (double)rmPtr->fillPts[1].x - rmPtr->fillPts[0].x,
+                          (double)rmPtr->fillPts[1].y - rmPtr->fillPts[0].y);
+    }
+    /* Draw the outline in the foreground color.  */
+    if ((rmPtr->lineWidth > 0) && (rmPtr->numOutlineSegments > 0)) {
+        Blt_Svg_Append(svg, "<!-- Rectangle marker outline -->\n");
+        Blt_Svg_XSetLineWidth(svg, rmPtr->lineWidth);
+        Blt_Svg_XSetJoinStyle(svg, rmPtr->joinStyle);
+        if (rmPtr->offDashColor != NULL) {
+            Blt_Svg_SetStrokeColor(svg, rmPtr->offDashColor);
+            Blt_Svg_XSetDashes(svg, NULL);
+            Blt_Svg_DrawSegments2d(svg, rmPtr->numOutlineSegments,
+                rmPtr->outlineSegments);
+        }
+        if (rmPtr->outlineColor != NULL) {
+            Blt_Svg_SetStrokeColor(svg, rmPtr->outlineColor);
+            Blt_Svg_XSetDashes(svg, &rmPtr->dashes);
+            Blt_Svg_DrawSegments2d(svg, rmPtr->numOutlineSegments,
+                rmPtr->outlineSegments);
+        }            
     }
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * RectanglePointProc --
+ * PointInRectangleMarkerProc --
  *
  *---------------------------------------------------------------------------
  */
 static int
-RectanglePointProc(Marker *basePtr, Point2d *p)
+PointInRectangleMarkerProc(Marker *markerPtr, Point2d *p)
 {
-    RectangleMarker *markerPtr = (RectangleMarker *)basePtr;
+    RectangleMarker *rmPtr = (RectangleMarker *)markerPtr;
 
-    return ((p->x >= markerPtr->corner1.x) && (p->x < markerPtr->corner2.x) &&
-            (p->y >= markerPtr->corner1.y) && (p->y < markerPtr->corner2.y));
+    return ((p->x >= rmPtr->corner1.x) && (p->x < rmPtr->corner2.x) &&
+            (p->y >= rmPtr->corner1.y) && (p->y < rmPtr->corner2.y));
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * RectangleAreaProc --
+ * AreaInRectangleMarkerProc --
  *
  *---------------------------------------------------------------------------
  */
 static int
-RectangleAreaProc(Marker *basePtr, Region2d *rgnPtr, int enclosed)
+AreaInRectangleMarkerProc(Marker *markerPtr, Region2d *rgnPtr, int enclosed)
 {
-    RectangleMarker *markerPtr = (RectangleMarker *)basePtr;
+    RectangleMarker *rmPtr = (RectangleMarker *)markerPtr;
     
     if (enclosed) {
-        return ((markerPtr->corner1.x >= rgnPtr->left) &&
-                (markerPtr->corner2.x < rgnPtr->right) &&
-                (markerPtr->corner1.y >= rgnPtr->top) &&
-                (markerPtr->corner2.y < rgnPtr->bottom));
+        return ((rmPtr->corner1.x >= rgnPtr->left) &&
+                (rmPtr->corner2.x < rgnPtr->right) &&
+                (rmPtr->corner1.y >= rgnPtr->top) &&
+                (rmPtr->corner2.y < rgnPtr->bottom));
     } else {
-        return ((markerPtr->corner1.x >= rgnPtr->right) ||
-                (markerPtr->corner2.x < rgnPtr->left) ||
-                (markerPtr->corner1.y >= rgnPtr->bottom) ||
-                (markerPtr->corner2.y < rgnPtr->top));
+        return ((rmPtr->corner1.x >= rgnPtr->right) ||
+                (rmPtr->corner2.x < rgnPtr->left) ||
+                (rmPtr->corner1.y >= rgnPtr->bottom) ||
+                (rmPtr->corner2.y < rgnPtr->top));
     }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FreeOvalMarkerProc --
+ *
+ *      Release memory and resources allocated for the oval element.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      Everything associated with the oval element is freed up.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+FreeOvalMarkerProc(Marker *markerPtr)
+{
+    OvalMarker *omPtr = (OvalMarker *)markerPtr;
+    Graph *graphPtr = markerPtr->obj.graphPtr;
+
+    if (omPtr->fillGC != NULL) {
+        Tk_FreeGC(graphPtr->display, omPtr->fillGC);
+    }
+    if (omPtr->outlineGC != NULL) {
+        Blt_FreePrivateGC(graphPtr->display, omPtr->outlineGC);
+    }
+    if (omPtr->stippleGC != NULL) {
+        Tk_FreeGC(graphPtr->display, omPtr->stippleGC);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * CreateOvalMarkerProc --
+ *
+ *      Allocate memory and initialize methods for the new oval marker.
+ *
+ * Results:
+ *      The pointer to the newly allocated marker structure is returned.
+ *
+ * Side effects:
+ *      Memory is allocated for the oval marker structure.
+ *
+ * -------------------------------------------------------------------------- 
+ */
+static Marker *
+CreateOvalMarkerProc(void)
+{
+    OvalMarker *omPtr;
+
+    omPtr = Blt_AssertCalloc(1, sizeof(OvalMarker));
+    omPtr->classPtr = &ovalMarkerClass;
+    omPtr->joinStyle = JoinMiter;
+    return (Marker *)omPtr;
+}
+
+static void
+DrawOvalMarkerOutline(Marker *markerPtr, Drawable drawable)
+{
+    OvalMarker *omPtr = (OvalMarker *)markerPtr;
+
+    if ((omPtr->numWorldPts != 2) || (omPtr->offScreen)) {
+        return;
+    }
+    if ((omPtr->lineWidth > 0) && (omPtr->outlineColor != NULL)) {
+        Graph *graphPtr;
+        int x, y, w, h;
+
+        graphPtr = omPtr->obj.graphPtr;
+        x = (int)omPtr->fillPts[0].x;
+        y = (int)omPtr->fillPts[0].y;
+        w = (int)(omPtr->fillPts[1].x - omPtr->fillPts[0].x);
+        h = (int)(omPtr->fillPts[1].y - omPtr->fillPts[0].y);
+        XDrawArc(graphPtr->display, drawable, omPtr->outlineGC, x, y, w, h,
+                 0, 23040);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ConfigureOvalMarkerProc --
+ *
+ *      This procedure is called to process an objv/objc list, plus the Tk
+ *      option database, in order to configure (or reconfigure) a oval
+ *      marker.
+ *
+ * Results:
+ *      A standard TCL result.  If TCL_ERROR is returned, then
+ *      interp->result contains an error message.
+ *
+ * Side effects:
+ *      Configuration information, such as oval color, dashes,
+ *      fillstyle, etc. get set for markerPtr; old resources get freed, if
+ *      there were any.  The marker is eventually redisplayed.
+ *
+ * -------------------------------------------------------------------------- 
+ */
+/*ARGSUSED*/
+static int
+ConfigureOvalMarkerProc(Marker *markerPtr)
+{
+    Graph *graphPtr;
+    OvalMarker *omPtr = (OvalMarker *)markerPtr;
+    GC newGC;
+    XGCValues gcValues;
+    unsigned long gcMask;
+    Drawable drawable;
+    
+    graphPtr = omPtr->obj.graphPtr;
+    drawable = Tk_WindowId(graphPtr->tkwin);
+
+    if ((omPtr->fastRedraw) && (omPtr->outlineGC != None)) {
+        /* This effectively erases the old oval,*/
+        DrawOvalMarkerOutline(markerPtr, drawable);
+    }
+
+    omPtr->fastRedraw = ((omPtr->xor) &&
+                         (omPtr->fillColor == NULL) &&
+                         (omPtr->offDashColor == NULL) &&
+                         (omPtr->stipple == None));
+
+    newGC = NULL;
+    if (omPtr->outlineColor != NULL) {
+        unsigned long bgPixel, fgPixel;
+
+        if (graphPtr->plotBg == NULL) {
+            /* The graph's color option may not have been set yet */
+            bgPixel = WhitePixelOfScreen(Tk_Screen(graphPtr->tkwin));
+        } else {
+            bgPixel = Blt_Bg_BorderColor(graphPtr->plotBg)->pixel;
+        }
+        fgPixel = omPtr->outlineColor->pixel;
+        gcMask = (GCForeground | GCBackground | GCLineWidth |
+                  GCLineStyle | GCJoinStyle);
+        gcValues.background = bgPixel;
+        gcValues.foreground = fgPixel;
+        if (omPtr->offDashColor != NULL) {
+            gcValues.background = omPtr->offDashColor->pixel;
+        } else if (omPtr->xor) {
+            gcMask |= GCFunction;
+            gcValues.function = GXxor;
+            gcValues.background = bgPixel;
+            gcValues.foreground = fgPixel ^ bgPixel;
+        }
+        gcValues.join_style = omPtr->joinStyle;
+        gcValues.line_style = LineSolid;
+        gcValues.dash_offset = 0;
+        gcValues.line_width = LineWidth(omPtr->lineWidth);
+        if (LineIsDashed(omPtr->dashes)) {
+            gcValues.line_style = (omPtr->offDashColor == NULL)
+                ? LineOnOffDash : LineDoubleDash;
+        }
+        newGC = Blt_GetPrivateGC(graphPtr->tkwin, gcMask, &gcValues);
+        if (LineIsDashed(omPtr->dashes)) {
+            Blt_SetDashes(graphPtr->display, newGC, &omPtr->dashes);
+        }
+    }
+    if (omPtr->outlineGC != NULL) {
+        Blt_FreePrivateGC(graphPtr->display, omPtr->outlineGC);
+    }
+    omPtr->outlineGC = newGC;
+
+    newGC = NULL;
+    if (omPtr->fillColor != NULL) {
+        gcMask = GCForeground;
+        gcValues.foreground = omPtr->fillColor->pixel;
+        newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
+    }
+    if (omPtr->fillGC != NULL) {
+        Tk_FreeGC(graphPtr->display, omPtr->fillGC);
+    }
+    omPtr->fillGC = newGC;
+
+    newGC = NULL;
+    if (omPtr->stipple != None) {
+        gcMask = (GCStipple | GCFillStyle | GCForeground);
+        gcValues.background = None;
+        gcValues.foreground = omPtr->stippleColor->pixel;
+        gcValues.stipple = omPtr->stipple;
+        gcValues.fill_style = FillStippled;
+        newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
+    }
+    if (omPtr->stippleGC != NULL) {
+        Tk_FreeGC(graphPtr->display, omPtr->stippleGC);
+    }
+    omPtr->stippleGC = newGC;
+
+    if ((omPtr->fastRedraw) && ((graphPtr->flags & RESET_AXES) == 0)) {
+        MapOvalMarkerProc(markerPtr);
+        DrawOvalMarkerOutline(markerPtr, drawable);
+        return TCL_OK;
+    }
+    omPtr->fastRedraw = FALSE;
+    if (Blt_ConfigModified(markerPtr->classPtr->configSpecs,
+                           "-coords", "-linewidth", "-map*", "-*offset",
+                           (char *)NULL)) {
+        markerPtr->flags |= MAP_PENDING;
+    }
+    if (omPtr->drawUnder) {
+        graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+    }
+    graphPtr->flags |= RESET_WORLD;
+    Blt_Graph_EventuallyRedraw(graphPtr);
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * MapOvalMarkerProc --
+ *
+ *      Calculate the layout position for a oval marker.  Positional
+ *      information is saved in the oval in an array of points
+ *      (malloc'ed).
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+MapOvalMarkerProc(Marker *markerPtr)
+{
+    OvalMarker *omPtr = (OvalMarker *)markerPtr;
+    Region2d extents;
+
+    if (omPtr->numWorldPts != 2) {
+        return;                         /* Too few points */
+    }
+    omPtr->corner1 = MapPoint(omPtr->worldPts,     &omPtr->axes);
+    omPtr->corner2 = MapPoint(omPtr->worldPts + 1, &omPtr->axes);
+
+    if (omPtr->corner1.x > omPtr->corner2.x) {
+        SWAP(omPtr->corner1.x, omPtr->corner2.x);
+    }
+    if (omPtr->corner1.y > omPtr->corner2.y) {
+        SWAP(omPtr->corner1.y, omPtr->corner2.y);
+    }
+    GraphExtents(markerPtr, &extents);
+
+    omPtr->offScreen = FALSE;
+    if (omPtr->lineWidth > 0) { 
+        Segment2d *s;
+
+        s = omPtr->outlineSegments;
+        /* AB x1, y1 --> x1, y2 */
+        s->p.x = omPtr->corner1.x;
+        s->p.y = omPtr->corner1.y;
+        s->q.x = omPtr->corner1.x;
+        s->q.y = omPtr->corner2.y;
+        if (Blt_LineRectClip(&extents, &s->p, &s->q)) {
+            s++;
+        }
+        /* BC x1, y2 --> x2, y2 */
+        s->p.x = omPtr->corner1.x;
+        s->p.y = omPtr->corner2.y;
+        s->q.x = omPtr->corner2.x;
+        s->q.y = omPtr->corner2.y;
+        if (Blt_LineRectClip(&extents, &s->p, &s->q)) {
+            s++;
+        }
+        /* CD x2, y2 --> x2, y1 */
+        s->p.x = omPtr->corner2.x;
+        s->p.y = omPtr->corner2.y;
+        s->q.x = omPtr->corner2.x;
+        s->q.y = omPtr->corner1.y;
+        if (Blt_LineRectClip(&extents, &s->p, &s->q)) {
+            s++;
+        }
+        /* DA x2, y1 --> x1, y1 */
+        s->p.x = omPtr->corner2.x;
+        s->p.y = omPtr->corner1.y;
+        s->q.x = omPtr->corner1.x;
+        s->q.y = omPtr->corner1.y;
+        if (Blt_LineRectClip(&extents, &s->p, &s->q)) {
+            s++;
+        }
+        omPtr->numOutlineSegments = s - omPtr->outlineSegments;
+        if (omPtr->numOutlineSegments > 0) {
+            omPtr->offScreen = FALSE;
+        }
+    }
+    if (omPtr->corner1.x < extents.left) {
+        omPtr->corner1.x = extents.left;
+    }
+    if (omPtr->corner2.x > extents.right) {
+        omPtr->corner2.x = extents.right;
+    }
+    if (omPtr->corner1.y < extents.top) {
+        omPtr->corner1.y = extents.top;
+    }
+    if (omPtr->corner2.y > extents.bottom) {
+        omPtr->corner2.y = extents.bottom;
+    }
+    omPtr->fillPts[0] = omPtr->corner1;
+    omPtr->fillPts[1] = omPtr->corner2;
+}
+
+#ifdef notdef
+
+static int
+GradientCalcProc(ClientData clientData, int x, int y, double *valuePtr)
+{
+    Graph *graphPtr;
+    OvalMarker *omPtr = clientData;
+    double value;
+    Point2d point;
+    AxisRange *rangePtr;
+    
+    /* 
+     * Compute length of the difference in the y direction.
+     * Find the vertical segment of the oval that intersects 
+     * y y 
+     */
+    graphPtr = elemPtr->obj.graphPtr;
+    point = Blt_Graph_InvMap2D(graphPtr, x, y, &elemPtr->axes);
+    rangePtr = &elemPtr->zAxisPtr->dataRange;
+    if (elemPtr->zAxisPtr->obj.classId == CID_AXIS_Y) {
+        value = point.y;
+    } else if (elemPtr->zAxisPtr->obj.classId == CID_AXIS_X) {
+        value = point.x;
+    } else {
+        return TCL_ERROR;
+    }
+    *valuePtr = (value - rangePtr->min) / rangePtr->range;
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * DrawGradientOval --
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+DrawGradientOval(Graph *graphPtr, Drawable drawable,
+                    OvalMarker *omPtr, int n, XPoint *points)
+{
+    Blt_PaintBrush brush;
+    Blt_Painter painter;
+    Blt_Picture bg;
+    Point2f *vertices;
+    int i;
+    int w, h;
+    int x1, x2, y1, y2;
+
+    if (n < 3) {
+        return;                         /* Not enough points for oval */
+    }
+    if (omPtr->palette == NULL) {
+        return;                         /* No palette defined. */
+    }
+    /* Grab the rectangular background that covers the oval. */
+    GetOvalBBox(points, n, &x1, &x2, &y1, &y2);
+    w = x2 - x1 + 1;
+    h = y2 - y1 + 1;
+    bg = Blt_CreatePicture(w, h);
+    if (bg == NULL) {
+        return;                         /* Background is obscured. */
+    }
+    Blt_BlankPicture(bg, 0x0);
+    vertices = Blt_AssertMalloc(n * sizeof(Point2f));
+    /* Translate the oval */
+    for (i = 0; i < n; i++) {
+        vertices[i].x = (float)(points[i].x - x1);
+        vertices[i].y = (float)(points[i].y - y1);
+    }
+    
+    brush = Blt_NewLinearGradientBrush();
+    Blt_SetBrushOrigin(brush, -x1, -y1);
+    Blt_SetLinearGradientBrushPalette(brush, omPtr->palette);
+    Blt_SetLinearGradientBrushCalcProc(brush, GradientCalcProc, omPtr);
+    Blt_PaintOval(bg, n, vertices, brush);
+    Blt_FreeBrush(brush);
+    Blt_Free(vertices);
+    painter = Blt_GetPainter(graphPtr->tkwin, 1.0);
+    Blt_PaintPicture(painter, drawable, bg, 0, 0, w, h, x1, y1);
+    Blt_FreePicture(bg);
+}
+#endif
+
+static void
+DrawOvalMarkerProc(Marker *markerPtr, Drawable drawable)
+{
+    Graph *graphPtr;
+    OvalMarker *omPtr = (OvalMarker *)markerPtr;
+    int x, y, w, h;
+
+    if (omPtr->numWorldPts != 2) {
+        return;
+    }
+    graphPtr = omPtr->obj.graphPtr;
+        
+    x = (int)omPtr->fillPts[0].x;
+    y = (int)omPtr->fillPts[0].y;
+    w = (int)(omPtr->fillPts[1].x - omPtr->fillPts[0].x);
+    h = (int)(omPtr->fillPts[1].y - omPtr->fillPts[0].y);
+
+    if ((w > 0) && (h > 0)) {
+        if (omPtr->fillColor != NULL) {
+            XFillArc(graphPtr->display, drawable, omPtr->fillGC, x, y, w, h,
+                     0, 23040);
+        }
+        if (omPtr->stipple != None) {
+            XFillArc(graphPtr->display, drawable, omPtr->stippleGC, x, y, w, h,
+                     0, 23040);
+        }
+    }
+    if ((omPtr->lineWidth > 0) && (omPtr->outlineColor != NULL)) {
+        XDrawArc(graphPtr->display, drawable, omPtr->outlineGC, x, y, w, h,
+                 0, 23040);
+    }
+}
+
+static void
+OvalMarkerToPostScriptProc(Marker *markerPtr, Blt_Ps ps)
+{
+    Graph *graphPtr = markerPtr->obj.graphPtr;
+    OvalMarker *omPtr = (OvalMarker *)markerPtr;
+    double x, y, w, h;
+
+    if ((omPtr->numWorldPts != 2) || (omPtr->offScreen)) {
+        return;
+    }
+    /*
+     * Options:  fg bg
+     *                      Draw outline only.
+     *           x          Draw solid or stipple.
+     *           x  x       Draw solid or stipple.
+     */
+    
+    w = (omPtr->fillPts[1].x - omPtr->fillPts[0].x);
+    h = (omPtr->fillPts[1].y - omPtr->fillPts[0].y);
+    x = omPtr->fillPts[0].x + (w * 0.5);
+    y = omPtr->fillPts[0].y + (h * 0.5);
+    /* Create a path to use for both the oval and its outline. */
+    Blt_Ps_Append(ps, "gsave\n");
+    Blt_Ps_DrawOval(ps, x, y, w, h);
+    
+    if (omPtr->fillColor != NULL) {
+        /* If the background fill color was specified, draw the oval
+         * in a solid fashion with that color.  */
+        Blt_Ps_XSetBackground(ps, omPtr->fillColor);
+        Blt_Ps_Append(ps, "  gsave fill grestore\n");
+    }
+    if (omPtr->stipple != None) {
+        Blt_Ps_XSetForeground(ps, omPtr->stippleColor);
+        Blt_Ps_StippleFill(ps, graphPtr->display, omPtr->stipple);
+    }
+
+    /* Draw the outline in the foreground color.  */
+    if ((omPtr->lineWidth > 0) && (omPtr->outlineColor != NULL)) {
+
+        /*  Set up the line attributes.  */
+        Blt_Ps_XSetForeground(ps, omPtr->outlineColor);
+        Blt_Ps_XSetLineWidth(ps, omPtr->lineWidth);
+        Blt_Ps_XSetDashes(ps, &omPtr->dashes);
+
+        if ((omPtr->offDashColor != NULL) &&
+            (LineIsDashed(omPtr->dashes))) {
+            Blt_Ps_Append(ps, "  gsave stroke grestore\n");
+            Blt_Ps_XSetBackground(ps, omPtr->offDashColor);
+            Blt_Ps_Append(ps, "    ");
+            Blt_Ps_XSetDashes(ps, (Blt_Dashes *)NULL);
+        }
+        Blt_Ps_Append(ps, "  stroke\n");
+    }
+    Blt_Ps_Append(ps, "grestore\n");
+}
+
+static void
+OvalMarkerToPdfProc(Marker *markerPtr, Blt_Pdf pdf)
+{
+    Graph *graphPtr = markerPtr->obj.graphPtr;
+    OvalMarker *omPtr = (OvalMarker *)markerPtr;
+    double x, y, w, h;
+    
+    if ((omPtr->numWorldPts != 2) || (omPtr->offScreen)) {
+        return;                         /* Invisible marker. */
+    }
+    w = (omPtr->fillPts[1].x - omPtr->fillPts[0].x);
+    h = (omPtr->fillPts[1].y - omPtr->fillPts[0].y);
+    x = omPtr->fillPts[0].x + (w * 0.5);
+    y = omPtr->fillPts[0].y + (h * 0.5);
+    if (omPtr->fillColor != NULL) {
+        Blt_Pdf_Append(pdf, "% Oval marker filled background\n");
+        /* Solid fill background. */
+        Blt_Pdf_SetFillColor(pdf, omPtr->fillColor);
+        Blt_Pdf_FillOval(pdf, x, y, w, h);
+        Blt_Pdf_Append(pdf, "  b\n");
+    }
+    if (omPtr->stipple != None) {
+        Blt_Pdf_Append(pdf, "% Oval marker filled foreground\n");
+        Blt_Pdf_SetStipple(pdf, graphPtr->display,
+                           omPtr->stipple, omPtr->stippleColor);
+        Blt_Pdf_FillOval(pdf, x, y, w, h);
+        Blt_Pdf_Append(pdf, "  b\n");
+    }
+    if ((omPtr->lineWidth > 0) && (omPtr->outlineColor != NULL)) {
+        Blt_Pdf_Append(pdf, "% Oval marker outline\n");
+        Blt_Pdf_XSetLineWidth(pdf, omPtr->lineWidth);
+        Blt_Pdf_XSetJoinStyle(pdf, omPtr->joinStyle);
+        if (omPtr->offDashColor != NULL) {
+            Blt_Pdf_SetStrokeColor(pdf, omPtr->offDashColor);
+            Blt_Pdf_XSetDashes(pdf, NULL);
+            Blt_Pdf_DrawOval(pdf, x, y, w, h);
+        }
+        if (omPtr->outlineColor != NULL) {
+            Blt_Pdf_SetStrokeColor(pdf, omPtr->outlineColor);
+            Blt_Pdf_XSetDashes(pdf, &omPtr->dashes);
+            Blt_Pdf_DrawOval(pdf, x, y, w, h);
+        }            
+    }
+}
+
+static void
+OvalMarkerToSvgProc(Marker *markerPtr, Blt_Svg svg)
+{
+    Graph *graphPtr = markerPtr->obj.graphPtr;
+    OvalMarker *omPtr = (OvalMarker *)markerPtr;
+    double x, y, w, h;
+    
+    if ((omPtr->numWorldPts != 2) || (omPtr->offScreen)) {
+        return;                         /* Invisible marker. */
+    }
+    w = (omPtr->fillPts[1].x - omPtr->fillPts[0].x);
+    h = (omPtr->fillPts[1].y - omPtr->fillPts[0].y);
+    x = omPtr->fillPts[0].x + (w * 0.5);
+    y = omPtr->fillPts[0].y + (h * 0.5);
+    if (omPtr->fillColor != NULL) {
+        Blt_Svg_Append(svg, "<!-- Oval marker filled background -->\n");
+        /* Solid fill background. */
+        Blt_Svg_SetFillColor(svg, omPtr->fillColor);
+        Blt_Svg_Oval(svg, x, y, w, h);
+    }
+    if (omPtr->stipple != None) {
+        Blt_Svg_Append(svg, "<!-- Oval marker filled foreground -->\n");
+        Blt_Svg_SetFillColor(svg, omPtr->stippleColor);
+        Blt_Svg_SetStipple(svg, graphPtr->display, omPtr->stipple,
+                           omPtr->fillPts[0].x, omPtr->fillPts[0].y,
+                           (omPtr->fillPts[1].x - omPtr->fillPts[0].x),
+                           (omPtr->fillPts[1].y - omPtr->fillPts[0].y));
+        Blt_Svg_Oval(svg, x, y, w, h);
+    }
+    if ((omPtr->lineWidth > 0) && (omPtr->outlineColor != NULL)) {
+        Blt_Svg_Append(svg, "<!-- Oval marker outline -->\n");
+        Blt_Svg_XSetLineWidth(svg, omPtr->lineWidth);
+        Blt_Svg_XSetJoinStyle(svg, omPtr->joinStyle);
+        if (omPtr->offDashColor != NULL) {
+            Blt_Svg_SetFillColor(svg, NULL);
+            Blt_Svg_SetStrokeColor(svg, omPtr->offDashColor);
+            Blt_Svg_XSetDashes(svg, NULL);
+            Blt_Svg_Oval(svg, x, y, w, h);
+        }
+        if (omPtr->outlineColor != NULL) {
+            Blt_Svg_SetFillColor(svg, NULL);
+            Blt_Svg_SetStrokeColor(svg, omPtr->outlineColor);
+            Blt_Svg_XSetDashes(svg, &omPtr->dashes);
+            Blt_Svg_Oval(svg, x, y, w, h);
+        }            
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * PointInOvalMarkerProc --
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+PointInOvalMarkerProc(Marker *markerPtr, Point2d *p)
+{
+    OvalMarker *omPtr = (OvalMarker *)markerPtr;
+    double x, y, w, h, r, d;
+    Point2d s, center;
+    
+    x = omPtr->fillPts[0].x;
+    y = omPtr->fillPts[0].y;
+    w = omPtr->fillPts[1].x - omPtr->fillPts[0].x;
+    h = omPtr->fillPts[1].y - omPtr->fillPts[0].y;
+
+    /* Find the center the oval. */
+    center.x = x + (w * 0.5);
+    center.y = y + (h * 0.5);
+
+    /* Translate the sample point to the center. */
+    s.x = p->x - center.x;
+    s.y = p->y - center.y;
+
+    /* Scale the x or y coordinate to make the axes equal.  */
+    if (w > h) {
+        s.x *= h / w;
+        r = h * 0.5;
+    } else {
+        s.y *= w / h;
+        r = w * 0.5;
+    }
+    /* If the hypotenuse of the point is greater than the radius we're
+     * outside of the oval. */
+    d = hypot(s.x, s.y);
+    if (d > r) {
+        return FALSE;
+    }
+    return TRUE;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * AreaInOvalMarkerProc --
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+AreaInOvalMarkerProc(Marker *markerPtr, Region2d *rgnPtr, int enclosed)
+{
+    OvalMarker *omPtr = (OvalMarker *)markerPtr;
+    double x1, y1, x2, y2, w, h, r;
+    Point2d center, c1, c2;
+
+    x1 = omPtr->fillPts[0].x;
+    y1 = omPtr->fillPts[0].y;
+    x2 = omPtr->fillPts[1].x;
+    y2 = omPtr->fillPts[1].y;
+
+    if (((rgnPtr->left > x2) || (rgnPtr->right  < x1) ||
+         (rgnPtr->top  < y1) || (rgnPtr->bottom > y2))) {
+        return FALSE;                   /* No overlap in bounding boxes. */
+    }
+    w = x2 - x1;
+    h = y2 - y1;
+    
+    /* Find the center the oval. */
+    center.x = x1 + (w * 0.5);
+    center.y = y1 + (h * 0.5);
+
+    /* Translate the opposite corners of the region to the center of the
+     * oval. */
+    c1.x = rgnPtr->left   - center.x;
+    c1.y = rgnPtr->top    - center.y;
+    c2.x = rgnPtr->right  - center.x;
+    c2.y = rgnPtr->bottom - center.y;
+            
+    /* Scale the x or y coordinate to make the axes equal.  */
+    if (w > h) {
+        c1.x *= h / w;
+        c2.x *= h / w;
+        r = h * 0.5;
+    } else {
+        c1.y *= w / h;
+        c2.y *= w / h;
+        r = w * 0.5;
+    }
+
+    if (enclosed) {
+        double d;
+
+        /* Both corners must be inside the oval. */
+        d = hypot(c1.x, c1.y);
+        if (d > r) {
+            return FALSE;
+        }
+        d = hypot(c2.x, c2.y);
+        if (d > r) {
+            return FALSE;
+        }
+    } else {
+        Point2d p;
+        double d;
+
+        /* Overlap test. */
+        p.x = MAX(c1.x, MIN(0.0, c2.x));
+        p.y = MAX(c1.y, MIN(0.0, c2.y));
+        d = hypot(p.x, p.y);
+        if (d > r) {
+            return FALSE;
+        }
+    }
+    return TRUE;
 }
 
 
@@ -5381,7 +6816,7 @@ BindOp(ClientData clientData, Tcl_Interp *interp, int objc,
         return TCL_OK;
     }
     return Blt_ConfigureBindingsFromObj(interp, graphPtr->bindTable,
-        Blt_MakeMarkerTag(graphPtr, Tcl_GetString(objv[3])),
+        Blt_Graph_MakeMarkerTag(graphPtr, Tcl_GetString(objv[3])),
         objc - 4, objv + 4);
 }
 
@@ -5474,7 +6909,7 @@ ConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
             return TCL_ERROR;
         }
         if (markerPtr->drawUnder != under) {
-            graphPtr->flags |= CACHE_DIRTY;
+            graphPtr->flags |= ELEMENT_CACHE_DIRTY;
         }
     }
     return TCL_OK;
@@ -5518,12 +6953,12 @@ CreateOp(ClientData clientData, Tcl_Interp *interp, int objc,
     /* Create the new marker based upon the given type */
     if ((c == 't') && (strcmp(string, "text") == 0)) {
         classId = CID_MARKER_TEXT;
-    } else if ((c == 'b') && (strcmp(string, "bitmap") == 0)) {
-        classId = CID_MARKER_BITMAP;
     } else if ((c == 'i') && (strcmp(string, "image") == 0)) {
         classId = CID_MARKER_IMAGE;
     } else if ((c == 'l') && (strcmp(string, "line") == 0)) {
         classId = CID_MARKER_LINE;
+    } else if ((c == 'o') && (strcmp(string, "oval") == 0)) {
+        classId = CID_MARKER_OVAL;
     } else if ((c == 'p') && (strcmp(string, "polygon") == 0)) {
         classId = CID_MARKER_POLYGON;
     } else if ((c == 'r') && (strcmp(string, "rectangle") == 0)) {
@@ -5532,7 +6967,7 @@ CreateOp(ClientData clientData, Tcl_Interp *interp, int objc,
         classId = CID_MARKER_WINDOW;
     } else {
         Tcl_AppendResult(interp, "unknown marker type \"", string,
-                "\": should be bitmap, image, line, polygon, rectangle, text, "
+        "\": should be bitmap, image, line, oval, polygon, rectangle, text, "
                 "or window", (char *)NULL);
         return TCL_ERROR;
     }
@@ -5540,6 +6975,7 @@ CreateOp(ClientData clientData, Tcl_Interp *interp, int objc,
     name = NULL;
     for (i = 4; i < objc; i += 2) {
         int length;
+        const char *string;
 
         string = Tcl_GetStringFromObj(objv[i], &length);
         if ((length > 1) && (strncmp(string, "-name", length) == 0)) {
@@ -5584,9 +7020,9 @@ CreateOp(ClientData clientData, Tcl_Interp *interp, int objc,
     markerPtr->link =
         Blt_Chain_Prepend(graphPtr->markers.displayList,markerPtr); 
     if (markerPtr->drawUnder) {
-        graphPtr->flags |= CACHE_DIRTY;
+        graphPtr->flags |= ELEMENT_CACHE_DIRTY;
     }
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     Tcl_SetStringObj(Tcl_GetObjResult(interp), name, -1);
     return TCL_OK;
 }
@@ -5645,7 +7081,7 @@ DeleteOp(ClientData clientData, Tcl_Interp *interp, int objc,
             markerPtr = Blt_GetHashValue(hPtr);
             DestroyMarker(markerPtr);
         }
-        Blt_EventuallyRedrawGraph(graphPtr);
+        Blt_Graph_EventuallyRedraw(graphPtr);
     }
     Blt_DeleteHashTable(&delTable);
     return TCL_OK;
@@ -5679,16 +7115,15 @@ GetOp(ClientData clientData, Tcl_Interp *interp, int objc,
 
     string = Tcl_GetString(objv[3]);
     if ((string[0] == 'c') && (strcmp(string, "current") == 0)) {
-        GraphObj *objPtr;
+        GraphObject *objPtr;
 
         objPtr = Blt_GetCurrentItem(graphPtr->bindTable);
-        if ((objPtr == NULL) || (objPtr->deleted)) {
+        if ((objPtr == NULL) || (objPtr->isDeleted)) {
             return TCL_OK;              /* No marker is currently picked or
                                          * the current marker has been
                                          * destroyed. */
         }
-        if ((objPtr->classId >= CID_MARKER_BITMAP) &&
-            (objPtr->classId <= CID_MARKER_WINDOW))         {
+        if (objPtr->classId & CID_MARKER_MASK) {
             Tcl_SetStringObj(Tcl_GetObjResult(interp), objPtr->name, -1);
         }
     }
@@ -5748,9 +7183,9 @@ RelinkOp(ClientData clientData, Tcl_Interp *interp, int objc,
         Blt_Chain_LinkBefore(graphPtr->markers.displayList, link, place);
     }
     if (markerPtr->drawUnder) {
-        graphPtr->flags |= CACHE_DIRTY;
+        graphPtr->flags |= ELEMENT_CACHE_DIRTY;
     }
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
@@ -6347,12 +7782,12 @@ TypeOp(ClientData clientData, Tcl_Interp *interp, int objc,
         return TCL_ERROR;
     }
     switch (markerPtr->obj.classId) {
-    case CID_MARKER_BITMAP:
-        type = "bitmap";        break;
     case CID_MARKER_IMAGE:
         type = "image";         break;
     case CID_MARKER_LINE:
         type = "line";          break;
+    case CID_MARKER_OVAL:
+        type = "oval";          break;
     case CID_MARKER_POLYGON:
         type = "polygon";       break;
     case CID_MARKER_RECTANGLE:
@@ -6373,11 +7808,9 @@ TypeOp(ClientData clientData, Tcl_Interp *interp, int objc,
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_MarkerOp --
+ * Blt_Graph_MarkerOp --
  *
- *      This procedure is invoked to process the TCL command that
- *      corresponds to a widget managed by this module.  See the user
- *      documentation for details on what it does.
+ *      This procedure is the handler for marker operations. 
  *
  * Results:
  *      A standard TCL result.
@@ -6410,7 +7843,7 @@ static int numMarkerOps = sizeof(markerOps) / sizeof(Blt_OpSpec);
 
 /*ARGSUSED*/
 int
-Blt_MarkerOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+Blt_Graph_MarkerOp(ClientData clientData, Tcl_Interp *interp, int objc, 
              Tcl_Obj *const *objv)
 {
     Tcl_ObjCmdProc *proc;
@@ -6428,12 +7861,54 @@ Blt_MarkerOp(ClientData clientData, Tcl_Interp *interp, int objc,
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_MarkersToPostScript --
+ * Blt_Graph_MarkersToPdf --
+ *
+ *      This is routine called to print markers.
  *
  *---------------------------------------------------------------------------
  */
 void
-Blt_MarkersToPostScript(Graph *graphPtr, Blt_Ps ps, int under)
+Blt_Graph_MarkersToPdf(Graph *graphPtr, Blt_Pdf pdf, int under)
+{
+    Blt_ChainLink link;
+
+    Blt_Pdf_Format(pdf, "%% Markers (under=%d)\n", under);
+    for (link = Blt_Chain_LastLink(graphPtr->markers.displayList); 
+         link != NULL; link = Blt_Chain_PrevLink(link)) {
+        Marker *markerPtr;
+
+        markerPtr = Blt_Chain_GetValue(link);
+        if ((markerPtr->classPtr->pdfProc == NULL) || 
+            (markerPtr->numWorldPts == 0)) {
+            continue;
+        }
+        if (markerPtr->drawUnder != under) {
+            continue;
+        }
+        if (markerPtr->flags & HIDDEN) {
+            continue;
+        }
+        if ((markerPtr->elemName != NULL) && (IsElementHidden(markerPtr))) {
+            continue;
+        }
+        Blt_Pdf_Format(pdf,
+                       "\n"
+                       "%% Marker \"%s\" is a %s.\n",
+                       markerPtr->obj.name, markerPtr->obj.className);
+
+        (*markerPtr->classPtr->pdfProc) (markerPtr, pdf);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_Graph_MarkersToPostScript --
+ *
+ *---------------------------------------------------------------------------
+ */
+void
+Blt_Graph_MarkersToPostScript(Graph *graphPtr, Blt_Ps ps, int under)
 {
     Blt_ChainLink link;
 
@@ -6464,7 +7939,44 @@ Blt_MarkersToPostScript(Graph *graphPtr, Blt_Ps ps, int under)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_DrawMarkers --
+ * Blt_Graph_MarkersToSvg --
+ *
+ *---------------------------------------------------------------------------
+ */
+void
+Blt_Graph_MarkersToSvg(Graph *graphPtr, Blt_Svg svg, int under)
+{
+    Blt_ChainLink link;
+
+    for (link = Blt_Chain_LastLink(graphPtr->markers.displayList); 
+         link != NULL; link = Blt_Chain_PrevLink(link)) {
+        Marker *markerPtr;
+
+        markerPtr = Blt_Chain_GetValue(link);
+        if ((markerPtr->classPtr->svgProc == NULL) ||
+            (markerPtr->numWorldPts == 0)) {
+            continue;
+        }
+        if (markerPtr->drawUnder != under) {
+            continue;
+        }
+        if (markerPtr->flags & HIDDEN) {
+            continue;
+        }
+        if ((markerPtr->elemName != NULL) && (IsElementHidden(markerPtr))) {
+            continue;
+        }
+        Blt_Svg_Format(svg, "<!-- Marker \"%s\" is a %s -->\n",
+                       markerPtr->obj.name,
+                       markerPtr->obj.className);
+        (*markerPtr->classPtr->svgProc) (markerPtr, svg);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_Graph_DrawMarkers --
  *
  *      Calls the individual drawing routines (based on marker type) for
  *      each marker in the display list.
@@ -6493,7 +8005,7 @@ Blt_MarkersToPostScript(Graph *graphPtr, Blt_Ps ps, int under)
  *---------------------------------------------------------------------------
  */
 void
-Blt_DrawMarkers(Graph *graphPtr, Drawable drawable, int under)
+Blt_Graph_DrawMarkers(Graph *graphPtr, Drawable drawable, int under)
 {
     Blt_ChainLink link;
 
@@ -6517,7 +8029,7 @@ Blt_DrawMarkers(Graph *graphPtr, Drawable drawable, int under)
 }
 
 void
-Blt_ConfigureMarkers(Graph *graphPtr)
+Blt_Graph_ConfigureMarkers(Graph *graphPtr)
 {
     Blt_ChainLink link;
 
@@ -6531,7 +8043,7 @@ Blt_ConfigureMarkers(Graph *graphPtr)
 }
 
 void
-Blt_MapMarkers(Graph *graphPtr)
+Blt_Graph_MapMarkers(Graph *graphPtr)
 {
     Blt_ChainLink link;
 
@@ -6540,21 +8052,18 @@ Blt_MapMarkers(Graph *graphPtr)
         Marker *markerPtr;
 
         markerPtr = Blt_Chain_GetValue(link);
-        if (markerPtr->numWorldPts == 0) {
-            continue;
-        }
-        if (markerPtr->flags & HIDDEN) {
-            continue;
-        }
-        if ((graphPtr->flags & MAP_ALL) || (markerPtr->flags & MAP_ITEM)) {
+        if ((markerPtr->numWorldPts > 0) &&
+            ((markerPtr->flags & HIDDEN) == 0) &&
+            ((graphPtr->flags & FULL_MAP) ||
+             (markerPtr->flags & MAP_PENDING))) {
             (*markerPtr->classPtr->mapProc) (markerPtr);
-            markerPtr->flags &= ~MAP_ITEM;
         }
+        markerPtr->flags &= ~MAP_PENDING;
     }
 }
 
 void
-Blt_DestroyMarkers(Graph *graphPtr)
+Blt_Graph_DestroyMarkers(Graph *graphPtr)
 {
     Blt_HashEntry *hPtr;
     Blt_HashSearch iter;
@@ -6564,21 +8073,13 @@ Blt_DestroyMarkers(Graph *graphPtr)
         Marker *markerPtr;
 
         markerPtr = Blt_GetHashValue(hPtr);
-        /*
-         * Dereferencing the pointer to the hash table prevents the hash
-         * table entry from being automatically deleted.
-         */
         markerPtr->hashPtr = NULL;
         DestroyMarker(markerPtr);
     }
-    Blt_DeleteHashTable(&graphPtr->markers.nameTable);
-    Blt_DeleteHashTable(&graphPtr->markers.bindTagTable);
-    Blt_Tags_Init(&graphPtr->markers.tags);
-    Blt_Chain_Destroy(graphPtr->markers.displayList);
 }
 
 Marker *
-Blt_NearestMarker(
+Blt_Graph_NearestMarker(
     Graph *graphPtr,
     int x, int y,                       /* Screen coordinates */
     int under)
@@ -6594,14 +8095,13 @@ Blt_NearestMarker(
 
         markerPtr = Blt_Chain_GetValue(link);
         if ((markerPtr->numWorldPts == 0) ||
-            (markerPtr->flags & (HIDDEN|MAP_ITEM))) {
+            (markerPtr->flags & (HIDDEN|MAP_PENDING))) {
             continue;                   /* Don't consider markers that are
                                          * pending to be mapped. Even if
                                          * the marker has already been
                                          * mapped, the coordinates could be
                                          * invalid now.  Better to pick no
                                          * marker than the wrong marker. */
-
         }
         if ((markerPtr->elemName != NULL) && (IsElementHidden(markerPtr))) {
             continue;
@@ -6617,7 +8117,7 @@ Blt_NearestMarker(
 }
 
 ClientData
-Blt_MakeMarkerTag(Graph *graphPtr, const char *tagName)
+Blt_Graph_MakeMarkerTag(Graph *graphPtr, const char *tagName)
 {
     Blt_HashEntry *hPtr;
     int isNew;
@@ -6629,167 +8129,3 @@ Blt_MakeMarkerTag(Graph *graphPtr, const char *tagName)
 }
 
 
-#ifdef notdef
-/*
- *---------------------------------------------------------------------------
- *
- * ConfigureArrows --
- *
- *      If arrowheads have been requested for a line, this procedure makes
- *      arrangements for the arrowheads.
- *
- * Results:
- *      Always returns TCL_OK.
- *
- * Side effects:
- *      Information in linePtr is set up for one or two arrowheads.  the
- *      firstArrowPtr and lastArrowPtr polygons are allocated and
- *      initialized, if need be, and the end points of the line are
- *      adjusted so that a thick line doesn't stick out past the
- *      arrowheads.
- *
- *---------------------------------------------------------------------------
- */
-
-        /* ARGSUSED */
-static int
-ConfigureArrows(canvas, linePtr)
-     Tk_Canvas canvas;                  /* Canvas in which arrows will be
-                                         * displayed (interp and tkwin
-                                         * fields are needed). */
-    LineItem *linePtr;                  /* Item to configure for arrows. */
-{
-    double *poly, *coordPtr;
-    double dx, dy, length, sinTheta, cosTheta, temp;
-    double fracHeight;                  /* Line width as fraction of
-                                         * arrowhead width. */
-    double backup;                      /* Distance to backup end points so
-                                         * the line ends in the middle of
-                                         * the arrowhead. */
-    double vertX, vertY;                /* Position of arrowhead vertex. */
-    double shapeA, shapeB, shapeC;      /* Adjusted coordinates (see
-                                         * explanation below). */
-    double width;
-    Tk_State state = linePtr->header.state;
-
-    if (linePtr->numPoints <2) {
-        return TCL_OK;
-    }
-
-    if(state == TK_STATE_NULL) {
-        state = ((TkCanvas *)canvas)->canvas_state;
-    }
-
-    width = linePtr->outline.width;
-    if (((TkCanvas *)canvas)->currentItemPtr == (Tk_Item *)linePtr) {
-        if (linePtr->outline.activeWidth>width) {
-            width = linePtr->outline.activeWidth;
-        }
-    } else if (state==TK_STATE_DISABLED) {
-        if (linePtr->outline.disabledWidth>0) {
-            width = linePtr->outline.disabledWidth;
-        }
-    }
-
-    /*
-     * The code below makes a tiny increase in the shape parameters for the
-     * line.  This is a bit of a hack, but it seems to result in displays
-     * that more closely approximate the specified parameters.  Without the
-     * adjustment, the arrows come out smaller than expected.
-     */
-
-    shapeA = linePtr->arrowShapeA + 0.001;
-    shapeB = linePtr->arrowShapeB + 0.001;
-    shapeC = linePtr->arrowShapeC + width/2.0 + 0.001;
-
-    /*
-     * If there's an arrowhead on the first point of the line, compute its
-     * polygon and adjust the first point of the line so that the line
-     * doesn't stick out past the leading edge of the arrowhead.
-     */
-
-    fracHeight = (width/2.0)/shapeC;
-    backup = fracHeight*shapeB + shapeA*(1.0 - fracHeight)/2.0;
-    if (linePtr->arrow != ARROWS_LAST) {
-        poly = linePtr->firstArrowPtr;
-        if (poly == NULL) {
-            poly = (double *) ckalloc((unsigned)
-                    (2*PTS_IN_ARROW*sizeof(double)));
-            poly[0] = poly[10] = linePtr->coordPtr[0];
-            poly[1] = poly[11] = linePtr->coordPtr[1];
-            linePtr->firstArrowPtr = poly;
-        }
-        dx = poly[0] - linePtr->coordPtr[2];
-        dy = poly[1] - linePtr->coordPtr[3];
-        length = hypot(dx, dy);
-        if (length == 0) {
-            sinTheta = cosTheta = 0.0;
-        } else {
-            sinTheta = dy/length;
-            cosTheta = dx/length;
-        }
-        vertX = poly[0] - shapeA*cosTheta;
-        vertY = poly[1] - shapeA*sinTheta;
-        temp = shapeC*sinTheta;
-        poly[2] = poly[0] - shapeB*cosTheta + temp;
-        poly[8] = poly[2] - 2*temp;
-        temp = shapeC*cosTheta;
-        poly[3] = poly[1] - shapeB*sinTheta - temp;
-        poly[9] = poly[3] + 2*temp;
-        poly[4] = poly[2]*fracHeight + vertX*(1.0-fracHeight);
-        poly[5] = poly[3]*fracHeight + vertY*(1.0-fracHeight);
-        poly[6] = poly[8]*fracHeight + vertX*(1.0-fracHeight);
-        poly[7] = poly[9]*fracHeight + vertY*(1.0-fracHeight);
-
-        /*
-         * Polygon done.  Now move the first point towards the second so
-         * that the corners at the end of the line are inside the
-         * arrowhead.
-         */
-
-        linePtr->coordPtr[0] = poly[0] - backup*cosTheta;
-        linePtr->coordPtr[1] = poly[1] - backup*sinTheta;
-    }
-
-    /*
-     * Similar arrowhead calculation for the last point of the line.
-     */
-
-    if (linePtr->arrow != ARROWS_FIRST) {
-        coordPtr = linePtr->coordPtr + 2*(linePtr->numPoints-2);
-        poly = linePtr->lastArrowPtr;
-        if (poly == NULL) {
-            poly = (double *) ckalloc((unsigned)
-                    (2*PTS_IN_ARROW*sizeof(double)));
-            poly[0] = poly[10] = coordPtr[2];
-            poly[1] = poly[11] = coordPtr[3];
-            linePtr->lastArrowPtr = poly;
-        }
-        dx = poly[0] - coordPtr[0];
-        dy = poly[1] - coordPtr[1];
-        length = hypot(dx, dy);
-        if (length == 0) {
-            sinTheta = cosTheta = 0.0;
-        } else {
-            sinTheta = dy/length;
-            cosTheta = dx/length;
-        }
-        vertX = poly[0] - shapeA*cosTheta;
-        vertY = poly[1] - shapeA*sinTheta;
-        temp = shapeC*sinTheta;
-        poly[2] = poly[0] - shapeB*cosTheta + temp;
-        poly[8] = poly[2] - 2*temp;
-        temp = shapeC*cosTheta;
-        poly[3] = poly[1] - shapeB*sinTheta - temp;
-        poly[9] = poly[3] + 2*temp;
-        poly[4] = poly[2]*fracHeight + vertX*(1.0-fracHeight);
-        poly[5] = poly[3]*fracHeight + vertY*(1.0-fracHeight);
-        poly[6] = poly[8]*fracHeight + vertX*(1.0-fracHeight);
-        poly[7] = poly[9]*fracHeight + vertY*(1.0-fracHeight);
-        coordPtr[2] = poly[0] - backup*cosTheta;
-        coordPtr[3] = poly[1] - backup*sinTheta;
-    }
-
-    return TCL_OK;
-}
-#endif

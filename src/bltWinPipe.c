@@ -373,24 +373,24 @@ PeekOnPipe(PipeHandler *pipePtr, int *numBytesAvailPtr)
  *---------------------------------------------------------------------------
  */
 static int
-PipeEventProc(Tcl_Event * eventPtr, int flags)
+PipeEventProc(Tcl_Event *eventPtr, int flags)
 {
-    PipeHandler *pipePtr;
+    if (flags & TCL_FILE_EVENTS) {
+        PipeHandler *pipePtr;
 
-    if (!(flags & TCL_FILE_EVENTS)) {
-        return 0;
-    }
-    pipePtr = ((PipeEvent *) eventPtr)->pipePtr;
-    if ((pipePtr != NULL) && !(pipePtr->flags & PIPE_DELETED)) {
-        Tcl_Preserve(pipePtr);
-        if (pipePtr->proc != NULL) {
-            (*pipePtr->proc) (pipePtr->clientData, flags);
+        pipePtr = ((PipeEvent *) eventPtr)->pipePtr;
+        if ((pipePtr != NULL) && !(pipePtr->flags & PIPE_DELETED)) {
+            Tcl_Preserve(pipePtr);
+            if (pipePtr->proc != NULL) {
+                (*pipePtr->proc) (pipePtr->clientData, flags);
+            }
+            /* Allow more events again. */
+            pipePtr->flags &= ~PIPE_PENDING;
+            Tcl_Release(pipePtr);
         }
-        /* Allow more events again. */
-        pipePtr->flags &= ~PIPE_PENDING;
-        Tcl_Release(pipePtr);
+        return 1;
     }
-    return 1;
+    return 0;
 }
 
 /*
@@ -509,7 +509,9 @@ CheckHandlers(ClientData clientData, int flags)
             PipeEvent *eventPtr;
 
             pipePtr->flags |= PIPE_PENDING;
-            eventPtr = Blt_AssertMalloc(sizeof(PipeEvent));
+            /* TCL will deallocate the event. So the use TCL memory
+             * allocator. */
+            eventPtr = (PipeEvent *)Tcl_Alloc(sizeof(PipeEvent));
             eventPtr->header.proc = PipeEventProc;
             eventPtr->pipePtr = pipePtr;
             Tcl_QueueEvent((Tcl_Event *) eventPtr, TCL_QUEUE_TAIL);
@@ -737,7 +739,6 @@ PipeReaderThread(void *clientData)
             &count,                     /* (out) Number of bytes actually
                                          * read. */
             NULL);                      /* Overlapping I/O */
-
         /*
          * Reset counters to indicate that the buffer has been refreshed.
          */

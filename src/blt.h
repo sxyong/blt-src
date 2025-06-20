@@ -39,10 +39,11 @@
 #define _BLT_H
 
 #define BLT_MAJOR_VERSION       3
-#define BLT_MINOR_VERSION       0
-#define BLT_VERSION             "3.0"
-#define BLT_PATCH_LEVEL         "3.0a"
-#define BLT_RELEASE_SERIAL      0
+#define BLT_MINOR_VERSION       99
+#define BLT_VERSION             "3.99"
+#define BLT_PATCH_LEVEL         "3.99.1.0"
+#define BLT_RELEASE_SERIAL      1
+#define BLT_RELEASE_LEVEL       0
 
 #ifndef BLT_STORAGE_CLASS
 #define BLT_STORAGE_CLASS       
@@ -67,23 +68,15 @@
 #define _TK_VERSION _VERSION(TK_MAJOR_VERSION, TK_MINOR_VERSION, TK_RELEASE_SERIAL)
 
 /* 
- * Tcl 8.5 breaks backward compatibility with Tcl_PkgRequire by including the
+ * TCL 8.5 breaks backward compatibility with Tcl_PkgRequire by including the
  * patchlevel in exact matches of the version number.  As a result, we have to
  * request the version as either TCL_PATCH_LEVEL or TCL_VERSION, depending
  * upon which version of Tcl.
  */
-#if (_TCL_VERSION >= _VERSION(8,5,0)) 
-#  define TCL_VERSION_COMPILED          TCL_PATCH_LEVEL
-#else 
 #  define TCL_VERSION_COMPILED          TCL_VERSION
-#endif
 
 #ifdef _TK
-#if (_TK_VERSION >= _VERSION(8,5,0)) 
-#  define TK_VERSION_COMPILED           TK_PATCH_LEVEL
-#else 
 #  define TK_VERSION_COMPILED           TK_VERSION
-#endif 
 #endif /*_TK*/
 
 #define PKG_ANY         0
@@ -98,17 +91,20 @@
 #   endif
 #endif
 
+BLT_EXTERN Tcl_AppInitProc Blt_InitTclRelatedFeatures;
+BLT_EXTERN Tcl_AppInitProc Blt_InitTkRelatedFeatures;
+
 #ifdef USE_BLT_STUBS
-BLT_EXTERN const char *Blt_InitTclStubs(Tcl_Interp *interp, const char *version,
-        int wantExact);
+BLT_EXTERN const char *Blt_InitTclPackageStubs(Tcl_Interp *interp,
+        const char *version, int wantExact);
 #ifdef _TK
-BLT_EXTERN const char *Blt_InitTkStubs(Tcl_Interp *interp, const char *version,
-        int wantExact);
+BLT_EXTERN const char *Blt_InitTkPackageStubs(Tcl_Interp *interp,
+        const char *version, int wantExact);
 #endif
 BLT_EXTERN Tcl_AppInitProc Blt_TclInit;
 #ifdef _TK
 BLT_EXTERN Tcl_AppInitProc Blt_TkInit;
-#endif
-#endif
+#endif  /* _TK */
+#endif  /* USE_BLT_STUBS */
 
 #endif /*_BLT_H*/

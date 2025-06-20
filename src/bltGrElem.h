@@ -165,8 +165,6 @@ typedef struct {
 
 typedef void (ElementDrawProc) (Graph *graphPtr, Drawable drawable, 
         Element *elemPtr);
-typedef void (ElementToPostScriptProc) (Graph *graphPtr, Blt_Ps ps, 
-        Element *elemPtr);
 typedef void (ElementDestroyProc) (Graph *graphPtr, Element *elemPtr);
 typedef int (ElementConfigProc) (Graph *graphPtr, Element *elemPtr);
 typedef void (ElementMapProc) (Graph *graphPtr, Element *elemPtr);
@@ -176,12 +174,20 @@ typedef void (ElementNearestProc) (Graph *graphPtr, Element *elemPtr,
 typedef Blt_Chain (ElementFindProc) (Graph *graphPtr, Element *elemPtr, 
         int x, int y, int r);
 typedef void (ElementDrawSymbolProc) (Graph *graphPtr, Drawable drawable, 
-        Element *elemPtr, int x, int y, int symbolSize);
-typedef void (ElementSymbolToPostScriptProc) (Graph *graphPtr, 
-        Blt_Ps ps, Element *elemPtr, double x, double y, int symSize);
-
+        int x, int y, Pen *penPtr, int symbolSize, ClientData clientData);
+typedef void (ElementToPostScriptProc) (Graph *graphPtr, Blt_Ps ps, 
+        Element *elemPtr);
+typedef void (ElementSymbolToPostScriptProc) (Blt_Ps ps, double x, double y,
+        Pen *penPtr, int symSize);
+typedef void (ElementToPdfProc) (Graph *graphPtr, Blt_Pdf pdf,
+        Element *elemPtr);
+typedef void (ElementSymbolToPdfProc) (Blt_Pdf pdf, double x, double y,
+        Pen *penPtr, int symSize);
+typedef void (ElementToSvgProc) (Graph *graphPtr, Blt_Svg svg,
+        Element *elemPtr);
+typedef void (ElementSymbolToSvgProc) (Blt_Svg svg, double x, double y,
+        Pen *penPtr, int symSize);
 typedef struct {
-    ElementNearestProc *nearestProc;
     ElementConfigProc *configProc;
     ElementDestroyProc *destroyProc;
     ElementDrawProc *drawActiveProc;
@@ -189,10 +195,24 @@ typedef struct {
     ElementDrawSymbolProc *drawSymbolProc;
     ElementExtentsProc *extentsProc;
     ElementFindProc *findProc;
-    ElementToPostScriptProc *printActiveProc;
-    ElementToPostScriptProc *printNormalProc;
-    ElementSymbolToPostScriptProc *printSymbolProc;
     ElementMapProc *mapProc;
+    ElementNearestProc *nearestProc;
+
+    /* PostScript drawing procedures */
+    ElementToPostScriptProc *psPrintActiveProc;
+    ElementToPostScriptProc *psPrintNormalProc;
+    ElementSymbolToPostScriptProc *psPrintSymbolProc;
+
+    /* PDF drawing procedures */
+    ElementToPdfProc *pdfPrintActiveProc;
+    ElementToPdfProc *pdfPrintNormalProc;
+    ElementSymbolToPdfProc *pdfPrintSymbolProc;
+
+    /* SVG drawing procedures */
+    ElementToSvgProc *svgPrintActiveProc;
+    ElementToSvgProc *svgPrintNormalProc;
+    ElementSymbolToSvgProc *svgPrintSymbolProc;
+
 } ElementProcs;
 
 typedef struct {
@@ -236,9 +256,50 @@ typedef struct {
     double min, max;
 } ElemValues;
 
+/* Symbol types for line/contour elements */
+typedef enum {
+    SYMBOL_NONE,                        /*  0 */
+    SYMBOL_ARROW,                       /*  1 */
+    SYMBOL_CIRCLE,                      /*  2 */
+    SYMBOL_CROSS,                       /*  3 */
+    SYMBOL_DIAMOND,                     /*  4 */
+    SYMBOL_IMAGE,                       /*  5 */
+    SYMBOL_PLUS,                        /*  6 */
+    SYMBOL_SCROSS,                      /*  7 */
+    SYMBOL_SPLUS,                       /*  8 */
+    SYMBOL_SQUARE,                      /*  9 */
+    SYMBOL_STAR,                        /* 10 */
+    SYMBOL_TRIANGLE,                    /* 11 */
+    SYMBOL_HEXAGON,                     /* 12 */
+} SymbolType;
+
+typedef struct {
+    const char *name;
+    int minChars;
+    SymbolType type;
+    const char *macro;
+} SymbolTable;
+
+
+typedef struct {
+    SymbolType type;                    /* Type of symbol to be
+                                         * drawn/printed */
+    int size;                           /* Requested size of symbol in
+                                         * pixels */
+    int flags;
+    XColor *outlineColor;               /* Outline color */
+    int outlineWidth;                   /* Width of the outline */
+    GC outlineGC;                       /* Outline graphics context */
+    GC disabledOutlineGC;               /* Outline graphics context */
+    XColor *fillColor;                  /* Normal fill color */
+    GC fillGC;                          /* Fill graphics context */
+    GC disabledFillGC;                  /* Fill graphics context */
+    Tk_Image tkImage;                   /* This is used of image symbols. */
+} Symbol;
+
 
 struct _Element {
-    GraphObj obj;                       /* Must be first field in
+    GraphObject obj;                    /* Must be first field in
                                          * element. */
     unsigned int flags;         
     Blt_HashEntry *hashPtr;
@@ -247,9 +308,6 @@ struct _Element {
     Blt_ChainLink link;                 /* Element's link in display
                                          * list. */
     const char *label;                  /* Label displayed in legend */
-    unsigned short row, col;            /* Position of the entry in the
-                                         * legend. */
-    int legendRelief;                   /* Relief of label in legend. */
     Axis2d axes;                        /* X-axis and Y-axis mapping the
                                          * element */
     ElemValues x, y, w;                 /* Contains array of floating point
@@ -284,27 +342,69 @@ struct _Element {
                                          * displayed. */
 };
 
+/* 
+ * A TracePoint represents the individual point in a trace. 
+ */
+typedef struct _TracePoint {
+    struct _TracePoint *next;           /* Pointer to next point in trace. */
+    float x, y;                         /* Screen coordinate of the point. */
+    int index;                          /* Index of this coordinate
+                                         * pointing back to the raw world
+                                         * values in the individual data
+                                         * arrays. This index is replicated
+                                         * for generated values. */
+    unsigned int flags;                 /* Flags associated with a point
+                                         * are described below. */
+} TracePoint;
 
-BLT_EXTERN double Blt_FindElemValuesMinimum(ElemValues *vecPtr, double minLimit);
-BLT_EXTERN void Blt_ResizeStatusArray(Element *elemPtr, int numPoints);
-BLT_EXTERN int Blt_GetPenStyle(Graph *graphPtr, char *name, size_t classId, 
-        PenStyle *stylePtr);
-BLT_EXTERN void Blt_FreeStyles (Blt_Chain styles);
-BLT_EXTERN PenStyle **Blt_StyleMap (Element *elemPtr);
-BLT_EXTERN void Blt_MapErrorBars(Graph *graphPtr, Element *elemPtr, 
+/* 
+ * A trace represents a polyline of connected line segments using the same
+ * line and symbol style.  They are stored in a chain of traces.
+ */
+typedef struct _ElemTrace {
+    Element *elemPtr;
+    TracePoint *head, *tail;
+    Blt_ChainLink link;
+    Pen *penPtr;
+    unsigned short flags;               /* Flags associated with a trace
+                                         * are described blow. */
+    unsigned short drawFlags;           /* Flags for individual points and
+                                         * segments when drawing the
+                                         * trace. */
+    int numPoints;                      /* # of points in the trace. */
+} ElementTrace;
+
+BLT_EXTERN double Blt_Graph_FindElemValuesMinimum(ElemValues *vecPtr,
+        double minLimit);
+BLT_EXTERN void Blt_Graph_ResizeStatusArray(Element *elemPtr, int numPoints);
+BLT_EXTERN int Blt_Graph_GetPenStyle(Graph *graphPtr, char *name,
+        size_t classId, PenStyle *stylePtr);
+BLT_EXTERN void Blt_Graph_FreeStyles (Blt_Chain styles);
+BLT_EXTERN PenStyle **Blt_Graph_StyleMap (Element *elemPtr);
+BLT_EXTERN void Blt_Graph_MapErrorBars(Graph *graphPtr, Element *elemPtr, 
         PenStyle **dataToStyle);
-BLT_EXTERN void Blt_FreeDataValues(ElemValues *evPtr);
-BLT_EXTERN int Blt_GetElement(Tcl_Interp *interp, Graph *graphPtr, 
+BLT_EXTERN void Blt_Graph_FreeDataValues(ElemValues *evPtr);
+BLT_EXTERN int Blt_Graph_GetElement(Tcl_Interp *interp, Graph *graphPtr, 
         Tcl_Obj *objPtr, Element **elemPtrPtr);
-BLT_EXTERN void Blt_DestroyTableClients(Graph *graphPtr);
-BLT_EXTERN void Blt_DestroyElementTags(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DestroyTableClients(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DestroyElementTags(Graph *graphPtr);
 
-BLT_EXTERN void Blt_GraphExtents(void *elemPtr, Region2d *extsPtr);
-BLT_EXTERN Tcl_ObjCmdProc Blt_ElementIsolineOp;
-BLT_EXTERN Tcl_ObjCmdProc Blt_IsoTagOp;
-BLT_EXTERN void Blt_AddIsoline(Element *elemPtr, Isoline *isoPtr);
-BLT_EXTERN void Blt_RemoveIsoline(Element *elemPtr, Isoline *isoPtr);
-BLT_EXTERN void Blt_ContourCutline(Element *basePtr, Segment2d *segPtr,  
+BLT_EXTERN void Blt_Graph_Extents(void *elemPtr, Region2d *extsPtr);
+BLT_EXTERN Tcl_ObjCmdProc Blt_Graph_ElementIsolineOp;
+BLT_EXTERN Tcl_ObjCmdProc Blt_Graph_IsoTagOp;
+BLT_EXTERN void Blt_Graph_ContourCutline(Element *basePtr, Segment2d *segPtr,  
         Blt_Vector *xVectorPtr, Blt_Vector *yVectorPtr);
+BLT_EXTERN const char *Blt_Graph_NameOfSymbol(Symbol *symbolPtr);
+BLT_EXTERN const char *Blt_Graph_MacroOfSymbol(Symbol *symbolPtr);
+BLT_EXTERN void Blt_Graph_DrawSymbols(Graph *graphPtr, Drawable drawable, 
+        ElementTrace *tracePtr, Symbol *symbolPtr, double size);
+BLT_EXTERN void Blt_Graph_DrawSymbol(Graph *graphPtr, Drawable drawable,
+        Symbol *symbolPtr, int x, int y, int size);
+BLT_EXTERN void Blt_Graph_SymbolToPdf(Blt_Pdf pdf, Symbol *symbolPtr, double x,
+        double y, double size);
+BLT_EXTERN void Blt_Graph_SymbolToPostScript(Blt_Ps ps, Symbol *symbolPtr,
+        double size);
+BLT_EXTERN void Blt_Graph_SymbolToSvg(Blt_Svg svg, Symbol *symbolPtr, 
+        double size);
 
-#endif /* _BLT_GR_ELEM_H */
+#endif /* BLT_GR_ELEM_H */

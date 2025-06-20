@@ -1039,6 +1039,48 @@ command.  The following operations are available for *combomenu* widgets:
   Matching is done in a fashion similar to that used by the TCL **glob**
   command.
 
+*pathName* **tag add** *tag* ?\ *itemName* ... ?
+  Adds the tag to one of more items. *Tag* is an arbitrary string that can
+  not start with a number.  *ItemName* may be a label, index, or tag and
+  may refer to multiple items (for example "all").
+
+*pathName* **tag delete** *tag* ?\ *itemName* ... ?
+  Deletes the tag from one or more items. *ItemName* may be a label, index,
+  or tag and may refer to multiple items (for example "all").
+
+*pathName* **tag exists** *itemName* ?\ *tag* ... ?
+  Indicates if the item has any of the given tags.  Returns "1" if
+  *itemName* has one or more of the named tags, "0" otherwise.  *ItemName*
+  may be a label, index, or tag and may refer to multiple items (for example
+  "all").
+
+*pathName* **tag forget** *tag*
+  Removes the tag *tag* from all items.  It's not an error if no
+  items are tagged as *tag*.
+
+*pathName* **tag get** *itemName* ?\ *pattern* ... ?
+  Returns the tag names for a given item.  If one of more pattern
+  arguments are provided, then only those matching tags are returned.
+
+*pathName* **tag indices**  ?\ *tag* ... ?
+  Returns a list of items that have the tag.  If no item is tagged as
+  *tag*, then an empty string is returned.
+
+*pathName* **tag names** ?\ *itemName*\ ... ?
+  Returns a list of tags used by the *combomenu* widget.  If one or more
+  *itemName* arguments are present, any tag used by *itemName* is returned.
+
+*pathName* **tag set** *itemName* ?\ *tag* ... ?
+  Sets one or more tags for a given item.  *ItemName* may be a label,
+  index, or tag and may refer to multiple items.  Tag names can't start
+  with a digit (to distinguish them from indices) and can't be a reserved
+  tag ("all").
+
+*pathName* **tag unset** *itemName* ?\ *tag* ... ?
+  Removes one or more tags from a given item. *ItemName* may be a label,
+  index, or tag and may refer to multiple items.  Tag names that don't
+  exist or are reserved ("all") are silently ignored.
+
 *pathName* **type** *itemName*
   Returns the type of *itemName*.  The returned type is either "button",
   "cascade", "checkbutton", "radiobutton", or "separator".  *ItemName* may

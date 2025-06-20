@@ -3837,8 +3837,8 @@ HandleSizeOp(ClientData clientData, Tcl_Interp *interp, int objc,
     } else {
         int newSize;
 
-        if (Blt_GetPixelsFromObj(interp, setPtr->tkwin, objv[4], PIXELS_NNEG, 
-                &newSize) != TCL_OK) {
+        if (Blt_GetIntegerPixelsFromObj(interp, setPtr->tkwin, objv[4],
+                PIXELS_NNEG, &newSize) != TCL_OK) {
             return TCL_ERROR;
         }
         drawPtr->size = newSize;
@@ -4348,8 +4348,8 @@ SizeOp(ClientData clientData, Tcl_Interp *interp, int objc,
     } else {
         int newSize;
 
-        if (Blt_GetPixelsFromObj(interp, setPtr->tkwin, objv[3], PIXELS_NNEG, 
-                &newSize) != TCL_OK) {
+        if (Blt_GetIntegerPixelsFromObj(interp, setPtr->tkwin, objv[3],
+                PIXELS_NNEG, &newSize) != TCL_OK) {
             return TCL_ERROR;
         }
         drawPtr->size = newSize;

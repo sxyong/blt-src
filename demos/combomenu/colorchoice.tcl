@@ -1,3 +1,4 @@
+package require Tk
 package require BLT
 set rgbNames {
     000000 black
@@ -864,7 +865,7 @@ foreach {rgb} $colors {
     .e.m add -text $rgb -icon $icon
 }
 }
-button .quit -text "Exit" -command exit
+blt::tk::button .quit -text "Exit" -command exit
 blt::table . \
     0,0 .e -fill both -padx 2 -pady 2  \
     1,0 .quit 

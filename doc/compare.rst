@@ -1,5 +1,6 @@
 ===================
-blt::utils::compare
+blt::string
+blt::number
 ===================
 
 ------------------------------------------------
@@ -12,9 +13,9 @@ Utility commands to compare strings and numbers.
 SYNOPSIS
 --------
 
-**blt::numberutils** *oper* ?\ *arg* ... ?
+**blt::number** *oper* ?\ *arg* ... ?
 
-**blt::stringutils** *oper* ?\ *arg* ... ?
+**blt::string** *oper* ?\ *arg* ... ?
 
 DESCRIPTION
 -----------
@@ -22,22 +23,22 @@ DESCRIPTION
 These utility commands are used by the **blt::tableview** widget to filter
 rows.  
 
-The **numberutils** operations work like the TCL **expr** command, but also
+The **number** operations work like the TCL **expr** command, but also
 handle cases where the floating point numbers are almost equal. They also
 work with NaN, -Inf, and +Inf values.
 
-The **stringutils** operations provide switches to compactly handle
+The **string** operations provide switches to compactly handle
 different cases.
 
 SYNTAX
 ------
 
-**blt::numberutils** *operation*  ?\ *arg* ... ?
+**blt::number** *operation*  ?\ *arg* ... ?
   Compares floating point numbers. Both *operation* and its arguments
   determine the exact behavior of the command.  The operations available
   for datatables are listed below in `NUMBER COMPARISONS`_.
 
-**blt::stringutils** *operation*  ?\ *arg* ... ?
+**blt::string** *operation*  ?\ *arg* ... ?
   Compares strings. Both *operation* and its arguments
   determine the exact behavior of the command.  The operations available
   for datatables are listed below in `STRING COMPARISONS`_.
@@ -45,25 +46,25 @@ SYNTAX
 NUMBER COMPARISONS
 ------------------
 
-**blt::numberutils eq** *x* *y* 
+**blt::number eq** *x* *y* 
   Indicates if *x* is equal to *y*.  *X* and *y* are floating point
   numbers.  If *x* is equal to *y* "1" is returned, otherwise "0".
 
-**blt::numberutils ge** *x* *y* 
+**blt::number ge** *x* *y* 
   Indicates if *x* is greater than or equal to *y*.  *X* and *y* are
   floating point numbers.  If *x* is greater than or equal to *y* "1" is
   returned, otherwise "0".
 
-**blt::numberutils gt** *x* *y* 
+**blt::number gt** *x* *y* 
   Indicates if *x* is greater than *y*.  *X* and *y* are floating point
   numbers.  If *x* is greater than *y* "1" is returned, otherwise "0".
 
-**blt::numberutils isbetween** *x* *first* *last*
+**blt::number isbetween** *x* *first* *last*
   Indicates if *x* is between *first* and *last*.  *X*, *first*, and *last*
   are floating point numbers.  If *x* is greater than or equal to *first*
   and *x* is less than of equal to *last* "1" is returned, otherwise "0".
 
-**blt::numberutils ismember** *x* *numList* ?\ *switches ...* ?
+**blt::number ismember** *x* *numList* ?\ *switches ...* ?
   Indicates if *x* is a member or *numList*.  *X* is a floating
   point number. *NumList* is a list of floating point numbers.  If *x*
   is in the list "1" is returned, otherwise "0".  *Switches* are described
@@ -76,19 +77,19 @@ NUMBER COMPARISONS
     highest). If *sortDirection* is "decreasing" the list was sorted in
     decreasing order (highest to lowest).
 
-**blt::numberutils le** *x* *y* 
+**blt::number le** *x* *y* 
   Indicates if *x* is less than or equal to *y*.  *X* and *y* are floating
   point numbers.  If *x* is less than or equal to *y* "1" is returned,
   otherwise "0".
 
-**blt::numberutils lt** *x* *y* 
+**blt::number lt** *x* *y* 
   Indicates if *x* is less than *y*.  *X* and *y* are floating point
   numbers.  If *x* is less than *y* "1" is returned, otherwise "0".
 
 STRING COMPARISONS
 ------------------
 
-**blt::stringutils begins** *string* *pattern* ?\ *switches* ... ?
+**blt::string begins** *string* *pattern* ?\ *switches* ... ?
   Indicates if *string* begins with the string *pattern*.  *String* and
   *pattern* are ordinary TCL strings.  If *string* is begins with *pattern*
   "1" is returned, otherwise "0". *Switches* can be any of the following.
@@ -101,7 +102,7 @@ STRING COMPARISONS
     Trims leading whitespace from *string* before determining if *string*
     starts with *pattern*.
 
-**blt::stringutils contains** *string* *pattern* ?\ *switches* ... ?
+**blt::string contains** *string* *pattern* ?\ *switches* ... ?
   Indicates if *string* is contains *pattern*.  *String* and *pattern* are
   ordinary TCL strings.  If *string* is contains *pattern* "1" is returned,
   otherwise "0". *Switches* can be any of the following.
@@ -114,14 +115,14 @@ STRING COMPARISONS
     Trims leading whitespace for *string* before determining if *string*
     starts with *pattern*.
 
-**blt::stringutils::dictcompare** *string1*  *string2* 
+**blt::string::dictcompare** *string1*  *string2* 
   Compares strings *string1* and *string2* using a dictionary comparison
   (like **lsort**\'s **-dictionary** option). Both *string1* and *string2*
   are ordinary TCL strings. If *string1* is greater than *string2*, -1 is 
   returned. If *string1 is less than *string2*, 1 is returned.  If *string1*
   equals *string2*, 0 is returned.
 
-**blt::stringutils ends** *string* *pattern* ?\ *switches* ... ?
+**blt::string ends** *string* *pattern* ?\ *switches* ... ?
   Indicates if *string* ends with the string *pattern*.  *String* and
   *pattern* are ordinary TCL strings.  If *string* is ends with *pattern*
   "1" is returned, otherwise "0". *Switches* can be any of the following.
@@ -133,7 +134,7 @@ STRING COMPARISONS
     Trims trailing whitespace from *string* before determining if *string*
     ends with *pattern*.
 
-**blt::stringutils equals** *string* *pattern* ?\ *switches* ... ?
+**blt::string equals** *string* *pattern* ?\ *switches* ... ?
   Indicates if *string* equals *pattern*.  *String* and *pattern* are
   ordinary TCL strings.  If *string* equals *pattern* "1" is returned,
   otherwise "0". *Switches* can be any of the following.
@@ -145,7 +146,7 @@ STRING COMPARISONS
     Trims leading and trailing whitespace from *string*
     before determining if *string* equals *pattern*.
 
-**blt::stringutils isbetween** *string* *first* *last** ?\ *switches* ... ?
+**blt::string isbetween** *string* *first* *last** ?\ *switches* ... ?
   Indicates if *string* is between *first* and *last*.  *String*,
   *first* and *last* are ordinary TCL strings.  If *string* is
   greater than or equal to *first* and less than or equal to *last*
@@ -154,7 +155,7 @@ STRING COMPARISONS
   **-nocase** 
     Specifies to ignore case when comparing strings.
 
-**blt::stringutils ismember** *string* *strList* ?\ *switches* ... ?
+**blt::string ismember** *string* *strList* ?\ *switches* ... ?
   Indicates if *string* is member of *strList*.  *String* is an ordinary
   TCL string. *StrList* is a list of TCL strings.  If *string* is in the
   list "1" is returned, otherwise "0".  *Switches* are described below.

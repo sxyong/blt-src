@@ -149,61 +149,58 @@ BLT_EXTERN const char *Blt_Utoa(unsigned int value);
 
 BLT_EXTERN const char *Blt_Dtoa(Tcl_Interp *interp, double value);
 
-BLT_EXTERN int Blt_DecodeHexadecimal(Tcl_Interp *interp, const char *src,
+BLT_EXTERN int Blt_Base16_Decode(Tcl_Interp *interp, const char *src,
         size_t numChars, unsigned char *dest, size_t *numBytesPtr,
         BinaryDecoder *switchesPtr);
-BLT_EXTERN int Blt_DecodeBase64(Tcl_Interp *interp, const char *src,
+BLT_EXTERN int Blt_Base64_Decode(Tcl_Interp *interp, const char *src,
         size_t numChars, unsigned char *dest, size_t *numBytesPtr,
         BinaryDecoder *switchesPtr);
-BLT_EXTERN int Blt_DecodeBase85(Tcl_Interp *interp, const char *src,
-        size_t numChars, unsigned char *dest, size_t *numBytesPtr,
-        BinaryDecoder *switchesPtr);
-BLT_EXTERN int Blt_DecodeAscii85(Tcl_Interp *interp, const char *src,
+BLT_EXTERN int Blt_Base85_Decode(Tcl_Interp *interp, const char *src,
         size_t numChars, unsigned char *dest, size_t *numBytesPtr,
         BinaryDecoder *switchesPtr);
 
-BLT_EXTERN Blt_DBuffer Blt_DecodeBase64ToBuffer(Tcl_Interp *interp, 
+BLT_EXTERN Blt_DBuffer Blt_Base64_DecodeToBuffer(Tcl_Interp *interp, 
         const char *src, size_t numChars);
 
-BLT_EXTERN Tcl_Obj *Blt_DecodeHexadecimalToObj(Tcl_Interp *interp, 
+BLT_EXTERN Tcl_Obj *Blt_Base16_DecodeToObj(Tcl_Interp *interp, 
         const char *src, size_t numChars);
-BLT_EXTERN Tcl_Obj *Blt_DecodeBase64ToObj(Tcl_Interp *interp, 
+BLT_EXTERN Tcl_Obj *Blt_Base64_DecodeToObj(Tcl_Interp *interp, 
         const char *src, size_t numChars);
-BLT_EXTERN Tcl_Obj *Blt_DecodeBase85ToObj(Tcl_Interp *interp, 
+BLT_EXTERN Tcl_Obj *Blt_Base85_DecodeToObj(Tcl_Interp *interp, 
         const char *src, size_t numChars);
 
-BLT_EXTERN int Blt_EncodeHexadecimal(const unsigned char *src, size_t numBytes,
+BLT_EXTERN int Blt_Base16_Encode(const unsigned char *src, size_t numBytes,
         char *dest, size_t *numCharsPtr, BinaryEncoder *switchesPtr);
-BLT_EXTERN int Blt_EncodeBase64(const unsigned char *src, size_t numBytes,
+BLT_EXTERN int Blt_Base64_Encode(const unsigned char *src, size_t numBytes,
         char *dest, size_t *numCharsPtr, BinaryEncoder *switchesPtr);
-BLT_EXTERN int Blt_EncodeBase85(const unsigned char *src, size_t numBytes,
-        char *dest, size_t *numCharsPtr, BinaryEncoder *switchesPtr);
-BLT_EXTERN int Blt_EncodeAscii85(const unsigned char *src, size_t numBytes,
+BLT_EXTERN int Blt_Base85_Encode(const unsigned char *src, size_t numBytes,
         char *dest, size_t *numCharsPtr, BinaryEncoder *switchesPtr);
 
-BLT_EXTERN Tcl_Obj *Blt_EncodeHexadecimalToObj(const unsigned char *src, 
+BLT_EXTERN Tcl_Obj *Blt_Base16_EncodeToObj(const unsigned char *src, 
         size_t numBytes);
-BLT_EXTERN Tcl_Obj *Blt_EncodeBase64ToObj(const unsigned char *src, 
+BLT_EXTERN Tcl_Obj *Blt_Base64_EncodeToObj(const unsigned char *src, 
         size_t numBytes);
-BLT_EXTERN Tcl_Obj *Blt_EncodeBase85ToObj(const unsigned char *src, 
+BLT_EXTERN Tcl_Obj *Blt_Base85_EncodeToObj(const unsigned char *src, 
         size_t numBytes);
 
-BLT_EXTERN size_t Blt_HexadecimalDecodeBufferSize(size_t numBytes,
+BLT_EXTERN size_t Blt_Base16_DecodeBufferSize(size_t numBytes,
         BinaryDecoder *switchesPtr);
-BLT_EXTERN size_t Blt_HexadecimalEncodeBufferSize(size_t numChars,
+BLT_EXTERN size_t Blt_Base16_EncodeBufferSize(size_t numChars,
         BinaryEncoder *switchesPtr);
-BLT_EXTERN size_t Blt_Base64DecodeBufferSize(size_t numBytes,
+BLT_EXTERN size_t Blt_Base64_DecodeBufferSize(size_t numBytes,
         BinaryDecoder *switchesPtr);
-BLT_EXTERN size_t Blt_Base64EncodeBufferSize(size_t numChars,
+BLT_EXTERN size_t Blt_Base64_EncodeBufferSize(size_t numChars,
         BinaryEncoder *switchesPtr);
-BLT_EXTERN size_t Blt_Base85DecodeBufferSize(size_t numBytes,
+BLT_EXTERN size_t Blt_Base85_DecodeBufferSize(size_t numBytes,
         BinaryDecoder *switchesPtr);
-BLT_EXTERN size_t Blt_Base85EncodeBufferSize(size_t numChars,
+BLT_EXTERN size_t Blt_Base85_EncodeBufferSize(size_t numChars,
         BinaryEncoder *switchesPtr);
-BLT_EXTERN size_t Blt_Ascii85DecodeBufferSize(size_t numBytes,
-        BinaryDecoder *switchesPtr);
-BLT_EXTERN size_t Blt_Ascii85EncodeBufferSize(size_t numChars,
-        BinaryEncoder *switchesPtr);
+
+#ifdef HAVE_LIBZ
+BLT_EXTERN size_t Blt_Zlib_DeflateBufferSize(size_t numBytes);
+BLT_EXTERN int Blt_Zlib_Deflate(const unsigned char *src, size_t srcNumBytes,
+        unsigned char *dest, size_t *destNumBytesPtr);
+#endif
 
 BLT_EXTERN int Blt_IsBase64(const char *buf, size_t length);
 

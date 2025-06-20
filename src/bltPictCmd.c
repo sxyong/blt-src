@@ -57,10 +57,10 @@
 #include "bltPictFmts.h"
 #include "bltBg.h"
 #include "bltPainter.h"
-#include "bltPs.h"
 #include "bltOp.h"
 #include "bltInitCmd.h"
 
+#define PICTURE_THREAD_KEY "BLT Picture Command Interface"
 
 typedef struct _Blt_DBuffer DBuffer;
 
@@ -82,88 +82,21 @@ typedef struct _Tk_PostscriptInfo *Tk_PostscriptInfo;
  */
 typedef struct {
     Tcl_Interp *interp;
+    Blt_HashTable fmtTable;
+    Blt_HashTable procTable;
 } PictureCmdInterpData;
 
+static PictureCmdInterpData *GetPictureCmdInterpData(Tcl_Interp *interp);
 
 #define FMT_LOADED      (1<<0)
 #define FMT_STATIC      (1<<1)
 #define FMT_ASCII       (1<<2)
-
-/*
- * Various external file/string formats handled by the picture image.
- */
-
-enum PictureFormats {
-#ifdef HAVE_LIBJPG
-    FMT_JPG,                            /* Joint Photographic Experts Group
-                                         * r/w */
-#endif
-#ifdef HAVE_LIBPNG
-    FMT_PNG,                            /* Portable Network Graphics r/w */
-#endif
-#ifdef HAVE_LIBTIF
-    FMT_TIF,                            /* Tagged Image File Format r/w */
-#endif
-#ifdef HAVE_LIBXPM
-    FMT_XPM,                            /* X Pixmap r/w */
-#endif
-    FMT_XBM,                            /* X Bitmap r/w */
-    FMT_GIF,                            /* Graphics Interchange Format r/w */
-    FMT_PS,                             /* PostScript r/w */
-    FMT_PDF,                            /* Portable Document Format r/w */
-    FMT_BMP,                            /* Device-independent bitmap r/w */
-    FMT_PBM,                            /* Portable Bitmap Format r/w */
-#ifdef WIN32
-    FMT_EMF,                            /* Enhanced Metafile Format r/w
-                                         * (Windows only) TBA */
-    FMT_WMF,                            /* Windows Metafile Format r/w
-                                         * (Windows only) TBA */
-#endif
-    FMT_TGA,                            /* Targa Image File Format r/w */
-    FMT_PHO,                            /* Tk Photo Image r/w */
-    FMT_ICO,                            /* Window icon/cursor bitmap r/w */
-    NUMFMTS
-};
-
-
-static Blt_PictFormat pictFormats[] = {
-#ifdef HAVE_LIBJPG
-    { "jpg" },
-#endif
-#ifdef HAVE_LIBPNG
-    { "png" },
-#endif
-#ifdef HAVE_LIBTIF
-    { "tif" },                          /* Multi-page */
-#endif
-#ifdef HAVE_LIBXPM
-    { "xpm" },
-#endif
-    { "xbm" },
-    { "gif" },                          /* Multi-page */
-    { "ps"  },                          /* Multi-page */
-    { "pdf" },                          /* Not implemented yet. */
-    { "photo" },
-    { "bmp" },
-    { "pbm" },                          /* Multi-page */
-#ifdef WIN32
-    { "emf" },
-    { "wmf" },
-#endif
-    { "tga" },
-    { "ico" },
-};
-
-static Blt_HashTable fmtTable;
-
 
 typedef struct {
     const char *name;                   /* Name of procedure package. */
     Blt_HashEntry *hashPtr;
     Tcl_ObjCmdProc *proc;
 } PictProc;
-
-static Blt_HashTable procTable;
 
 /*
  * Default configuration options for picture images. 
@@ -388,7 +321,7 @@ Blt_CustomOption bltFilterOption =
 
 static Blt_OptionParseProc ObjToGamma;
 static Blt_OptionPrintProc GammaToObj;
-Blt_CustomOption gammaOption =
+Blt_CustomOption bltGammaOption =
 {
     ObjToGamma, GammaToObj, NULL, (ClientData)0
 };
@@ -420,7 +353,7 @@ static Blt_ConfigSpec configSpecs[] =
         DEF_FILTER, Blt_Offset(PictImage, filter), 0, &bltFilterOption},
     {BLT_CONFIG_CUSTOM, "-gamma", (char *)NULL, (char *)NULL, DEF_GAMMA,
         Blt_Offset(PictImage, gamma), BLT_CONFIG_DONT_SET_DEFAULT,
-        &gammaOption},
+        &bltGammaOption},
    {BLT_CONFIG_PIXELS_NNEG, "-height", (char *)NULL, (char *)NULL,
         DEF_HEIGHT, Blt_Offset(PictImage, reqHeight), 0},
     {BLT_CONFIG_CUSTOM, "-image", (char *)NULL, (char *)NULL, DEF_IMAGE,
@@ -452,7 +385,7 @@ static Blt_SwitchCustom areaSwitch = {
 };
 
 static Blt_SwitchParseProc FilterSwitchProc;
-static Blt_SwitchCustom filterSwitch = {
+Blt_SwitchCustom bltFilterSwitch = {
     FilterSwitchProc, NULL, NULL, (ClientData)0
 };
 
@@ -482,6 +415,11 @@ static Blt_SwitchParseProc ScaleSwitchProc;
 static Blt_SwitchCustom scaleSwitch =
 {
     ScaleSwitchProc, NULL, NULL, (ClientData)0
+};
+
+static Blt_SwitchParseProc GammaSwitchProc;
+Blt_SwitchCustom bltGammaSwitch = {
+    GammaSwitchProc, NULL, NULL, (ClientData)0,
 };
 
 typedef struct {
@@ -549,11 +487,11 @@ typedef struct {
 static Blt_SwitchSpec convolveSwitches[] = 
 {
     {BLT_SWITCH_CUSTOM, "-filter",  "filter", (char *)NULL,
-        Blt_Offset(ConvolveSwitches, filter),  0, 0, &filterSwitch},
+        Blt_Offset(ConvolveSwitches, filter),  0, 0, &bltFilterSwitch},
     {BLT_SWITCH_CUSTOM, "-hfilter", "filter", (char *)NULL,
-        Blt_Offset(ConvolveSwitches, hFilter), 0, 0, &filterSwitch},
+        Blt_Offset(ConvolveSwitches, hFilter), 0, 0, &bltFilterSwitch},
     {BLT_SWITCH_CUSTOM, "-vfilter", "filter", (char *)NULL,
-        Blt_Offset(ConvolveSwitches, vFilter), 0, 0, &filterSwitch},
+        Blt_Offset(ConvolveSwitches, vFilter), 0, 0, &bltFilterSwitch},
     {BLT_SWITCH_END}
 };
 
@@ -615,17 +553,17 @@ typedef struct {
 
 static Blt_SwitchSpec resampleSwitches[] = {
     {BLT_SWITCH_CUSTOM, "-filter", "filter", (char *)NULL,
-        Blt_Offset(ResampleSwitches, filter), 0, 0, &filterSwitch},
+        Blt_Offset(ResampleSwitches, filter), 0, 0, &bltFilterSwitch},
     {BLT_SWITCH_CUSTOM, "-from",   "bbox", (char *)NULL,
         Blt_Offset(ResampleSwitches, from), 0, 0, &areaSwitch},
     {BLT_SWITCH_CUSTOM, "-height",  "numPixels", (char *)NULL,
         Blt_Offset(ResampleSwitches, height),  0, 0, &pixelsSwitch},
     {BLT_SWITCH_CUSTOM, "-hfilter", "filter", (char *)NULL,
-        Blt_Offset(ResampleSwitches, hFilter), 0, 0, &filterSwitch},
+        Blt_Offset(ResampleSwitches, hFilter), 0, 0, &bltFilterSwitch},
     {BLT_SWITCH_BITS_NOARG, "-maxpect", "", (char *)NULL, 
         Blt_Offset(ResampleSwitches, flags), 0, MAXPECT},
     {BLT_SWITCH_CUSTOM, "-vfilter", "filter", (char *)NULL,
-        Blt_Offset(ResampleSwitches, vFilter), 0, 0, &filterSwitch},
+        Blt_Offset(ResampleSwitches, vFilter), 0, 0, &bltFilterSwitch},
     {BLT_SWITCH_CUSTOM, "-width",   "numPixels", (char *)NULL,
         Blt_Offset(ResampleSwitches, width),  0, 0, &pixelsSwitch},
     {BLT_SWITCH_END}
@@ -636,24 +574,27 @@ typedef struct {
     PictArea from;
     int width, height;
     int flags;
+    float gamma;
 } SnapArgs;
 
 static Blt_SwitchSpec snapSwitches[] = 
 {
     {BLT_SWITCH_CUSTOM, "-filter", "filter", (char *)NULL,
-        Blt_Offset(SnapArgs, filter), 0, 0, &filterSwitch},
+        Blt_Offset(SnapArgs, filter), 0, 0, &bltFilterSwitch},
     {BLT_SWITCH_CUSTOM,  "-from", "bbox", (char *)NULL,
         Blt_Offset(SnapArgs, from), 0, 0, &areaSwitch},
+    {BLT_SWITCH_CUSTOM, "-gamma", "number", (char *)NULL, 
+        Blt_Offset(SnapArgs, gamma), 0, 0, &bltGammaSwitch},
     {BLT_SWITCH_CUSTOM, "-height",  "numPixels", (char *)NULL,
         Blt_Offset(SnapArgs, height),  0, 0, &pixelsSwitch},
     {BLT_SWITCH_CUSTOM, "-hfilter", "filter", (char *)NULL,
-        Blt_Offset(SnapArgs, hFilter), 0, 0, &filterSwitch},
+        Blt_Offset(SnapArgs, hFilter), 0, 0, &bltFilterSwitch},
     {BLT_SWITCH_BITS_NOARG, "-maxpect", "", (char *)NULL, 
         Blt_Offset(ResampleSwitches, flags), 0, MAXPECT},
     {BLT_SWITCH_BITS_NOARG, "-raise",  "", (char *)NULL,
         Blt_Offset(SnapArgs, flags),  0, RAISE},
     {BLT_SWITCH_CUSTOM, "-vfilter", "filter", (char *)NULL,
-        Blt_Offset(SnapArgs, vFilter), 0, 0, &filterSwitch},
+        Blt_Offset(SnapArgs, vFilter), 0, 0, &bltFilterSwitch},
     {BLT_SWITCH_CUSTOM, "-width",   "numPixels", (char *)NULL,
         Blt_Offset(SnapArgs, width),  0, 0, &pixelsSwitch},
     {BLT_SWITCH_END}
@@ -1100,10 +1041,10 @@ Blt_AdjustAreaToPicture(Blt_Picture picture, PictArea *areaPtr)
     w = Blt_Picture_Width(picture);
     h = Blt_Picture_Height(picture);
 
-    if ((areaPtr->x2 == -1) || (areaPtr->x2 > w)) {
+    if ((areaPtr->x2 <= 0) || (areaPtr->x2 > w)) {
         areaPtr->x2 = w;
     }
-    if ((areaPtr->y2 == -1) || (areaPtr->y2 > h)) {
+    if ((areaPtr->y2 <= 0) || (areaPtr->y2 > h)) {
         areaPtr->y2 = h;
     }
 
@@ -1218,8 +1159,10 @@ Blt_FindPictureFormat(
 {
     Blt_HashEntry *hPtr;
     Blt_PictFormat *fmtPtr;
+    PictureCmdInterpData *dataPtr;
 
-    hPtr = Blt_FindHashEntry(&fmtTable, ext);
+    dataPtr = GetPictureCmdInterpData(interp);
+    hPtr = Blt_FindHashEntry(&dataPtr->fmtTable, ext);
     if (hPtr == NULL) {
         return NULL;
     }
@@ -1255,14 +1198,16 @@ QueryExternalFormat(
 {
     Blt_HashEntry *hPtr;
     Blt_HashSearch iter;
+    PictureCmdInterpData *dataPtr;
 
+    dataPtr = GetPictureCmdInterpData(interp);
     /* 
      * Step 1. Try to match the format to the extension, if there is
      *         one.  We're trying to minimize the number of formats 
      *         loaded using a blind query (.i.e. -file fileName).
      */
     if (ext != NULL) {
-        hPtr = Blt_FindHashEntry(&fmtTable, ext);
+        hPtr = Blt_FindHashEntry(&dataPtr->fmtTable, ext);
         if (hPtr != NULL) {
             Blt_PictFormat *fmtPtr;
 
@@ -1299,7 +1244,7 @@ QueryExternalFormat(
      * Step 2. Try to match the image against all the previously 
      *         loaded formats.
      */
-    for (hPtr = Blt_FirstHashEntry(&fmtTable, &iter); hPtr != NULL; 
+    for (hPtr = Blt_FirstHashEntry(&dataPtr->fmtTable, &iter); hPtr != NULL; 
          hPtr = Blt_NextHashEntry(&iter)) {
         Blt_PictFormat *fmtPtr;
 
@@ -1318,7 +1263,7 @@ QueryExternalFormat(
      * Step 3. Try to match the image against any format not previously
      *         loaded.
      */
-    for (hPtr = Blt_FirstHashEntry(&fmtTable, &iter); hPtr != NULL; 
+    for (hPtr = Blt_FirstHashEntry(&dataPtr->fmtTable, &iter); hPtr != NULL; 
          hPtr = Blt_NextHashEntry(&iter)) {
         Blt_PictFormat *fmtPtr;
 
@@ -1364,9 +1309,16 @@ ImageToPicture(Tcl_Interp *interp, PictImage *imgPtr, const char *imageName)
     if (picture == NULL) {
         return TCL_ERROR;
     }
-    clone = Blt_ClonePicture(picture);
-    Blt_FreePicture(picture);
-    ReplacePicture(imgPtr, clone);
+    if (Blt_Picture_IsDisposable(picture)) {
+        /* Picture was created from TkImage. */
+        Blt_Picture_UnsetDisposalFlag(picture);
+        ReplacePicture(imgPtr, picture);
+    } else {
+        /* Picture is owned by another picture image. */
+        clone = Blt_ClonePicture(picture);
+        Blt_FreePicture(picture);
+        ReplacePicture(imgPtr, clone);
+    }
     if (imgPtr->sourceName != NULL) {
         Blt_Free(imgPtr->sourceName);
     }
@@ -1394,7 +1346,10 @@ WindowToPicture(Tcl_Interp *interp, PictImage *imgPtr, Tcl_Obj *objPtr)
     }
     /* Depth, visual, colormap */
     picture = Blt_WindowToPicture(imgPtr->display, window, 0, 0, w, h, 
-        imgPtr->gamma);
+                                  1.0);
+    if (imgPtr->gamma != 1.0) {
+        Blt_GammaCorrectPicture(picture, picture, 1.0);
+    }
     if (picture == NULL) {
         Tcl_AppendResult(interp, "can't obtain snapshot of window \"", 
                 Tcl_GetString(objPtr), "\"", (char *)NULL);
@@ -1554,7 +1509,7 @@ ObjToFile(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
         return TCL_OK;
     }
     dbuffer = Blt_DBuffer_Create();
-    if (Blt_DBuffer_LoadFile(interp, fileName, dbuffer) != TCL_OK) {
+    if (Blt_DBuffer_ReadFile(interp, dbuffer, fileName) != TCL_OK) {
         goto error;
     }
     ext = NULL;
@@ -1694,13 +1649,15 @@ GetPictProc2(ClientData clientData, Tcl_Interp *interp, int objc,
     Blt_HashEntry *hPtr;
     PictProc *procPtr;
     const char *opName;
+    PictureCmdInterpData *dataPtr;
 
+    dataPtr = GetPictureCmdInterpData(interp);
     opName = Tcl_GetString(objv[2]);
-    hPtr = Blt_FindHashEntry(&procTable, opName);
+    hPtr = Blt_FindHashEntry(&dataPtr->procTable, opName);
     if (hPtr == NULL) {
         LoadPackage(interp, opName);
     }
-    hPtr = Blt_FindHashEntry(&procTable, opName);
+    hPtr = Blt_FindHashEntry(&dataPtr->procTable, opName);
     if (hPtr == NULL) {
         Tcl_AppendResult(interp, "can't find picture procedure \"", opName,
                          "\"", (char *)NULL);
@@ -1761,8 +1718,9 @@ ObjToData(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
         numBytes = (size_t)length;
         dbuffer = Blt_DBuffer_Create();
         string = (const char *)bytes;
+        Blt_DBuffer_SetLength(dbuffer, 0);
         if (Blt_IsBase64(string, numBytes)) {
-            if (Blt_DBuffer_Base64Decode(interp, string, numBytes, dbuffer) 
+            if (Blt_DBuffer_DecodeBase64(interp, string, numBytes, dbuffer) 
                 != TCL_OK) {
                 goto error;
             }
@@ -1770,7 +1728,7 @@ ObjToData(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
             Blt_DBuffer_AppendData(dbuffer, bytes, numBytes);
         }
 #ifdef notdef
-        Blt_DBuffer_SaveFile(interp, "junk.unk", dbuffer);
+        Blt_DBuffer_WriteFile(interp, dbuffer, "junk.unk");
 #endif
         fmtPtr = QueryExternalFormat(interp, dbuffer, NULL);
         if (fmtPtr == NULL) {
@@ -1829,7 +1787,9 @@ DataToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
 {
     PictImage *imgPtr = (PictImage *)(widgRec);
     Blt_PictFormat *fmtPtr;
-
+    Blt_DBuffer dbuffer;
+    Tcl_Obj *objPtr;
+    
     if (((imgPtr->flags & IMPORTED_DATA) == 0) || (imgPtr->picture == NULL)) {
         return Tcl_NewStringObj("", -1);
     }
@@ -1846,7 +1806,13 @@ DataToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
         Tcl_BackgroundError(interp);
         return Tcl_NewStringObj("", -1);
     }
-    return (*fmtPtr->writeProc)(interp, imgPtr->picture);
+    dbuffer = Blt_DBuffer_Create();
+    objPtr = NULL;
+    if ((*fmtPtr->writeProc)(interp, imgPtr->picture, dbuffer, 0) == TCL_OK) {
+        objPtr = Blt_DBuffer_EncodeBase64ToObj(dbuffer);
+    }
+    Blt_DBuffer_Destroy(dbuffer);
+    return objPtr;
 }
 
 /*
@@ -2015,6 +1981,45 @@ WindowToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
         return Tcl_NewStringObj("", -1);
     }
     return Tcl_NewStringObj(imgPtr->sourceName, -1);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * GammaSwitchProc --
+ *
+ *      Convert a string to a gamma value.
+ *
+ * Results:
+ *      The return value is a standard TCL result.  
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+GammaSwitchProc(ClientData clientData, Tcl_Interp *interp,
+                const char *switchName, Tcl_Obj *objPtr, char *record,
+                int offset, int flags)                
+{
+    float *gammaPtr = (float *)(record + offset);
+    double value;
+        
+    if (Tcl_GetDoubleFromObj(interp, objPtr, &value) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (value < 0.0) {
+        Tcl_AppendResult(interp, "gamma value can't be negative", (char *)NULL);
+        return TCL_ERROR;
+    }
+    if (value == 0.0) {
+        Tcl_AppendResult(interp, "gamma value can't be zero", (char *)NULL);
+        return TCL_ERROR;
+    }
+    if (value > 20.0) {
+        value = 20.0;
+    }
+    *gammaPtr = value;
+    return TCL_OK;
 }
 
 /*
@@ -2499,18 +2504,28 @@ PostScriptProc(
     }
     if (Blt_Picture_IsOpaque(imgPtr->picture)) {
         Blt_Ps ps;
-        PageSetup setup;
-
-        memset(&setup, 0, sizeof(setup));
-        ps = Blt_Ps_Create(interp, &setup);
-        Blt_Ps_DrawPicture(ps, imgPtr->picture, (double)x, (double)y);
+        Page page;
+        Blt_DBuffer dbuffer;
+        
+        memset(&page, 0, sizeof(page));
+        dbuffer = Blt_DBuffer_Create();
+        ps = Blt_Ps_Create(interp, &page, dbuffer);
+        Blt_Ps_Format(ps,
+                      "gsave\n"
+                      "  %g %g translate\n",
+                      (double)x, (double)y);
+        Blt_Ps_DrawPicture(ps, imgPtr->picture);
+        Blt_Ps_Format(ps,
+                      "grestore\n");
         Blt_Ps_SetInterp(ps, interp);
+        Blt_DBuffer_Destroy(dbuffer);
         Blt_Ps_Free(ps);
     } else {
         Blt_Picture bg;
         Blt_Ps ps;
         Drawable drawable;
-        PageSetup setup;
+        Page setup;
+        Blt_DBuffer dbuffer;
 
         drawable = Tk_WindowId(tkwin);
         bg = Blt_DrawableToPicture(tkwin, drawable, x, y, w, h, imgPtr->gamma); 
@@ -2520,9 +2535,17 @@ PostScriptProc(
         Blt_CompositeArea(bg, imgPtr->picture, 0, 0, w, h, 0, 0);
 
         memset(&setup, 0, sizeof(setup));
-        ps = Blt_Ps_Create(interp, &setup);
-        Blt_Ps_DrawPicture(ps, bg, (double)x, (double)y);
+        dbuffer = Blt_DBuffer_Create();
+        ps = Blt_Ps_Create(interp, &setup, dbuffer);
+        Blt_Ps_Format(ps,
+                      "gsave\n"
+                      "  %g %g translate\n",
+                      (double)x, (double)y);
+        Blt_Ps_DrawPicture(ps, bg);
+        Blt_Ps_Format(ps,
+                      "grestore\n");
         Blt_Ps_SetInterp(ps, interp);
+        Blt_DBuffer_Destroy(dbuffer);
         Blt_Ps_Free(ps);
         Blt_FreePicture(bg);
     }
@@ -2532,7 +2555,7 @@ PostScriptProc(
 /*
  *---------------------------------------------------------------------------
  *
- * AreaSwitch --
+ * AreaSwitchProc --
  *
  *      Convert a Tcl_Obj list of 2 or 4 numbers into representing a
  *      bounding box structure.
@@ -2565,7 +2588,7 @@ AreaSwitchProc(
 /*
  *---------------------------------------------------------------------------
  *
- * FilterSwitch --
+ * FilterSwitchProc --
  *
  *      Convert a Tcl_Obj representing a 1D image filter.
  *
@@ -2618,7 +2641,7 @@ PixelsSwitchProc(
 {
     int *pixelsPtr = (int *)(record + offset);
 
-    return Blt_GetPixelsFromObj(interp, Tk_MainWindow(interp), objPtr, 
+    return Blt_GetIntegerPixelsFromObj(interp, Tk_MainWindow(interp), objPtr, 
         PIXELS_NNEG, pixelsPtr);
 }
 
@@ -3111,8 +3134,8 @@ CompositeOp(ClientData clientData, Tcl_Interp *interp, int objc,
     }
     if ((switches.from.x1 == 0) && (switches.from.y1 == 0) &&
         (switches.to.x1 == 0) && (switches.to.y1 == 0) &&
-        (switches.from.x2 == Blt_Picture_Width(bg)) &&
-        (switches.from.y2 == Blt_Picture_Height(bg))) {
+        (switches.from.x2 == Blt_Picture_Width(fg)) &&
+        (switches.from.y2 == Blt_Picture_Height(fg))) {
         Blt_CompositePictures(dst, fg);
     } else {
         if (!Blt_AdjustAreaToPicture(fg, &switches.from)) {
@@ -3708,6 +3731,8 @@ DissolveOp(ClientData clientData, Tcl_Interp *interp, int objc,
  * Side effects:
  *      A new image command is created.
  *
+ *      pictName dup ?switches ...?
+ *
  *---------------------------------------------------------------------------
  */
 static int
@@ -3822,13 +3847,15 @@ ExportOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Blt_PictFormat *fmtPtr;
     PictImage *imgPtr = clientData;
     int result;
-    const char *fmt;
+    const char *fmtName;
+    PictureCmdInterpData *dataPtr;
 
+    dataPtr = GetPictureCmdInterpData(interp);
     if (objc == 2) {
         Blt_HashEntry *hPtr;
         Blt_HashSearch iter;
 
-        for (hPtr = Blt_FirstHashEntry(&fmtTable, &iter); hPtr != NULL; 
+        for (hPtr = Blt_FirstHashEntry(&dataPtr->fmtTable,&iter); hPtr != NULL; 
              hPtr = Blt_NextHashEntry(&iter)) {
             Blt_PictFormat *fmtPtr;
 
@@ -3843,16 +3870,16 @@ ExportOp(ClientData clientData, Tcl_Interp *interp, int objc,
         }
         return TCL_OK;
     }
-    fmt = Tcl_GetString(objv[2]);
-    hPtr = Blt_FindHashEntry(&fmtTable, fmt);
+    fmtName = Tcl_GetString(objv[2]);
+    hPtr = Blt_FindHashEntry(&dataPtr->fmtTable, fmtName);
     if (hPtr == NULL) {
-        Tcl_AppendResult(interp, "can't export \"", fmt,
+        Tcl_AppendResult(interp, "can't export \"", fmtName,
                          "\": format not registered", (char *)NULL);
         return TCL_ERROR;
     }
     fmtPtr = Blt_GetHashValue(hPtr);
     if ((fmtPtr->flags & FMT_LOADED) == 0) {
-        LoadPackage(interp, fmt);
+        LoadPackage(interp, fmtName);
     }
     if (fmtPtr->exportProc == NULL) {
         Tcl_AppendResult(interp, "can't find picture export procedure for \"", 
@@ -4121,23 +4148,30 @@ ImportOp(ClientData clientData, Tcl_Interp *interp, int objc,
     PictImage *imgPtr = clientData;
     const char *fileName;
     const char *fmt;
+    PictureCmdInterpData *dataPtr;
 
+    dataPtr = GetPictureCmdInterpData(interp);
     if (objc == 2) {
-        Blt_PictFormat *fp, *fend;
+        Blt_HashEntry *hPtr;
+        Blt_HashSearch iter;
         
-        for (fp = pictFormats, fend = fp + NUMFMTS; fp < fend; fp++) {
-            if ((fp->flags & FMT_LOADED) == 0) {
+        for (hPtr = Blt_FirstHashEntry(&dataPtr->fmtTable, &iter); hPtr != NULL;
+             hPtr = Blt_NextHashEntry(&iter)) {
+            Blt_PictFormat *fmtPtr;
+            
+            fmtPtr = Blt_GetHashValue(hPtr);
+            if ((fmtPtr->flags & FMT_LOADED) == 0) {
                 continue;
             }
-            if (fp->importProc == NULL) {
+            if (fmtPtr->importProc == NULL) {
                 continue;
             }
-            Tcl_AppendElement(interp, fp->name);
+            Tcl_AppendElement(interp, fmtPtr->name);
         }
         return TCL_OK;
     }
     fmt = Tcl_GetString(objv[2]);
-    hPtr = Blt_FindHashEntry(&fmtTable, fmt);
+    hPtr = Blt_FindHashEntry(&dataPtr->fmtTable, fmt);
     if (hPtr == NULL) {
         Tcl_AppendResult(interp, "unknown picture format \"", fmt, "\"", 
                          (char *)NULL);
@@ -4323,13 +4357,13 @@ SequenceAppendOp(ClientData clientData, Tcl_Interp *interp, int objc,
     int i;
 
     for (i = 3; i < objc; i++) {
-        Blt_Picture src;
+        Blt_Picture picture;
 
-        if (Blt_GetPictureFromObj(interp, objv[i], &src) != TCL_OK) {
+        if (Blt_GetPictureFromObj(interp, objv[i], &picture) != TCL_OK) {
             return TCL_ERROR;
         }
-        Blt_Picture_IncrRefCount(src);
-        Blt_Chain_Append(imgPtr->chain, src);
+        Blt_Picture_IncrRefCount(picture);
+        Blt_Chain_Append(imgPtr->chain, picture);
     }
     return TCL_OK;
 }
@@ -4353,6 +4387,8 @@ SequenceDeleteOp(ClientData clientData, Tcl_Interp *interp, int objc,
 
     if (GetSequenceIndexFromObj(interp, imgPtr, objv[3], &first) != TCL_OK) {
         return TCL_ERROR;
+    }
+    if (Blt_Chain_GetLength(imgPtr->chain) == 1) {
     }
     if (objc == 4) {
         Blt_ChainLink link;
@@ -4392,7 +4428,13 @@ SequenceDeleteOp(ClientData clientData, Tcl_Interp *interp, int objc,
             }
         }
     }
-    FirstImage(imgPtr);
+    if (FirstImage(imgPtr) == NULL) {
+        Blt_Picture picture;
+
+        picture = Blt_CreatePicture(200,200);
+        Blt_Chain_Append(imgPtr->chain, picture);
+        Blt_NotifyImageChanged(imgPtr);
+    }
     return TCL_OK;
 }
 
@@ -4715,7 +4757,9 @@ SequenceStartOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if (imgPtr->timerToken != 0) {
         return TCL_OK;
     }
-    FirstImage(imgPtr);
+    if (FirstImage(imgPtr) == NULL) {
+        return TCL_OK;
+    }
     delay = Blt_Picture_Delay(imgPtr->picture);
     imgPtr->timerToken = Tcl_CreateTimerHandler(delay, SequenceTimerProc,
         imgPtr);
@@ -5143,6 +5187,7 @@ ResampleOp(ClientData clientData, Tcl_Interp *interp, int objc,
     return TCL_OK;
 }
 
+#ifdef notdef
 /*
  *---------------------------------------------------------------------------
  *
@@ -5215,6 +5260,7 @@ ResampleOp2(ClientData clientData, Tcl_Interp *interp, int objc,
     Blt_NotifyImageChanged(imgPtr);
     return TCL_OK;
 }
+#endif
 
 /*
  *---------------------------------------------------------------------------
@@ -5348,13 +5394,16 @@ SnapOp(ClientData clientData, Tcl_Interp *interp, int objc,
     int w, h;
 
     memset(&args, 0, sizeof(args));
+    args.gamma = 1.0;
     string = Tcl_GetString(objv[2]);
     tkwin = Tk_NameToWindow(NULL, string, Tk_MainWindow(interp));
     if (tkwin != NULL) {
         Tk_Uid classUid;
-
+        char c;
+        
         classUid = Tk_Class(tkwin);
-        if (strcmp(classUid, "Canvas") == 0) {
+        c = classUid[0];
+        if ((c == 'C') && (strcmp(classUid, "Canvas") == 0)) {
             w = Tk_Width(tkwin);
             h = Tk_Height(tkwin);
             args.from.x1 = args.from.y1 = 0;
@@ -5376,7 +5425,7 @@ SnapOp(ClientData clientData, Tcl_Interp *interp, int objc,
             if (args.from.y2 > h) {
                 args.from.y2 = h - 1;
             }
-            picture = Blt_CanvasToPicture(interp, tkwin, imgPtr->gamma);
+            picture = Blt_CanvasToPicture(interp, tkwin, 1.0);
             if (picture == NULL) {
                 Tcl_AppendResult(interp, "can't obtain snapshot of window \"", 
                                  Tcl_GetString(objv[2]), "\"", (char *)NULL);
@@ -5393,10 +5442,10 @@ SnapOp(ClientData clientData, Tcl_Interp *interp, int objc,
                 Blt_FreePicture(picture);
                 picture = newPict;
             }
-        } else if ((strcmp(classUid, "BltGraph") == 0) ||
-                   (strcmp(classUid, "BltBarchart") == 0) ||
-                   (strcmp(classUid, "BltStripchart") == 0) ||
-                   (strcmp(classUid, "BltContour") == 0)) {
+        } else if ((c == 'B') && ((strcmp(classUid, "BltGraph") == 0) ||
+                                  (strcmp(classUid, "BltBarchart") == 0) ||
+                                  (strcmp(classUid, "BltStripchart") == 0) ||
+                                  (strcmp(classUid, "BltContour") == 0))) {
             w = Tk_Width(tkwin);
             h = Tk_Height(tkwin);
             if (w < 2) {
@@ -5418,7 +5467,7 @@ SnapOp(ClientData clientData, Tcl_Interp *interp, int objc,
             if (args.from.y2 > h) {
                 args.from.y2 = h;
             }
-            picture = Blt_GraphToPicture(interp, tkwin, imgPtr->gamma);
+            picture = Blt_GraphToPicture(interp, tkwin, 1.0);
             if (picture == NULL) {
                 Tcl_AppendResult(interp, "can't obtain snapshot of window \"", 
                                  Tcl_GetString(objv[2]), "\"", (char *)NULL);
@@ -5459,7 +5508,7 @@ SnapOp(ClientData clientData, Tcl_Interp *interp, int objc,
             Tk_GetRootCoords(tkwin, &rootX, &rootY);
             picture = Blt_DrawableToPicture(tkwin, Tk_RootWindow(tkwin),
                 rootX + args.from.x1, rootY + args.from.y1,
-                AREA_WIDTH(args.from), AREA_HEIGHT(args.from), imgPtr->gamma);
+                AREA_WIDTH(args.from), AREA_HEIGHT(args.from), 1.0);
         }
     } else {
         Window window;
@@ -5493,7 +5542,7 @@ SnapOp(ClientData clientData, Tcl_Interp *interp, int objc,
         }
         picture = Blt_WindowToPicture(imgPtr->display, window, args.from.x1,
                 args.from.y1, AREA_WIDTH(args.from), AREA_HEIGHT(args.from),
-                imgPtr->gamma);
+                1.0);
     }
     if (picture == NULL) {
         Tcl_AppendResult(interp, "can't obtain snapshot of window \"", 
@@ -5503,6 +5552,9 @@ SnapOp(ClientData clientData, Tcl_Interp *interp, int objc,
     w = (args.width > 0) ? args.width : Blt_Picture_Width(picture);
     h = (args.height > 0) ? args.height : Blt_Picture_Height(picture);
 
+    if (args.gamma != 1.0) {
+        Blt_GammaCorrectPicture(picture, picture, args.gamma);
+    }
     /* Now that we have the snapshot, resample the picture if needed.  */
     if ((Blt_Picture_Width(picture) != w) || (Blt_Picture_Height(picture) != h)) {
         Blt_Picture newPict;
@@ -5731,7 +5783,9 @@ static Blt_OpSpec pictInstOps[] =
     {"width",     3, WidthOp,     2, 3, "?newWidth?",},
     {"wipe",      3, WipeOp,      4, 0, "fromName toName ?switches ...?",},
     {"xor",       1, ArithOp,     3, 0, "pictOrColor ?switches ...?",},
+#ifdef notdef
     {"zresample", 1, ResampleOp2, 3, 0, "srcName ?switches ...?",},
+#endif
 };
 
 static int numPictInstOps = sizeof(pictInstOps) / sizeof(Blt_OpSpec);
@@ -5803,9 +5857,11 @@ PictureLoadOp(ClientData clientData, Tcl_Interp *interp, int objc,
     char *safeProcName, *initProcName;
     int result;
     int length;
+    PictureCmdInterpData *dataPtr;
 
+    dataPtr = GetPictureCmdInterpData(interp);
     fmt = Tcl_GetStringFromObj(objv[2], &length);
-    hPtr = Blt_FindHashEntry(&fmtTable, fmt);
+    hPtr = Blt_FindHashEntry(&dataPtr->fmtTable, fmt);
     if (hPtr != NULL) {
         Blt_PictFormat *fmtPtr;
 
@@ -5829,11 +5885,12 @@ PictureLoadOp(ClientData clientData, Tcl_Interp *interp, int objc,
         Tcl_DStringFree(&ds);
     }
     Tcl_DStringAppend(&lib, "/", -1);
-    Tcl_UtfToTitle(fmt);
     Tcl_DStringAppend(&lib, "Pict", 4);
+    fmt = (char *)Blt_AssertStrdup(fmt);
+    Tcl_UtfToTitle(fmt);
     Tcl_DStringAppend(&lib, fmt, -1);
-    Tcl_DStringAppend(&lib, Blt_Itoa(BLT_MAJOR_VERSION), 1);
-    Tcl_DStringAppend(&lib, Blt_Itoa(BLT_MINOR_VERSION), 1);
+    Tcl_DStringAppend(&lib, Blt_Itoa(BLT_MAJOR_VERSION), -1);
+    Tcl_DStringAppend(&lib, Blt_Itoa(BLT_MINOR_VERSION), -1);
     Tcl_DStringAppend(&lib, BLT_LIB_SUFFIX, -1);
     Tcl_DStringAppend(&lib, BLT_SO_EXT, -1);
 
@@ -5842,6 +5899,7 @@ PictureLoadOp(ClientData clientData, Tcl_Interp *interp, int objc,
     safeProcName = Blt_AssertMalloc(11 + length + 8 + 1);
     Blt_FmtString(safeProcName, 11 + length + 8 + 1, "Blt_Picture%sSafeInit", fmt);
 
+    Blt_Free(fmt);
     result = Blt_LoadLibrary(interp, Tcl_DStringValue(&lib), initProcName, 
         safeProcName); 
     Tcl_DStringFree(&lib);
@@ -5968,22 +6026,8 @@ Blt_IsPicture(Tk_Image tkImage)
 void
 Blt_RegisterPictureImageType(Tcl_Interp *interp) 
 {
-    Blt_PictFormat *fp, *fend;
-
     Tk_CreateImageType(&pictureImageType);
-
     Blt_CpuFeatureFlags(interp);
-
-    Blt_InitHashTable(&fmtTable, BLT_STRING_KEYS);
-    Blt_InitHashTable(&procTable, BLT_STRING_KEYS);
-    for (fp = pictFormats, fend = fp + NUMFMTS; fp < fend; fp++) {
-        Blt_HashEntry *hPtr;
-        int isNew;
-
-        hPtr = Blt_CreateHashEntry(&fmtTable, fp->name, &isNew);
-        fp->flags |= FMT_STATIC;
-        Blt_SetHashValue(hPtr, fp);
-    }
 }
 
 int
@@ -5998,8 +6042,10 @@ Blt_PictureRegisterFormat(
 {
     Blt_PictFormat *fmtPtr;
     Blt_HashEntry *hPtr;
+    PictureCmdInterpData *dataPtr;
 
-    hPtr = Blt_FindHashEntry(&fmtTable, fmt);
+    dataPtr = GetPictureCmdInterpData(interp);
+    hPtr = Blt_FindHashEntry(&dataPtr->fmtTable, fmt);
     if (hPtr == NULL) {
         Tcl_AppendResult(interp, "unknown format \"", fmt, "\"", 
                          (char *)NULL);
@@ -6023,8 +6069,10 @@ Blt_PictureRegisterProc(Tcl_Interp *interp, const char *name,
     PictProc *procPtr;
     Blt_HashEntry *hPtr;
     int isNew;
+    PictureCmdInterpData *dataPtr;
 
-    hPtr = Blt_CreateHashEntry(&procTable, name, &isNew);
+    dataPtr = GetPictureCmdInterpData(interp);
+    hPtr = Blt_CreateHashEntry(&dataPtr->procTable, name, &isNew);
     if (!isNew) {
         Tcl_AppendResult(interp, "picture procedure \"", name, 
                 "\" is already registered", (char *)NULL);
@@ -6032,8 +6080,151 @@ Blt_PictureRegisterProc(Tcl_Interp *interp, const char *name,
     }
     procPtr = Blt_Calloc(1, sizeof(PictProc));
     procPtr->hashPtr = hPtr;
-    procPtr->name = Blt_GetHashKey(&procTable, hPtr);
+    procPtr->name = Blt_GetHashKey(&dataPtr->procTable, hPtr);
     procPtr->proc = proc;
     Blt_SetHashValue(hPtr, procPtr);
     return TCL_OK;
 }
+
+
+Tcl_Obj *
+Blt_PictureToFormat(Tcl_Interp *interp, Blt_Picture picture,
+                    Blt_PictFormat *fmtPtr)
+{
+    Blt_DBuffer dbuffer;
+    Tcl_Obj *objPtr;
+    
+    if ((fmtPtr->flags & FMT_LOADED) == 0) {
+        if (!LoadPackage(interp, fmtPtr->name)) {
+            return NULL;                   /* Can't load format. */
+        }
+        if ((fmtPtr->flags & FMT_LOADED) == 0) {
+            Tcl_AppendResult(interp, "still not loaded: format \"",
+                             fmtPtr->name, "\"", (char *)NULL);
+            return NULL;
+        }
+    }
+    if (fmtPtr->writeProc == NULL) {
+        Tcl_AppendResult(interp, "format \"", fmtPtr->name,
+                         "\" doesn't have a write procedure", (char *)NULL);
+        return NULL;
+    }
+    dbuffer = Blt_DBuffer_Create();
+    objPtr = NULL;
+    if ((*fmtPtr->writeProc)(interp, picture, dbuffer, 0) == TCL_OK) {
+        objPtr = Blt_DBuffer_EncodeBase64ToObj(dbuffer);
+    }
+    return objPtr;
+}
+
+static void
+AddPictureFormatSlot(PictureCmdInterpData *dataPtr, const char *name)
+{
+    Blt_HashEntry *hPtr;
+    int isNew;
+    Blt_PictFormat *fmtPtr;
+
+    hPtr = Blt_CreateHashEntry(&dataPtr->fmtTable, name, &isNew);
+    assert(isNew);
+    fmtPtr = Blt_Calloc(1, sizeof(Blt_PictFormat));
+    fmtPtr->flags |= FMT_STATIC;
+    fmtPtr->name = Blt_GetHashKey(&dataPtr->fmtTable, hPtr);
+    Blt_SetHashValue(hPtr, fmtPtr);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * PictureCmdInterpDeleteProc --
+ *
+ *      This is called when the interpreter registering the "picture" command
+ *      is deleted.
+ *
+ * Results:
+ *      None.
+ *
+ * Side Effects:
+ *      Removes the hash table managing all picture names.
+ *
+ *---------------------------------------------------------------------------
+ */
+/* ARGSUSED */
+static void
+PictureCmdInterpDeleteProc(ClientData clientData, Tcl_Interp *interp)
+{
+    PictureCmdInterpData *dataPtr = clientData;
+    Blt_HashEntry *hPtr;
+    Blt_HashSearch iter;
+    
+    for (hPtr = Blt_FirstHashEntry(&dataPtr->fmtTable, &iter); hPtr != NULL;
+         hPtr = Blt_NextHashEntry(&iter)) {
+        Blt_PictFormat *fmtPtr;
+
+        fmtPtr = Blt_GetHashValue(hPtr);
+        Blt_Free(fmtPtr);
+    }
+    Blt_DeleteHashTable(&dataPtr->fmtTable);
+    for (hPtr = Blt_FirstHashEntry(&dataPtr->procTable, &iter); hPtr != NULL;
+         hPtr = Blt_NextHashEntry(&iter)) {
+        PictProc *procPtr;
+
+        procPtr = Blt_GetHashValue(hPtr);
+        Blt_Free(procPtr);
+    }
+    Blt_DeleteHashTable(&dataPtr->procTable);
+    Tcl_DeleteAssocData(interp, PICTURE_THREAD_KEY);
+    Blt_Free(dataPtr);
+}
+
+/*
+ *
+ * GetPictureCmdInterpData --
+ *
+ */
+static PictureCmdInterpData *
+GetPictureCmdInterpData(Tcl_Interp *interp)
+{
+    PictureCmdInterpData *dataPtr;
+    Tcl_InterpDeleteProc *proc;
+
+    dataPtr = (PictureCmdInterpData *)
+        Tcl_GetAssocData(interp, PICTURE_THREAD_KEY, &proc);
+    if (dataPtr == NULL) {
+        dataPtr = Blt_AssertCalloc(1, sizeof(PictureCmdInterpData));
+        dataPtr->interp = interp;
+        Blt_InitHashTable(&dataPtr->fmtTable, BLT_STRING_KEYS);
+        Blt_InitHashTable(&dataPtr->procTable, BLT_STRING_KEYS);
+        AddPictureFormatSlot(dataPtr, "bmp");
+#ifdef WIN32
+        AddPictureFormatSlot(dataPtr, "emf");
+#endif
+        AddPictureFormatSlot(dataPtr, "gif");
+        AddPictureFormatSlot(dataPtr, "ico");
+#ifdef HAVE_LIBJPG
+        AddPictureFormatSlot(dataPtr, "jpg");
+#endif
+        AddPictureFormatSlot(dataPtr, "pbm");
+        AddPictureFormatSlot(dataPtr, "pdf");
+        AddPictureFormatSlot(dataPtr, "photo");
+#ifdef HAVE_LIBPNG
+        AddPictureFormatSlot(dataPtr, "png");
+#endif
+        AddPictureFormatSlot(dataPtr, "ps");
+        AddPictureFormatSlot(dataPtr, "tga");
+#ifdef HAVE_LIBTIF
+        AddPictureFormatSlot(dataPtr, "tif");
+#endif
+#ifdef WIN32
+        AddPictureFormatSlot(dataPtr, "wmf");
+#endif
+        AddPictureFormatSlot(dataPtr, "xbm");
+#ifdef HAVE_LIBXPM
+        AddPictureFormatSlot(dataPtr, "xpm");
+#endif
+        Tcl_SetAssocData(interp, PICTURE_THREAD_KEY,
+                         PictureCmdInterpDeleteProc, dataPtr);
+    }
+    return dataPtr;
+}
+
+

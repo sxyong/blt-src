@@ -1,7 +1,7 @@
 #!../src/bltwish
 
+package require Tk
 package require BLT
-#source scripts/demo.tcl
 
 #
 # Script to test the "busy" command.

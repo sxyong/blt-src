@@ -103,6 +103,7 @@
   #define HAVE_SESSION 1
 #endif
 
+#define TRACE 0
 
 #include "bltAlloc.h"
 #include "bltChain.h"
@@ -172,14 +173,6 @@ typedef void *Tcl_Encoding;             /* Make up dummy type for
 #define MAX_READS       100             /* Maximum # of successful reads
                                          * before stopping to let TCL catch
                                          * up on events */
-#if defined(WIN32) && !defined(__CYGWIN__)
-#define SINKOPEN(sinkPtr)  ((sinkPtr)->hFile != INVALID_HANDLE_VALUE)
-#define SINKCLOSED(sinkPtr)  ((sinkPtr)->hFile == INVALID_HANDLE_VALUE)
-#else 
-#define SINKOPEN(sinkPtr)  ((sinkPtr)->fd != -1)
-#define SINKCLOSED(sinkPtr)  ((sinkPtr)->fd == -1)
-#endif  /* WIN32 && !CYGWIN */
-
 #ifndef NSIG
 #define NSIG            32              /* # of signals available */
 #endif /*NSIG*/
@@ -322,62 +315,62 @@ static Tcl_Mutex *mutexPtr = NULL;
 static Blt_Chain activePipelines;       /* List of active pipelines and
                                          * their bgexec structures. */
 
-typedef struct _Bgexec Bgexec;
+typedef struct _Pipeline Pipeline;
 
-typedef int (ExecutePipelineProc)(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
-        Tcl_Obj *const *objv);
-typedef void (KillPipelineProc)(Bgexec *bgPtr);
-typedef Tcl_Obj *(CheckPipelineProc)(Bgexec *bgPtr);
-typedef void (ReportPipelineProc)(Tcl_Interp *interp, Bgexec *bgPtr);
+typedef int (PipelineExecuteProc)(Tcl_Interp *interp, Pipeline *pipelinePtr,
+        int objc, Tcl_Obj *const *objv);
+typedef void (PipelineKillProc)(Pipeline *pipelinePtr);
+typedef Tcl_Obj *(PipelineStatusProc)(Pipeline *pipelinePtr);
+typedef void (PipelinePidsProc)(Tcl_Interp *interp, Pipeline *pipelinePtr);
 
-typedef struct _BgexecClass {
+typedef struct _PipelineClass {
     const char *name;
-    ExecutePipelineProc *execProc;
-    KillPipelineProc *killProc;
-    ReportPipelineProc *reportProc;
-    CheckPipelineProc *checkProc;
-} BgexecClass;
+    PipelineExecuteProc *execProc;
+    PipelineKillProc    *killProc;
+    PipelinePidsProc  *reportProc;
+    PipelineStatusProc   *statusProc;
+} PipelineClass;
 
 #ifdef HAVE_SESSION
 
-static ExecutePipelineProc ExecutePipelineWithSession;
-static KillPipelineProc KillSession;
-static ReportPipelineProc ReportSession;
-static CheckPipelineProc CheckSession;
+static PipelineExecuteProc SessionPipelineExecuteProc;
+static PipelineKillProc    SessionPipelineKillProc;
+static PipelinePidsProc  SessionPipelinePidsProc;
+static PipelineStatusProc   SessionPipelineStatusProc;
 
-static BgexecClass sessionClass = {
+static PipelineClass sessionPipelineClass = {
     "session",
-    ExecutePipelineWithSession,
-    KillSession,
-    ReportSession,
-    CheckSession,
+    SessionPipelineExecuteProc,
+    SessionPipelineKillProc,
+    SessionPipelinePidsProc,
+    SessionPipelineStatusProc,
 };
 #endif
 
 #ifdef HAVE_PTY
 
-static ExecutePipelineProc ExecutePipelineWithPty;
+static PipelineExecuteProc PtyPipelineExecuteProc;
 
-static BgexecClass ptyClass = {
+static PipelineClass ptyPipelineClass = {
     "pty",
-    ExecutePipelineWithPty,
-    KillSession,
-    ReportSession,
-    CheckSession,
+    PtyPipelineExecuteProc,
+    SessionPipelineKillProc,
+    SessionPipelinePidsProc,
+    SessionPipelineStatusProc,
 };
 #endif
 
-static ExecutePipelineProc ExecutePipeline;
-static KillPipelineProc KillPipeline;
-static ReportPipelineProc ReportPipeline;
-static CheckPipelineProc CheckPipeline;
+static PipelineExecuteProc StandardPipelineExecuteProc;
+static PipelineKillProc    StandardPipelineKillProc;
+static PipelinePidsProc  StandardPipelinePidsProc;
+static PipelineStatusProc   StandardPipelineStatusProc;
 
-static BgexecClass pipelineClass = {
-    "pipeline",
-    ExecutePipeline,
-    KillPipeline,
-    ReportPipeline,
-    CheckPipeline,
+static PipelineClass standardPipelineClass = {
+    "standard",
+    StandardPipelineExecuteProc,
+    StandardPipelineKillProc,
+    StandardPipelinePidsProc,
+    StandardPipelineStatusProc,
 };
 
 /*
@@ -400,7 +393,7 @@ static BgexecClass pipelineClass = {
  *  |____________________| 0
  */
 typedef struct {
-    Bgexec *bgPtr;
+    Pipeline *pipelinePtr;
     const char *name;                   /* Name of the sink */
     Tcl_Obj *doneVarObjPtr;             /* Name of a TCL variable set to
                                          * the collected data of the last
@@ -458,8 +451,8 @@ typedef struct {
 #define SINK_COLLECT            (1<<5)  /* The incoming data is to be
                                          * collected in the sink. */
 
-struct _Bgexec {
-    BgexecClass *classPtr;
+struct _Pipeline {
+    PipelineClass *classPtr;
     Tcl_Obj *statVarObjPtr;             /* Name of a TCL variable. Will be
                                          * set to the exit status of the
                                          * last process in the pipeline. If
@@ -490,15 +483,16 @@ struct _Bgexec {
                                          * contain the last process' exit
                                          * code. */
     int *donePtr;
-    Sink errSink, outSink;              /* Data sinks for pipeline's stdout
+    Sink _stderr, _stdout;              /* Data sinks for pipeline's stdout
                                          * and stderr channels. */
     Blt_ChainLink link;
     char *const *env;                   /* Environment variables. */
 #ifdef HAVE_PTY
     int master;                         /* File descriptor of pty master. */
-    int slave;                          /* File descriptor of pty slave.  */
+    int subordinate;                    /* File descriptor of pty
+                                         * subordinate.  */
     char masterName[PTY_NAME_SIZE+1];
-    char slaveName[PTY_NAME_SIZE+1];
+    char subName[PTY_NAME_SIZE+1];
 #endif /* HAVE_PTY */
 #ifdef HAVE_SESSION
     pid_t sid;                          /* Pid of session leader. */
@@ -519,9 +513,9 @@ struct _Bgexec {
 #define TRACED          (1<<3)          /* Indicates that the status
                                          * variable is currently being
                                          * traced. */
-#define FOREGROUND      (1<<4)          /* Indicates that the pipeline is
-                                         * running in the foreground. The
-                                         * bgexec command will wait for the
+#define BACKGROUNDED    (1<<4)          /* Indicates that the pipeline is
+                                         * running in the background. The
+                                         * bgexec command will not for the
                                          * pipeline to complete. */
 #define DONTKILL        (1<<6)          /* Indicates that the detached
                                          * pipeline should not be signaled
@@ -537,6 +531,8 @@ struct _Bgexec {
 #define PTY             (1<<8)          /* Indicates that the pipeline
                                          * should use a pseudo terminal and
                                          * session leader. */
+#define SET_TIMER_PENDING (1<<19)       /* Indicates that a set timer idle proc
+                                         * has already been set. */
 
 static Blt_SwitchParseProc ObjToEnvironSwitchProc;
 static Blt_SwitchFreeProc FreeEnvironSwitchProc;
@@ -567,50 +563,50 @@ static Blt_SwitchCustom echoSwitch =
 static Blt_SwitchSpec switchSpecs[] = 
 {
     {BLT_SWITCH_CUSTOM,  "-decodeerror",    "encodingName",     (char *)NULL,
-         Blt_Offset(Bgexec, errSink.encoding),  0, 0, &encodingSwitch},
+         Blt_Offset(Pipeline, _stderr.encoding),  0, 0, &encodingSwitch},
     {BLT_SWITCH_CUSTOM,  "-decodeoutput",   "encodingName",     (char *)NULL,
-        Blt_Offset(Bgexec, outSink.encoding),   0, 0, &encodingSwitch}, 
+        Blt_Offset(Pipeline, _stdout.encoding),   0, 0, &encodingSwitch}, 
     {BLT_SWITCH_BOOLEAN, "-detach",         "bool",             (char *)NULL,
-        Blt_Offset(Bgexec, flags),          0, DONTKILL},
+        Blt_Offset(Pipeline, flags),          0, DONTKILL},
     {BLT_SWITCH_CUSTOM, "-echo",           "echoName",          (char *)NULL,
         0, 0, 0, &echoSwitch},
     {BLT_SWITCH_CUSTOM,  "-environ",       "list",              (char *)NULL,
-         Blt_Offset(Bgexec, env), BLT_SWITCH_NULL_OK, 0, &environSwitch},
+         Blt_Offset(Pipeline, env), BLT_SWITCH_NULL_OK, 0, &environSwitch},
     {BLT_SWITCH_OBJ,     "-errorvariable",  "varName",          (char *)NULL,
-        Blt_Offset(Bgexec, errSink.doneVarObjPtr),    0},
+        Blt_Offset(Pipeline, _stderr.doneVarObjPtr),    0},
     {BLT_SWITCH_BOOLEAN, "-ignoreexitcode", "bool",             (char *)NULL,
-        Blt_Offset(Bgexec, flags),          0, IGNOREEXITCODE},
+        Blt_Offset(Pipeline, flags),          0, IGNOREEXITCODE},
     {BLT_SWITCH_BOOLEAN, "-keepnewline",    "bool",             (char *)NULL,
-        Blt_Offset(Bgexec, flags),          0, KEEPNEWLINE}, 
+        Blt_Offset(Pipeline, flags),          0, KEEPNEWLINE}, 
     {BLT_SWITCH_CUSTOM,  "-killsignal",     "signalName",       (char *)NULL,
-        Blt_Offset(Bgexec, signalNum),      0, 0, &killSignalSwitch},
+        Blt_Offset(Pipeline, signalNum),      0, 0, &killSignalSwitch},
     {BLT_SWITCH_OBJ,    "-lasterrorvariable", "varName",        (char *)NULL,
-        Blt_Offset(Bgexec, errSink.updateVarObjPtr),  0},
+        Blt_Offset(Pipeline, _stderr.updateVarObjPtr),  0},
     {BLT_SWITCH_OBJ,     "-lastoutputvariable",  "varName",     (char *)NULL,
-        Blt_Offset(Bgexec, outSink.updateVarObjPtr),  0},
+        Blt_Offset(Pipeline, _stdout.updateVarObjPtr),  0},
     {BLT_SWITCH_BOOLEAN, "-linebuffered",   "bool",             (char *)NULL,
-        Blt_Offset(Bgexec, flags),          0, LINEBUFFERED},
+        Blt_Offset(Pipeline, flags),          0, LINEBUFFERED},
     {BLT_SWITCH_OBJ,     "-onerror",        "cmdString",        (char *)NULL,
-        Blt_Offset(Bgexec, errSink.cmdObjPtr),  0},
+        Blt_Offset(Pipeline, _stderr.cmdObjPtr),  0},
     {BLT_SWITCH_OBJ,     "-onoutput",       "cmdString",        (char *)NULL,
-        Blt_Offset(Bgexec, outSink.cmdObjPtr),  0},
+        Blt_Offset(Pipeline, _stdout.cmdObjPtr),  0},
     {BLT_SWITCH_OBJ,     "-outputvariable", "varName",          (char *)NULL,
-        Blt_Offset(Bgexec, outSink.doneVarObjPtr),    0},
+        Blt_Offset(Pipeline, _stdout.doneVarObjPtr),    0},
     {BLT_SWITCH_INT,     "-poll",           "milliseconds",     (char *)NULL,
-        Blt_Offset(Bgexec, interval),       0},
+        Blt_Offset(Pipeline, interval),       0},
     {BLT_SWITCH_BITS_NOARG, "-session",        "",                 (char *)NULL,
-        Blt_Offset(Bgexec, flags),          0, SESSION},
+        Blt_Offset(Pipeline, flags),          0, SESSION},
     {BLT_SWITCH_BITS_NOARG, "-tty",            "",                 (char *)NULL,
-        Blt_Offset(Bgexec, flags),          0, PTY},
+        Blt_Offset(Pipeline, flags),          0, PTY},
     {BLT_SWITCH_OBJ,     "-updatevariable", "varName",          (char *)NULL,
-         Blt_Offset(Bgexec, outSink.updateVarObjPtr), 0},
+         Blt_Offset(Pipeline, _stdout.updateVarObjPtr), 0},
     {BLT_SWITCH_END}
 };
 
 /* Foreground processes
  *      stdout not redirected: read stdout and collect.
  *      stdout redirected:     read stdout and collect.
- *      stderr no redirected:  read stderr, echo possibly, don't collect.
+ *      stderr not redirected: read stderr, echo possibly, don't collect.
  *      stderr redirected:     read stderr and collect.
  * Background processes  
  *      stdout not redirected: read stdout, don't collect
@@ -621,8 +617,29 @@ static Blt_SwitchSpec switchSpecs[] =
 
 static Tcl_VarTraceProc VariableProc;
 static Tcl_TimerProc TimerProc;
-static Tcl_FileProc CollectStdout, CollectStderr;
+static Tcl_FileProc CollectStdoutProc, CollectStderrProc;
+static Tcl_IdleProc SetTimerProc;
 static Tcl_ExitProc BgexecExitProc;
+
+#if defined(WIN32) || defined(__CYGWIN__)
+INLINE static int
+IsOpen(Sink *sinkPtr) {
+    return (sinkPtr->hFile != INVALID_HANDLE_VALUE);
+}
+INLINE static int
+IsClosed(Sink *sinkPtr) {
+    return (sinkPtr->hFile == INVALID_HANDLE_VALUE);
+}
+#else
+INLINE static int
+IsOpen(Sink *sinkPtr) {
+    return (sinkPtr->fd != -1);
+}
+INLINE static int
+IsClosed(Sink *sinkPtr) {
+    return (sinkPtr->fd == -1);
+}
+#endif  /* WIN32 */
 
 /*
  *---------------------------------------------------------------------------
@@ -1065,24 +1082,24 @@ ObjToEchoSwitchProc(ClientData clientData, Tcl_Interp *interp,
                     const char *switchName, Tcl_Obj *objPtr, char *record,
                     int offset, int flags)
 {
-    Bgexec *bgPtr = (Bgexec *)(record);
+    Pipeline *pipelinePtr = (Pipeline *)(record);
     const char *string;
     char c;
     
     string = Tcl_GetString(objPtr);
     c = string[0];
     if ((c == 'b') && (strcmp(string, "both") == 0)) {
-        bgPtr->outSink.flags |= SINK_ECHO;
-        bgPtr->errSink.flags |= SINK_ECHO;
+        pipelinePtr->_stdout.flags |= SINK_ECHO;
+        pipelinePtr->_stderr.flags |= SINK_ECHO;
     } else if ((c == 'e') && (strcmp(string, "error") == 0)) {
-        bgPtr->outSink.flags &= ~SINK_ECHO;
-        bgPtr->errSink.flags |= SINK_ECHO;
+        pipelinePtr->_stdout.flags &= ~SINK_ECHO;
+        pipelinePtr->_stderr.flags |= SINK_ECHO;
     } else if ((c == 'n') && (strcmp(string, "none") == 0)) {
-        bgPtr->outSink.flags &= ~SINK_ECHO;
-        bgPtr->errSink.flags &= ~SINK_ECHO;
+        pipelinePtr->_stdout.flags &= ~SINK_ECHO;
+        pipelinePtr->_stderr.flags &= ~SINK_ECHO;
     } else if ((c == 'o') && (strcmp(string, "output") == 0)) {
-        bgPtr->outSink.flags |= SINK_ECHO;
-        bgPtr->errSink.flags &= ~SINK_ECHO;
+        pipelinePtr->_stdout.flags |= SINK_ECHO;
+        pipelinePtr->_stderr.flags &= ~SINK_ECHO;
     } else {
         Tcl_AppendResult(interp, "unknown echo value \"", string,
                 "\": should be error, output, both, or none", (char *)NULL);
@@ -1111,11 +1128,11 @@ GetSinkData(Sink *sinkPtr, unsigned char **dataPtr, size_t *lengthPtr)
     length = sinkPtr->mark;
     if ((sinkPtr->mark > 0) && (sinkPtr->encoding != ENCODING_BINARY)) {
         unsigned char *lastChar;
-        Bgexec *bgPtr;
+        Pipeline *pipelinePtr;
         
         lastChar = sinkPtr->bytes + (sinkPtr->mark - 1);
-        bgPtr = sinkPtr->bgPtr;
-        if (((bgPtr->flags & KEEPNEWLINE) == 0) && (*lastChar == '\n')) {
+        pipelinePtr = sinkPtr->pipelinePtr;
+        if (((pipelinePtr->flags & KEEPNEWLINE) == 0) && (*lastChar == '\n')) {
             length--;
         }
     }
@@ -1143,10 +1160,10 @@ NextBlock(Sink *sinkPtr, int *lengthPtr)
     length = sinkPtr->mark - sinkPtr->lastMark;
     sinkPtr->lastMark = sinkPtr->mark;
     if (length > 0) {
-        Bgexec *bgPtr;
+        Pipeline *pipelinePtr;
         
-        bgPtr = sinkPtr->bgPtr;
-        if ((!(bgPtr->flags & KEEPNEWLINE)) && (bp[length-1] == '\n')) {
+        pipelinePtr = sinkPtr->pipelinePtr;
+        if ((!(pipelinePtr->flags & KEEPNEWLINE)) && (bp[length-1] == '\n')) {
             length--;
         }
         *lengthPtr = length;
@@ -1177,12 +1194,12 @@ NextLine(Sink *sinkPtr, int *lengthPtr)
         for (i = 0; i < newBytes; i++) {
             if (string[i] == '\n') {
                 int length;
-                Bgexec *bgPtr;
+                Pipeline *pipelinePtr;
                 
                 length = i + 1;
                 sinkPtr->lastMark += length;
-                bgPtr = sinkPtr->bgPtr;
-                if ((bgPtr->flags & KEEPNEWLINE) == 0) {
+                pipelinePtr = sinkPtr->pipelinePtr;
+                if ((pipelinePtr->flags & KEEPNEWLINE) == 0) {
                     length--;           /* Backup over the newline. */
                 }
                 *lengthPtr = length;
@@ -1213,10 +1230,11 @@ NextLine(Sink *sinkPtr, int *lengthPtr)
 static void
 ResetSink(Sink *sinkPtr)
 { 
-    Bgexec *bgPtr;
+    Pipeline *pipelinePtr;
 
-    bgPtr = sinkPtr->bgPtr;
-    if ((bgPtr->flags & LINEBUFFERED) && (sinkPtr->fill > sinkPtr->lastMark)) {
+    pipelinePtr = sinkPtr->pipelinePtr;
+    if ((pipelinePtr->flags & LINEBUFFERED) &&
+        (sinkPtr->fill > sinkPtr->lastMark)) {
         size_t i, j;
 
         /* There may be bytes remaining in the buffer, awaiting another
@@ -1251,9 +1269,9 @@ ResetSink(Sink *sinkPtr)
  *---------------------------------------------------------------------------
  */
 static void
-InitSink(Bgexec *bgPtr, Sink *sinkPtr, const char *name, int channelNum)
+InitSink(Pipeline *pipelinePtr, Sink *sinkPtr, const char *name, int channelNum)
 {
-    sinkPtr->bgPtr = bgPtr;
+    sinkPtr->pipelinePtr = pipelinePtr;
     sinkPtr->name = name;
 #if defined(WIN32) && !defined(__CYGWIN__)
     sinkPtr->hFile = INVALID_HANDLE_VALUE;
@@ -1269,7 +1287,7 @@ InitSink(Bgexec *bgPtr, Sink *sinkPtr, const char *name, int channelNum)
 }
 
 static void
-ConfigureSink(Bgexec *bgPtr, Sink *sinkPtr)
+ConfigureSink(Pipeline *pipelinePtr, Sink *sinkPtr)
 {
     if ((sinkPtr->updateVarObjPtr != NULL) || (sinkPtr->cmdObjPtr != NULL) ||
         (sinkPtr->flags & SINK_ECHO)) {
@@ -1282,26 +1300,26 @@ ConfigureSink(Bgexec *bgPtr, Sink *sinkPtr)
 }
 
 static void
-ConfigureSinks(Bgexec *bgPtr)
+ConfigureSinks(Pipeline *pipelinePtr)
 {
-    ConfigureSink(bgPtr, &bgPtr->outSink);
-    ConfigureSink(bgPtr, &bgPtr->errSink);
+    ConfigureSink(pipelinePtr, &pipelinePtr->_stdout);
+    ConfigureSink(pipelinePtr, &pipelinePtr->_stderr);
     
     /* Based on whether the pipeline is run in the foreground or background
      * determine whether data will be collected and saved into the sink's
      * buffer. */
-    if (bgPtr->flags & FOREGROUND) {
-        bgPtr->outSink.flags |= SINK_COLLECT;
-        if (bgPtr->errSink.flags & SINK_REDIRECT) {
-            bgPtr->errSink.flags |= SINK_COLLECT;
-        } 
+    if (pipelinePtr->flags & BACKGROUNDED) {
+        if (pipelinePtr->_stdout.flags & SINK_REDIRECT) {
+            pipelinePtr->_stdout.flags |= SINK_COLLECT;
+        }
+        if (pipelinePtr->_stderr.flags & SINK_REDIRECT) {
+            pipelinePtr->_stderr.flags |= SINK_COLLECT;
+        }
     } else {
-        if (bgPtr->outSink.flags & SINK_REDIRECT) {
-            bgPtr->outSink.flags |= SINK_COLLECT;
-        }
-        if (bgPtr->errSink.flags & SINK_REDIRECT) {
-            bgPtr->errSink.flags |= SINK_COLLECT;
-        }
+        pipelinePtr->_stdout.flags |= SINK_COLLECT;
+        if (pipelinePtr->_stderr.flags & SINK_REDIRECT) {
+            pipelinePtr->_stderr.flags |= SINK_COLLECT;
+        } 
     }
 }
 
@@ -1320,6 +1338,9 @@ ConfigureSinks(Bgexec *bgPtr)
 static void
 FreeSinkBuffer(Sink *sinkPtr)
 {
+#if TRACE
+    fprintf(stderr, "FreeSinkBuffer %p\n", sinkPtr);
+#endif
     if (sinkPtr->bytes != sinkPtr->staticSpace) {
         Blt_Free(sinkPtr->bytes);
         sinkPtr->bytes = sinkPtr->staticSpace;
@@ -1337,14 +1358,17 @@ FreeSinkBuffer(Sink *sinkPtr)
  *
  * ExtendSinkBuffer --
  *
- *      Doubles the size of the current buffer.
+ *      Doubles the size of the current buffer.  This creates extra space
+ *      to read in new bytes from the associated channel (file descriptor
+ *      or handle).  I'm assuming the size of the buffer will not grow
+ *      large (>1GB).
  *
  * Results:
- *      None.
+ *      Returns 1 is the buffer was successfully extended. Otherwise 0.
  *
  *---------------------------------------------------------------------------
  */
-static ssize_t
+static int
 ExtendSinkBuffer(Sink *sinkPtr)
 {
     unsigned char *bytes;
@@ -1373,12 +1397,12 @@ ExtendSinkBuffer(Sink *sinkPtr)
         }
         sinkPtr->bytes = bytes;
         sinkPtr->size = newSize;
-        return (sinkPtr->size - sinkPtr->fill); /* Return bytes left. */
+        return TRUE; 
     }
 #ifdef notdef
     sinkPtr->bytes[sinkPtr->mark] = '\0';
 #endif
-    return -1;
+    return FALSE;
 }
 
 /*
@@ -1402,7 +1426,7 @@ ReadBytes(Sink *sinkPtr)
     ssize_t numBytes;
     Tcl_Interp *interp;
 
-    interp = sinkPtr->bgPtr->interp;
+    interp = sinkPtr->pipelinePtr->interp;
     /*
      *  Worry about indefinite postponement.
      *
@@ -1414,7 +1438,7 @@ ReadBytes(Sink *sinkPtr)
      */
     numBytes = 0;
     for (i = 0; i < MAX_READS; i++) {
-        int bytesLeft;
+        size_t bytesLeft;
         char *array;
 
         /* Allocate a larger buffer when the number of remaining bytes is
@@ -1423,13 +1447,13 @@ ReadBytes(Sink *sinkPtr)
         assert(sinkPtr->size >= sinkPtr->fill);
         bytesLeft = sinkPtr->size - sinkPtr->fill;
         if (bytesLeft < BLOCK_SIZE) {
-            bytesLeft = ExtendSinkBuffer(sinkPtr);
-            if (bytesLeft < 0) {
+            if (!ExtendSinkBuffer(sinkPtr)) {
                 errno = ENOMEM;
                 sinkPtr->status = READ_ERROR;
                 ExplainError(interp, "ExtendSinkBuffer");
                 return TCL_ERROR;
             }
+            bytesLeft = sinkPtr->size - sinkPtr->fill;
         }
         array = (char *)(sinkPtr->bytes + sinkPtr->fill);
 
@@ -1444,7 +1468,7 @@ ReadBytes(Sink *sinkPtr)
             sinkPtr->status = READ_EOF;
             return TCL_BREAK;
         }
-        /* This is really weird. Closing the slave generates an I/O error
+        /* This is really weird. Closing the subordinate generates an I/O error
          * here. */
         if (numBytes < 0) {
 
@@ -1453,7 +1477,7 @@ ReadBytes(Sink *sinkPtr)
             if (errno == BLOCKED) {
                 sinkPtr->status = READ_AGAIN;
                 return TCL_CONTINUE;
-            } else if ((errno == EIO) && (sinkPtr->bgPtr->flags & PTY)) {
+            } else if ((errno == EIO) && (sinkPtr->pipelinePtr->flags & PTY)) {
                 sinkPtr->status = READ_EOF;
                 return TCL_BREAK;
             } else {
@@ -1475,7 +1499,10 @@ ReadBytes(Sink *sinkPtr)
 static void
 CloseSink(Sink *sinkPtr)
 {
-    if (SINKOPEN(sinkPtr)) {
+#if TRACE
+    fprintf(stderr, "CloseSink sinkPtr=%p\n", sinkPtr);
+#endif
+    if (IsOpen(sinkPtr)) {
 #if defined(WIN32) && !defined(__CYGWIN__)
         Blt_DeleteFileHandler(sinkPtr->hFile);
         CloseHandle(sinkPtr->hFile);
@@ -1490,7 +1517,7 @@ CloseSink(Sink *sinkPtr)
             unsigned char *data;
             size_t length;
 
-            interp = sinkPtr->bgPtr->interp;
+            interp = sinkPtr->pipelinePtr->interp;
             /* 
              * If data is to be collected, set the "done" variable with the
              * contents of the buffer.
@@ -1560,7 +1587,7 @@ CookSink(Tcl_Interp *interp, Sink *sinkPtr)
     } else { /* Unicode. */
         int numSrcCooked, numCooked;
         int result;
-        ssize_t spaceLeft, cookedSize, needed;
+        size_t spaceLeft, cookedSize, needed;
         size_t numRaw, numLeftOver;
         unsigned char *destPtr;
         unsigned char *raw, *cooked;
@@ -1595,12 +1622,12 @@ CookSink(Tcl_Interp *interp, Sink *sinkPtr)
         needed = numLeftOver + numCooked;
         spaceLeft = sinkPtr->size - sinkPtr->mark;
         if (spaceLeft >= needed) {
-            spaceLeft = ExtendSinkBuffer(sinkPtr);
-            if (spaceLeft < 0) {
+            if (!ExtendSinkBuffer(sinkPtr)) {
                 errno = ENOMEM;
                 sinkPtr->status = READ_ERROR;
                 return TCL_ERROR;
             }
+            spaceLeft = sinkPtr->size - sinkPtr->mark;
         }
         assert(spaceLeft > needed);
         /* 
@@ -1627,7 +1654,7 @@ CookSink(Tcl_Interp *interp, Sink *sinkPtr)
 #if defined(WIN32) && !defined(__CYGWIN__)
     crlf = TRUE;
 #else
-    crlf = (sinkPtr->bgPtr->flags & PTY);
+    crlf = (sinkPtr->pipelinePtr->flags & PTY);
 #endif  /* WIN32 && !CYGWIN */
     /* 
      * Translate CRLF character sequences to LF characters.  We have to do
@@ -1798,6 +1825,9 @@ NotifyOnUpdate(Tcl_Interp *interp, Sink *sinkPtr, unsigned char *data,
 {
     char save;
 
+#if TRACE
+    fprintf(stderr, "NotifyOnUpdate sinkPtr=%p numBytes=%d\n", sinkPtr, numBytes);
+#endif
     if (data[0] == '\0') {
         return;
     }
@@ -1831,8 +1861,14 @@ NotifyOnUpdate(Tcl_Interp *interp, Sink *sinkPtr, unsigned char *data,
         cmdObjPtr = Tcl_DuplicateObj(sinkPtr->cmdObjPtr);
         Tcl_ListObjAppendElement(interp, cmdObjPtr, objPtr);
         Tcl_IncrRefCount(cmdObjPtr);
+#if TRACE
+    fprintf(stderr, "NotifyOnUpdate: execute(%s)\n", Tcl_GetString(cmdObjPtr));
+#endif
         result = Tcl_EvalObjEx(interp, cmdObjPtr, TCL_EVAL_GLOBAL);
         Tcl_DecrRefCount(cmdObjPtr);
+#if TRACE
+    fprintf(stderr, "NotifyOnUpdate: result=%d\n", result);
+#endif
         if (result != TCL_OK) {
             Tcl_BackgroundError(interp);
         }
@@ -1845,6 +1881,9 @@ NotifyOnUpdate(Tcl_Interp *interp, Sink *sinkPtr, unsigned char *data,
     }
     Tcl_DecrRefCount(objPtr);
     data[numBytes] = save;
+#if TRACE
+    fprintf(stderr, "Leaving NotifyOnUpdate: sinkPtr=%p\n", sinkPtr);
+#endif
 }
 
 #else 
@@ -1855,6 +1894,9 @@ NotifyOnUpdate(Tcl_Interp *interp, Sink *sinkPtr, unsigned char *data,
 {
     Tcl_Obj *objPtr;
 
+#if TRACE
+    fprintf(stderr, "NotifyOnUpdate sinkPtr=%p numBytes=%d\n", sinkPtr, numBytes);
+#endif
     if ((numBytes == 0) || (data[0] == '\0')) {
         return;
     }
@@ -1887,7 +1929,13 @@ NotifyOnUpdate(Tcl_Interp *interp, Sink *sinkPtr, unsigned char *data,
         cmdObjPtr = Tcl_DuplicateObj(sinkPtr->cmdObjPtr);
         Tcl_ListObjAppendElement(interp, cmdObjPtr, objPtr);
         Tcl_IncrRefCount(cmdObjPtr);
+#if TRACE
+    fprintf(stderr, "NotifyOnUpdate: execute(%s)\n", Tcl_GetString(cmdObjPtr));
+#endif
         result = Tcl_EvalObjEx(interp, cmdObjPtr, TCL_EVAL_GLOBAL);
+#if TRACE
+    fprintf(stderr, "NotifyOnUpdate: result=%d\n", result);
+#endif
         Tcl_DecrRefCount(cmdObjPtr);
         if (result != TCL_OK) {
             Tcl_BackgroundError(interp);
@@ -1900,36 +1948,72 @@ NotifyOnUpdate(Tcl_Interp *interp, Sink *sinkPtr, unsigned char *data,
         }
     }
     Tcl_DecrRefCount(objPtr);
+#if TRACE
+    fprintf(stderr, "Leaving NotifyOnUpdate: sinkPtr=%p\n", sinkPtr);
+#endif
 }
 
 #endif /* < 8.1.0 */
 
+/*
+ *---------------------------------------------------------------------------
+ *
+ * CollectData --
+ *
+ *      This procedure is called when data from the pipeline is
+ *      available.  The output is read and saved in a buffer in the Pipeline
+ *      structure.
+ *
+ *      Note that this routine can be reentered.  When the user is notified
+ *      of new data, they may issue an "update" command that can in turn
+ *      see a new file event causing this routine to be called again.
+ *
+ * Results:
+ *      TCL_OK if read bytes. 
+ *      TCL_ERROR if error occurred.
+ *      TCL_RETURN if blocked.
+ *
+ * Side effects:
+ *      Data is stored in the buffer.  This character array may be
+ *      increased as more space is required to contain the output of the
+ *      pipeline.
+ *
+ *---------------------------------------------------------------------------
+ */
 static int
 CollectData(Sink *sinkPtr)
 {
-    Bgexec *bgPtr;
+    Pipeline *pipelinePtr;
     int result;
+    Tcl_Interp *interp;
     
-    bgPtr = sinkPtr->bgPtr;
-    if (((bgPtr->flags & FOREGROUND) == 0) && (sinkPtr->doneVarObjPtr == NULL)){
+#if TRACE
+    fprintf(stderr, "CollectData sinkPtr=%p\n", sinkPtr);
+#endif
+    pipelinePtr = sinkPtr->pipelinePtr;
+    interp = pipelinePtr->interp;
+    /* The pipeline is backgrounded and there is not done variable. */
+    if ((pipelinePtr->flags & BACKGROUNDED) &&
+        (sinkPtr->doneVarObjPtr == NULL)) {
         ResetSink(sinkPtr);
     }
+    /* ReadBytes can return TCL_OK, TCL_ERROR, or TCL_CONTINUE */
     result = ReadBytes(sinkPtr);
     if (result == TCL_ERROR) {
         return TCL_ERROR;               /* Error reading */
     }
-    if (CookSink(bgPtr->interp, sinkPtr) != TCL_OK) {
+    if (CookSink(interp, sinkPtr) != TCL_OK) {
         return TCL_ERROR;               /* Error cooking data. */
     }
     if ((sinkPtr->mark > sinkPtr->lastMark) && (sinkPtr->flags & SINK_NOTIFY)) {
-        if (bgPtr->flags & LINEBUFFERED) {
+        if (pipelinePtr->flags & LINEBUFFERED) {
             int length;
             unsigned char *data;
 
             /* For line-by-line updates, call NotifyOnUpdate for each new
              * complete line.  */
             while ((data = NextLine(sinkPtr, &length)) != NULL) {
-                NotifyOnUpdate(bgPtr->interp, sinkPtr, data, length);
+                NotifyOnUpdate(interp, sinkPtr, data, length);
             }
         } else {
             int length;
@@ -1937,15 +2021,16 @@ CollectData(Sink *sinkPtr)
 
             length = 0;                 /* Suppress compiler warning. */
             data = NextBlock(sinkPtr, &length);
-            NotifyOnUpdate(bgPtr->interp, sinkPtr, data, length);
+            NotifyOnUpdate(interp, sinkPtr, data, length);
         }
     }
     if (sinkPtr->status >= 0) {
         return TCL_OK;
     }
     if (sinkPtr->status == READ_ERROR) {
-        Tcl_AppendResult(bgPtr->interp, "can't read data from ", sinkPtr->name,
-            ": ", Tcl_PosixError(bgPtr->interp), (char *)NULL);
+        Tcl_AppendResult(interp, "can't read data from ",
+                         sinkPtr->name, ": ",
+                         Tcl_PosixError(interp), (char *)NULL);
         return TCL_ERROR;
     }
     return TCL_RETURN;
@@ -1963,7 +2048,7 @@ CollectData(Sink *sinkPtr)
  *      None.
  *
  * Side effects:
- *      The memory allocated to the Bgexec structure released.
+ *      The memory allocated to the Pipeline structure released.
  *
  *---------------------------------------------------------------------------
  */
@@ -1980,9 +2065,10 @@ CreateSinkHandler(Sink *sinkPtr, Tcl_FileProc *proc)
     flags |= O_NDELAY;
 #endif
     if (fcntl(sinkPtr->fd, F_SETFL, flags) < 0) {
-        Tcl_AppendResult(sinkPtr->bgPtr->interp,
+        Tcl_AppendResult(sinkPtr->pipelinePtr->interp,
                 "can't set file descriptor for sink \"", sinkPtr->name,
-                "\" to non-blocking: ", Tcl_PosixError(sinkPtr->bgPtr->interp),
+                "\" to non-blocking: ",
+                         Tcl_PosixError(sinkPtr->pipelinePtr->interp),
                 (char *)NULL);
         return TCL_ERROR;
     }
@@ -1996,25 +2082,38 @@ CreateSinkHandler(Sink *sinkPtr, Tcl_FileProc *proc)
 }
 
 static void
-DisableTriggers(Bgexec *bgPtr)          /* Background info record. */
+DisableTriggers(Pipeline *pipelinePtr)          /* Background info record. */
 {
-    if (bgPtr->flags & TRACED) {
-        Tcl_UntraceVar(bgPtr->interp, Tcl_GetString(bgPtr->statVarObjPtr),
-                TRACE_FLAGS, VariableProc, bgPtr);
-        bgPtr->flags &= ~TRACED;
+#if TRACE
+    fprintf(stderr, "DisableTriggers: %p\n", pipelinePtr);
+#endif
+    if (pipelinePtr->flags & TRACED) {
+        Tcl_UntraceVar(pipelinePtr->interp,
+                       Tcl_GetString(pipelinePtr->statVarObjPtr),
+                       TRACE_FLAGS, VariableProc, pipelinePtr);
+        pipelinePtr->flags &= ~TRACED;
     }
-    if (SINKOPEN(&bgPtr->outSink)) {
-        CloseSink(&bgPtr->outSink);
+    if (pipelinePtr->flags & SET_TIMER_PENDING) {
+        pipelinePtr->flags &= ~SET_TIMER_PENDING;
+        Tcl_CancelIdleCall(SetTimerProc, pipelinePtr);
     }
-    if (SINKOPEN(&bgPtr->errSink)) {
-        CloseSink(&bgPtr->errSink);
+    if (pipelinePtr->timerToken != (Tcl_TimerToken)0) {
+        Tcl_DeleteTimerHandler(pipelinePtr->timerToken);
+        pipelinePtr->timerToken = 0;
     }
-    if (bgPtr->timerToken != (Tcl_TimerToken) 0) {
-        Tcl_DeleteTimerHandler(bgPtr->timerToken);
-        bgPtr->timerToken = 0;
+    if (IsOpen(&pipelinePtr->_stdout)) {
+        CloseSink(&pipelinePtr->_stdout);
     }
-    if (bgPtr->donePtr != NULL) {
-        *bgPtr->donePtr = TRUE;
+    if (IsOpen(&pipelinePtr->_stderr)) {
+        CloseSink(&pipelinePtr->_stderr);
+    }
+    /* Must be here */
+    if (pipelinePtr->timerToken != (Tcl_TimerToken)0) {
+        Tcl_DeleteTimerHandler(pipelinePtr->timerToken);
+        pipelinePtr->timerToken = 0;
+    }
+    if (pipelinePtr->donePtr != NULL) {
+        *pipelinePtr->donePtr = TRUE;
     }
 }
 
@@ -2085,7 +2184,7 @@ SetErrorCode(Tcl_Interp *interp, int lastPid, WAIT_STATUS_TYPE lastStatus,
 }
 
 static Tcl_Obj *
-CheckPipeline(Bgexec *bgPtr)
+StandardPipelineStatusProc(Pipeline *pipelinePtr)
 {
     Tcl_Obj *listObjPtr;
     Tcl_Interp *interp;
@@ -2096,23 +2195,23 @@ CheckPipeline(Bgexec *bgPtr)
                                          * reaped. */
     unsigned int lastPid;
 
-    interp = bgPtr->interp;
+    interp = pipelinePtr->interp;
     lastPid = (unsigned int)-1;
     *((int *)&waitStatus) = 0;
     *((int *)&lastStatus) = 0;
 
     numPidsLeft = 0;
-    for (i = 0; i < bgPtr->numPids; i++) {
+    for (i = 0; i < pipelinePtr->numPids; i++) {
         int pid;
 
 #if defined(WIN32) && !defined(__CYGWIN__)
-        pid = WaitProcess(bgPtr->pids[i], (int *)&waitStatus, WNOHANG);
+        pid = WaitProcess(pipelinePtr->pids[i], (int *)&waitStatus, WNOHANG);
 #else
-        pid = waitpid(bgPtr->pids[i].pid, (int *)&waitStatus, WNOHANG);
+        pid = waitpid(pipelinePtr->pids[i].pid, (int *)&waitStatus, WNOHANG);
 #endif  /* WIN32 && !CYGWIN */
         if (pid == 0) {                 /* Process has not terminated yet */
             if (numPidsLeft < i) {
-                bgPtr->pids[numPidsLeft] = bgPtr->pids[i];
+                pipelinePtr->pids[numPidsLeft] = pipelinePtr->pids[i];
             }
             numPidsLeft++;              /* Count the # of processes left */
         } else if (pid != -1) {
@@ -2125,7 +2224,7 @@ CheckPipeline(Bgexec *bgPtr)
             lastPid = (unsigned int)pid;
         }
     }
-    bgPtr->numPids = numPidsLeft;
+    pipelinePtr->numPids = numPidsLeft;
     if (numPidsLeft > 0) {
         return NULL;
     }
@@ -2137,30 +2236,30 @@ CheckPipeline(Bgexec *bgPtr)
      */
     listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **) NULL);
     code = SetErrorCode(interp, lastPid, lastStatus, listObjPtr);
-    if (bgPtr->exitCodePtr != NULL) {
-        *bgPtr->exitCodePtr = code;
+    if (pipelinePtr->exitCodePtr != NULL) {
+        *pipelinePtr->exitCodePtr = code;
     }
     return listObjPtr;
 }
 
 static void
-ReportPipeline(Tcl_Interp *interp, Bgexec *bgPtr)
+StandardPipelinePidsProc(Tcl_Interp *interp, Pipeline *pipelinePtr)
 {
     Tcl_Obj *listObjPtr;
     int i;
     
-#ifdef notdef
-    fprintf(stderr, "ReportPipeline\n");
+#if TRACE
+    fprintf(stderr, "StandardPipelinePidsProc: %p\n", pipelinePtr);
 #endif
     /* If backgrounded, return a list of the child process ids instead of
      * the output of the pipeline. */
     listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **) NULL);
-    for (i = 0; i < bgPtr->numPids; i++) {
+    for (i = 0; i < pipelinePtr->numPids; i++) {
         Tcl_Obj *objPtr;
 #if defined(WIN32) && !defined(__CYGWIN__)
-        objPtr = Tcl_NewLongObj((unsigned long)bgPtr->pids[i].pid);
+        objPtr = Tcl_NewLongObj((unsigned long)pipelinePtr->pids[i].pid);
 #else 
-        objPtr = Tcl_NewLongObj(bgPtr->pids[i].pid);
+        objPtr = Tcl_NewLongObj(pipelinePtr->pids[i].pid);
 #endif  /* WIN32 && !CYGWIN */
         Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
     }
@@ -2170,50 +2269,53 @@ ReportPipeline(Tcl_Interp *interp, Bgexec *bgPtr)
 
 
 static int
-ExecutePipeline(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
-                Tcl_Obj *const *objv)
+StandardPipelineExecuteProc(Tcl_Interp *interp, Pipeline *pipelinePtr,
+                            int objc, Tcl_Obj *const *objv)
 {
     void *outFdPtr, *errFdPtr;
     int numPids;
     Blt_Pid *pids;                      /* Array of process Ids. */
 
     outFdPtr = errFdPtr = NULL;
+    if (((pipelinePtr->flags & BACKGROUNDED) == 0) ||
+        (pipelinePtr->_stdout.doneVarObjPtr != NULL) || 
+        (pipelinePtr->_stdout.updateVarObjPtr != NULL) ||
+        (pipelinePtr->_stdout.cmdObjPtr != NULL)) {
 #if defined(WIN32) && !defined(__CYGWIN__)
-    if ((bgPtr->flags & FOREGROUND) ||
-        (bgPtr->outSink.doneVarObjPtr != NULL) || 
-        (bgPtr->outSink.updateVarObjPtr != NULL) ||
-        (bgPtr->outSink.cmdObjPtr != NULL)) {
-        outFdPtr = &bgPtr->outSink.hFile;
+        outFdPtr = &pipelinePtr->_stdout.hFile;
+#else
+        outFdPtr = &pipelinePtr->_stdout.fd;
+#endif        
     }
-#else
-    outFdPtr = &bgPtr->outSink.fd;
-#endif  /* WIN32 && !CYGWIN */
-    if ((bgPtr->errSink.doneVarObjPtr != NULL) ||
-        (bgPtr->errSink.updateVarObjPtr != NULL) ||
-        (bgPtr->errSink.cmdObjPtr != NULL) ||
-        (bgPtr->errSink.flags & SINK_ECHO)) {
+    if ((pipelinePtr->_stderr.doneVarObjPtr != NULL) ||
+        (pipelinePtr->_stderr.updateVarObjPtr != NULL) ||
+        (pipelinePtr->_stderr.cmdObjPtr != NULL) ||
+        (pipelinePtr->_stderr.flags & SINK_ECHO)) {
 #if defined(WIN32) && !defined(__CYGWIN__)
-        errFdPtr = &bgPtr->errSink.hFile;
+        errFdPtr = &pipelinePtr->_stderr.hFile;
 #else
-        errFdPtr = &bgPtr->errSink.fd;
+        errFdPtr = &pipelinePtr->_stderr.fd;
 #endif
     }
     numPids = Blt_CreatePipeline(interp, objc, objv, &pids, 
-        NULL, outFdPtr, errFdPtr, bgPtr->env);
+        NULL, outFdPtr, errFdPtr, pipelinePtr->env);
     if (numPids < 0) {
         return TCL_ERROR;
     }
-    bgPtr->pids = pids;
-    bgPtr->numPids = numPids;
-    if (!SINKOPEN(&bgPtr->outSink)) {
+
+    pipelinePtr->pids = pids;
+    pipelinePtr->numPids = numPids;
+    if (IsClosed(&pipelinePtr->_stdout)) {
         /* 
          * If output has been redirected, start polling immediately for the
          * exit status of each process.  Normally, this is done only after
          * stdout has been closed by the last process, but here stdout has
          * been redirected. The default polling interval is every 1 second.
          */
-        bgPtr->timerToken = Tcl_CreateTimerHandler(bgPtr->interval, TimerProc,
-           bgPtr);
+        if ((pipelinePtr->flags & SET_TIMER_PENDING) == 0) {
+            pipelinePtr->flags |= SET_TIMER_PENDING;
+            Tcl_DoWhenIdle(SetTimerProc, pipelinePtr);
+        }
     }
     return TCL_OK;
 }
@@ -2221,7 +2323,7 @@ ExecutePipeline(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
 /*
  *---------------------------------------------------------------------------
  *
- * KillPipeline --
+ * StandardPipelineKillProc --
  *
  *      Cleans up background execution processes and memory.
  *
@@ -2229,27 +2331,27 @@ ExecutePipeline(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
  *      None.
  *
  * Side effects:
- *      The memory allocated to the Bgexec structure released.
+ *      The memory allocated to the Pipeline structure released.
  *
  *---------------------------------------------------------------------------
  */
 /* ARGSUSED */
 static void
-KillPipeline(Bgexec *bgPtr)            /* Background info record. */
+StandardPipelineKillProc(Pipeline *pipelinePtr) 
 {
-    if (bgPtr->pids != NULL) {
+    if (pipelinePtr->pids != NULL) {
         int i;
 
-        for (i = 0; i < bgPtr->numPids; i++) {
-            if (bgPtr->signalNum > 0) {
+        for (i = 0; i < pipelinePtr->numPids; i++) {
+            if (pipelinePtr->signalNum > 0) {
 #if defined(WIN32) && !defined(__CYGWIN__)
-                KillProcess(bgPtr->pids[i], bgPtr->signalNum);
+                KillProcess(pipelinePtr->pids[i], pipelinePtr->signalNum);
 #else
-                kill(bgPtr->pids[i].pid, bgPtr->signalNum);
+                kill(pipelinePtr->pids[i].pid, pipelinePtr->signalNum);
 #endif
             }
         }
-        Blt_DetachPids(bgPtr->numPids, bgPtr->pids);
+        Blt_DetachPids(pipelinePtr->numPids, pipelinePtr->pids);
     }
     Tcl_ReapDetachedProcs();
 }
@@ -2257,7 +2359,7 @@ KillPipeline(Bgexec *bgPtr)            /* Background info record. */
 #ifdef HAVE_SESSION
 
 static Tcl_Obj *
-CheckSession(Bgexec *bgPtr)
+SessionPipelineStatusProc(Pipeline *pipelinePtr)
 {
     Tcl_Obj *listObjPtr;
     Tcl_Interp *interp;
@@ -2265,9 +2367,9 @@ CheckSession(Bgexec *bgPtr)
     int code;
     int pid;
 
-    interp = bgPtr->interp;
+    interp = pipelinePtr->interp;
     *((int *)&waitStatus) = 0;
-    pid = waitpid(bgPtr->sid, (int *)&waitStatus, WNOHANG);
+    pid = waitpid(pipelinePtr->sid, (int *)&waitStatus, WNOHANG);
     if (pid == 0) {                     /* Process has not terminated yet */
         return NULL;
     }
@@ -2278,18 +2380,18 @@ CheckSession(Bgexec *bgPtr)
      */
     listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **) NULL);
     code = SetErrorCode(interp, pid, waitStatus, listObjPtr);
-    if (bgPtr->exitCodePtr != NULL) {
-        *bgPtr->exitCodePtr = code;
+    if (pipelinePtr->exitCodePtr != NULL) {
+        *pipelinePtr->exitCodePtr = code;
     }
     return listObjPtr;
 }
 
 static void
-ReportSession(Tcl_Interp *interp, Bgexec *bgPtr)
+SessionPipelinePidsProc(Tcl_Interp *interp, Pipeline *pipelinePtr)
 {
     /* If the pipeline is backgrounded, return the process id of the
      * session leader instead of the output of the pipeline. */
-    Tcl_SetLongObj(Tcl_GetObjResult(interp), bgPtr->sid);
+    Tcl_SetLongObj(Tcl_GetObjResult(interp), pipelinePtr->sid);
 }
 
 /*
@@ -2324,7 +2426,7 @@ CreatePipeWithCloseOnExec(Tcl_Interp *interp, int *pipefds)
 }
 
 static int
-ExecutePipelineWithSession(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
+SessionPipelineExecuteProc(Tcl_Interp *interp, Pipeline *pipelinePtr, int objc,
                            Tcl_Obj *const *objv)
 {
     Blt_Pid *pids;                      /* Array of process Ids. */
@@ -2349,8 +2451,8 @@ ExecutePipelineWithSession(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
     if (CreatePipeWithCloseOnExec(interp, mesgPipe) != TCL_OK) {
         goto cleanup;
     }
-    bgPtr->outSink.fd = stdoutPipe[0];
-    bgPtr->errSink.fd = stderrPipe[0];
+    pipelinePtr->_stdout.fd = stdoutPipe[0];
+    pipelinePtr->_stderr.fd = stderrPipe[0];
     child = fork();
 
     if (child == -1) {
@@ -2366,9 +2468,9 @@ ExecutePipelineWithSession(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
         close(stdoutPipe[1]);
         close(stderrPipe[1]);
         close(mesgPipe[1]);
-        bgPtr->numPids = 1;
-        bgPtr->pids = NULL;
-        bgPtr->sid = child;
+        pipelinePtr->numPids = 1;
+        pipelinePtr->pids = NULL;
+        pipelinePtr->sid = child;
 
         if (ReadErrorMesgFromChild(interp, mesgPipe[0]) == TCL_OK) {
             return TCL_OK;
@@ -2408,7 +2510,7 @@ ExecutePipelineWithSession(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
     /* Always collect characters from the sinks. Display to the screen or
      * not. */
     numPids = Blt_CreatePipeline(interp, objc, objv, &pids, NULL, NULL, NULL,
-          bgPtr->env);
+          pipelinePtr->env);
     if (numPids <= 0) {
         goto error;
     }
@@ -2433,8 +2535,8 @@ ExecutePipelineWithSession(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
     }
     Blt_Free(pids);
     /*
-     * All pipeline processes have completed.  Exit the child replicating the
-     * exit code.
+     * All pipeline processes have completed.  Exit the child replicating
+     * the exit code.
      */
     exit(WEXITSTATUS(lastStatus));
     /* notreached */
@@ -2450,7 +2552,7 @@ ExecutePipelineWithSession(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
 /*
  *---------------------------------------------------------------------------
  *
- * KillSession --
+ * SessionPipelineKillProc --
  *
  *      Cleans up background execution processes and memory.
  *
@@ -2458,24 +2560,24 @@ ExecutePipelineWithSession(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
  *      None.
  *
  * Side effects:
- *      The memory allocated to the Bgexec structure released.
+ *      The memory allocated to the Pipeline structure released.
  *
  *---------------------------------------------------------------------------
  */
 /* ARGSUSED */
 static void
-KillSession(Bgexec *bgPtr)            /* Background info record. */
+SessionPipelineKillProc(Pipeline *pipelinePtr)            /* Background info record. */
 {
     Blt_Pid pid;
 
-    if (bgPtr->master != -1) {
-        close(bgPtr->master);
-        bgPtr->master = -1;
+    if (pipelinePtr->master != -1) {
+        close(pipelinePtr->master);
+        pipelinePtr->master = -1;
     }
-    if ((bgPtr->numPids > 0) && (bgPtr->signalNum > 0)) {
-        kill(-bgPtr->sid, bgPtr->signalNum);
+    if ((pipelinePtr->numPids > 0) && (pipelinePtr->signalNum > 0)) {
+        kill(-pipelinePtr->sid, pipelinePtr->signalNum);
     }
-    pid.pid = bgPtr->sid;
+    pid.pid = pipelinePtr->sid;
     Blt_DetachPids(1, &pid);
     Tcl_ReapDetachedProcs();
 }
@@ -2486,50 +2588,50 @@ KillSession(Bgexec *bgPtr)            /* Background info record. */
 #ifdef HAVE_GETPT
 
 static int 
-AcquirePtyMaster(Bgexec *bgPtr)
+AcquirePtyMaster(Pipeline *pipelinePtr)
 {
     int master;
 
     master = getpt();
     if (master < 0) {
-        ExplainError(bgPtr->interp, "getpt");
+        ExplainError(pipelinePtr->interp, "getpt");
         return TCL_ERROR;
     }
-    bgPtr->masterName[0] = '\0';
-    bgPtr->master = master;
+    pipelinePtr->masterName[0] = '\0';
+    pipelinePtr->master = master;
     return TCL_OK;
 }
 
 #elif defined(HAVE_POSIX_OPENPT)
 
 static int 
-AcquirePtyMaster(Bgexec *bgPtr)
+AcquirePtyMaster(Pipeline *pipelinePtr)
 {
     int master;
 
     master = posix_openpt(O_RDWR | O_NOCTTY);
     if (master < 0) {
-        ExplainError(bgPtr->interp, "openpt");
+        ExplainError(pipelinePtr->interp, "openpt");
         return TCL_ERROR;
     }
-    bgPtr->masterName[0] = '\0';
-    bgPtr->master = master;
+    pipelinePtr->masterName[0] = '\0';
+    pipelinePtr->master = master;
     return TCL_OK;
 }
 
 #else 
 
 static int 
-AcquirePtyMaster(Bgexec *bgPtr)
+AcquirePtyMaster(Pipeline *pipelinePtr)
 {
     int master;
     const char *p;
     char ptyName[11];
 
-    strcpy(bgPtr->masterName, "/dev/ptmx");
-    master = open(bgPtr->masterName, O_RDWR | O_NOCTTY);
+    strcpy(pipelinePtr->masterName, "/dev/ptmx");
+    master = open(pipelinePtr->masterName, O_RDWR | O_NOCTTY);
     if (master >= 0) {
-        bgPtr->master = master;
+        pipelinePtr->master = master;
         return TCL_OK;
     }
     strcpy(ptyName, "/dev/ptyXY");
@@ -2543,8 +2645,8 @@ AcquirePtyMaster(Bgexec *bgPtr)
             ptyName[9] = *q;
             master = open(ptyName, O_RDWR);
             if (master >= 0) {
-                bgPtr->master = master;
-                strcpy(bgPtr->masterName, ptyName);
+                pipelinePtr->master = master;
+                strcpy(pipelinePtr->masterName, ptyName);
                 return TCL_OK;
             }
             if (errno == E_NOENT) {
@@ -2552,23 +2654,24 @@ AcquirePtyMaster(Bgexec *bgPtr)
             } 
         }
     }
-    Tcl_AppendResult(bgPtr->interp, "can't access any ptys", (char *)NULL);
+    Tcl_AppendResult(pipelinePtr->interp, "can't access any ptys",
+                     (char *)NULL);
     return TCL_ERROR;
 }
 #endif  /* HAVE_POSIX_OPENPT */
 
 static int
-InitPtyMaster(Bgexec *bgPtr) 
+InitPtyMaster(Pipeline *pipelinePtr) 
 {
 #ifdef HAVE_TCFLUSH
-    if (tcflush(bgPtr->master, TCIOFLUSH) < 0) {
-        ExplainError(bgPtr->interp, "tcflush");
+    if (tcflush(pipelinePtr->master, TCIOFLUSH) < 0) {
+        ExplainError(pipelinePtr->interp, "tcflush");
         return TCL_ERROR;
     }
 #else
 #ifdef TIOCFLUSH
-    if (ioctl(bgPtr->master, TIOCFLUSH, NULL) == -1) {
-        ExplainError(bgPtr->interp, "can't set TIOCFLUSH on master");
+    if (ioctl(pipelinePtr->master, TIOCFLUSH, NULL) == -1) {
+        ExplainError(pipelinePtr->interp, "can't set TIOCFLUSH on master");
         return TCL_ERROR;
     }
 #endif  /* TIOCFLUSH */
@@ -2577,21 +2680,22 @@ InitPtyMaster(Bgexec *bgPtr)
     struct termios tt;
 
     if (tcgetattr(STDIN_FILENO, &tt) == -1) {
-        ExplainError(bgPtr->interp, "master tcgetattr");
+        ExplainError(pipelinePtr->interp, "master tcgetattr");
         return TCL_ERROR;
     }
     /* tt.c_lflag |= ICANON; */
     tt.c_iflag = ~(INLCR | ICRNL | ECHO | ECHONL | ICANON | IEXTEN | ISIG);
     tt.c_lflag &= ~(ECHO | ECHONL | ICANON | IEXTEN | ISIG);
     /* tt.c_iflag |= ICRNL;  */
-    if (tcsetattr(bgPtr->master, TCSANOW, &tt) == -1) {
-        ExplainError(bgPtr->interp, "tcsetattr");
+    if (tcsetattr(pipelinePtr->master, TCSANOW, &tt) == -1) {
+        ExplainError(pipelinePtr->interp, "tcsetattr");
         return TCL_ERROR;
     }
     }
 #ifdef TIOCEXCL
-    if (ioctl(bgPtr->master, TIOCEXCL, NULL) == -1) {
-        ExplainError(bgPtr->interp, "can't get exclusive access to terminal");
+    if (ioctl(pipelinePtr->master, TIOCEXCL, NULL) == -1) {
+        ExplainError(pipelinePtr->interp,
+                     "can't get exclusive access to terminal");
         return TCL_ERROR;
     }
 #endif  /* TIOCEXCL */
@@ -2600,19 +2704,19 @@ InitPtyMaster(Bgexec *bgPtr)
 
 #ifdef HAVE_OPEN_CONTROLLING_PTY
 static int
-OpenPtyMaster(Tcl_Interp *interp, Bgexec *bgPtr)
+OpenPtyMaster(Tcl_Interp *interp, Pipeline *pipelinePtr)
 {
-    char slaveName[PTY_NAME_SIZE+1];
+    char subName[PTY_NAME_SIZE+1];
     int master;
 
-    master = open_controlling_pty(slaveName);
+    master = open_controlling_pty(subName);
     if (master < 0) {
         ExplainError(interp, "can't open controlling pty");
         return TCL_ERROR;
     }
-    bgPtr->master = master;
-    strcpy(bgPtr->slaveName, slaveName);
-    if (InitPtyMaster(bgPtr) != TCL_OK) {
+    pipelinePtr->master = master;
+    strcpy(pipelinePtr->subName, subName);
+    if (InitPtyMaster(pipelinePtr) != TCL_OK) {
         return TCL_ERROR;
     }
     return TCL_OK
@@ -2621,28 +2725,28 @@ OpenPtyMaster(Tcl_Interp *interp, Bgexec *bgPtr)
 
 #ifdef HAVE_GRANTPT
 static int 
-OpenPtyMaster(Tcl_Interp *interp, Bgexec *bgPtr)
+OpenPtyMaster(Tcl_Interp *interp, Pipeline *pipelinePtr)
 {
-    const char *slaveName;
+    const char *subName;
 
-    if (AcquirePtyMaster(bgPtr) != TCL_OK) {
+    if (AcquirePtyMaster(pipelinePtr) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (grantpt(bgPtr->master) < 0) {
+    if (grantpt(pipelinePtr->master) < 0) {
         ExplainError(interp, "grantpt");
         return TCL_ERROR;
     }
-    if (unlockpt(bgPtr->master) < 0) {
+    if (unlockpt(pipelinePtr->master) < 0) {
         ExplainError(interp, "unlockpt");
         return TCL_ERROR;
     }
-    slaveName = ptsname(bgPtr->master);
-    if (slaveName == NULL) {
+    subName = ptsname(pipelinePtr->master);
+    if (subName == NULL) {
         ExplainError(interp, "ptsname");
         return TCL_ERROR;
     }
-    strcpy(bgPtr->slaveName, slaveName);
-    if (InitPtyMaster(bgPtr) != TCL_OK) {
+    strcpy(pipelinePtr->subName, subName);
+    if (InitPtyMaster(pipelinePtr) != TCL_OK) {
         return TCL_ERROR;
     }
     return TCL_OK;
@@ -2652,13 +2756,14 @@ OpenPtyMaster(Tcl_Interp *interp, Bgexec *bgPtr)
 #ifdef HAVE_OPENPTY
 #include <util.h>
 static int
-OpenPtyMaster(Tcl_Interp *interp, Bgexec *bgPtr)
+OpenPtyMaster(Tcl_Interp *interp, Pipeline *pipelinePtr)
 {
-    if (openpty(&bgPtr->master, &bgPtr->slave, NULL, NULL, NULL) < 0) {
+    if (openpty(&pipelinePtr->master, &pipelinePtr->subordinate, NULL, NULL,
+                NULL) < 0) {
         ExplainError(interp, "openpty");
         return TCL_ERROR;
     }
-    if (InitPtyMaster(bgPtr) != TCL_OK) {
+    if (InitPtyMaster(pipelinePtr) != TCL_OK) {
         return TCL_ERROR;
     }
     return TCL_OK;
@@ -2667,52 +2772,53 @@ OpenPtyMaster(Tcl_Interp *interp, Bgexec *bgPtr)
 #endif  /* HAVE_GRANTPT */
 
 static int
-OpenPtySlave(Tcl_Interp *interp, Bgexec *bgPtr) 
+OpenPtySubordinate(Tcl_Interp *interp, Pipeline *pipelinePtr) 
 {
-    int slave;
+    int subordinate;
     struct termios tt;
 
-    bgPtr->slave = slave = open(bgPtr->slaveName, O_RDWR | O_NOCTTY);
-    if (slave == -1) {
-        Tcl_AppendResult(interp, "can't open \"", bgPtr->slaveName, 
+    pipelinePtr->subordinate = subordinate =
+        open(pipelinePtr->subName, O_RDWR | O_NOCTTY);
+    if (subordinate == -1) {
+        Tcl_AppendResult(interp, "can't open \"", pipelinePtr->subName, 
                 "\": ", Tcl_PosixError(interp), (char *)NULL);
         return TCL_ERROR;
     }
 #ifdef TIOCSCTTY
-    if (ioctl(slave, TIOCSCTTY, slave) == -1) {
-        Tcl_AppendResult(interp, "can't make \"", bgPtr->slaveName,
+    if (ioctl(subordinate, TIOCSCTTY, subordinate) == -1) {
+        Tcl_AppendResult(interp, "can't make \"", pipelinePtr->subName,
                 "\" controlling terminal : ", Tcl_PosixError(interp),
                 (char *)NULL);
         return TCL_ERROR;
     }
 #endif  /* TIOCSCTTY */
 #ifdef I_PUSH
-    if (isastream(slave)) {
-        if (ioctl(slave, I_PUSH, "p_tem") == -1) {
+    if (isastream(subordinate)) {
+        if (ioctl(subordinate, I_PUSH, "p_tem") == -1) {
             ExplainError(interp, "can't set ioctl \"p_tem\"");
             return TCL_ERROR;
         }
-        if (ioctl(slave, I_PUSH, "ldterm") == -1) {
+        if (ioctl(subordinate, I_PUSH, "ldterm") == -1) {
             ExplainError(interp, "can't set ioctl \"ldterm\"");
             return TCL_ERROR;
         }
     }
 #endif
     if (tcgetattr(0, &tt) == -1) {
-        ExplainError(interp, "tcgetattr on slave");
+        ExplainError(interp, "tcgetattr on subordinate");
         return TCL_ERROR;
     }
     tt.c_oflag = 0;
     tt.c_lflag &= ~(ECHO | ECHONL | ICANON | IEXTEN | ISIG);
-    if (tcsetattr(slave, TCSANOW, &tt) == -1) {
-        ExplainError(interp, "tcsetattr on slave");
+    if (tcsetattr(subordinate, TCSANOW, &tt) == -1) {
+        ExplainError(interp, "tcsetattr on subordinate");
         return TCL_ERROR;
     }
     return TCL_OK;
 }
 
 static int
-ExecutePipelineWithPty(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
+PtyPipelineExecuteProc(Tcl_Interp *interp, Pipeline *pipelinePtr, int objc,
                        Tcl_Obj *const *objv)
 {
     WAIT_STATUS_TYPE waitStatus, lastStatus;
@@ -2728,7 +2834,7 @@ ExecutePipelineWithPty(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
      */
 
     /* Open a pseudo terminal for the pipeline. */
-    if (OpenPtyMaster(interp, bgPtr) != TCL_OK) {
+    if (OpenPtyMaster(interp, pipelinePtr) != TCL_OK) {
         return TCL_ERROR;
     }
     if (pipe(stderrPipe) == -1) {
@@ -2738,8 +2844,8 @@ ExecutePipelineWithPty(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
     if (CreatePipeWithCloseOnExec(interp, mesgPipe) != TCL_OK) {
         return TCL_ERROR;
     }
-    bgPtr->outSink.fd = bgPtr->master;
-    bgPtr->errSink.fd = stderrPipe[0];
+    pipelinePtr->_stdout.fd = pipelinePtr->master;
+    pipelinePtr->_stderr.fd = stderrPipe[0];
     child = fork();
 
     if (child == -1) {
@@ -2749,10 +2855,10 @@ ExecutePipelineWithPty(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
     if (child != 0) {                   /* Parent */
         close(mesgPipe[1]);
         close(stderrPipe[1]);
-        bgPtr->numPids = 1;
-        bgPtr->pids = NULL;
-        bgPtr->sid = child;
-        return ReadErrorMesgFromChild(bgPtr->interp, mesgPipe[0]);
+        pipelinePtr->numPids = 1;
+        pipelinePtr->pids = NULL;
+        pipelinePtr->sid = child;
+        return ReadErrorMesgFromChild(pipelinePtr->interp, mesgPipe[0]);
     }
 
     /* Child process */
@@ -2762,15 +2868,15 @@ ExecutePipelineWithPty(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
         ExplainError(interp, "setsid");
         goto error;
     }
-    if (OpenPtySlave(interp, bgPtr) != TCL_OK) {
+    if (OpenPtySubordinate(interp, pipelinePtr) != TCL_OK) {
         goto error;
     }
-    /* Dup descriptors to slave. */
-    if (dup2(bgPtr->slave, STDIN_FILENO) == -1) {
+    /* Dup descriptors to subordinate. */
+    if (dup2(pipelinePtr->subordinate, STDIN_FILENO) == -1) {
         ExplainError(interp, "can't dup stdin");
         goto error;
     }
-    if (dup2(bgPtr->slave, STDOUT_FILENO) == -1) {
+    if (dup2(pipelinePtr->subordinate, STDOUT_FILENO) == -1) {
         ExplainError(interp, "can't dup stdout");
         goto error;
     }
@@ -2787,13 +2893,13 @@ ExecutePipelineWithPty(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
     fcntl(STDOUT_FILENO, F_SETFD, 0);
     fcntl(STDERR_FILENO, F_SETFD, 0);
 
-    close(bgPtr->master);
-    bgPtr->master = -1;
+    close(pipelinePtr->master);
+    pipelinePtr->master = -1;
 
     /* Always collect characters from the sinks. Display to the screen or
      * not. */
     numPids = Blt_CreatePipeline(interp, objc, objv, &pids, NULL, NULL, NULL,
-                bgPtr->env);
+                pipelinePtr->env);
     if (numPids <= 0) {
         goto error;
     }
@@ -2821,7 +2927,7 @@ ExecutePipelineWithPty(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
      * All pipeline processes have completed.  Exit the child replicating the
      * exit code.
      */
-    close(bgPtr->slave);
+    close(pipelinePtr->subordinate);
     exit(WEXITSTATUS(lastStatus));
     return TCL_OK;
  error:
@@ -2835,38 +2941,42 @@ ExecutePipelineWithPty(Tcl_Interp *interp, Bgexec *bgPtr, int objc,
 /*
  *---------------------------------------------------------------------------
  *
- * FreeBgexec --
+ * FreePipeline --
  *
  *      Releases the memory allocated for the backgrounded process.
  *
  *---------------------------------------------------------------------------
  */
 static void
-FreeBgexec(Bgexec *bgPtr)
+FreePipeline(DestroyData data)           /* Busy window structure record */
 {
-    Blt_FreeSwitches(switchSpecs, (char *)bgPtr, 0);
-    if (bgPtr->statVarObjPtr != NULL) {
-        Tcl_DecrRefCount(bgPtr->statVarObjPtr);
+    Pipeline *pipelinePtr = (Pipeline *)data;
+#if TRACE
+    fprintf(stderr, "FreePipeline: %p\n", pipelinePtr);
+#endif
+    Blt_FreeSwitches(switchSpecs, (char *)pipelinePtr, 0);
+    if (pipelinePtr->statVarObjPtr != NULL) {
+        Tcl_DecrRefCount(pipelinePtr->statVarObjPtr);
     }
-    if (bgPtr->pids != NULL) {
-        Blt_Free(bgPtr->pids);
+    if (pipelinePtr->pids != NULL) {
+        Blt_Free(pipelinePtr->pids);
     }
-    if (bgPtr->env != NULL) {
-        Blt_Free(bgPtr->env);
+    if (pipelinePtr->env != NULL) {
+        Blt_Free(pipelinePtr->env);
     }
-    if (bgPtr->link != NULL) {
+    if (pipelinePtr->link != NULL) {
         Tcl_MutexLock(mutexPtr);
-        Blt_Chain_DeleteLink(activePipelines, bgPtr->link);
+        Blt_Chain_DeleteLink(activePipelines, pipelinePtr->link);
         Tcl_MutexUnlock(mutexPtr);
     }
-    Blt_Free(bgPtr);
+    Blt_Free(pipelinePtr);
 }
 
 
 /*
  *---------------------------------------------------------------------------
  *
- * DestroyBgexec --
+ * DestroyPipeline --
  *
  *      Cleans up background execution processes and memory.
  *
@@ -2874,25 +2984,25 @@ FreeBgexec(Bgexec *bgPtr)
  *      None.
  *
  * Side effects:
- *      The memory allocated to the Bgexec structure released.
+ *      The memory allocated to the Pipeline structure released.
  *
  *---------------------------------------------------------------------------
  */
 /* ARGSUSED */
 static void
-DestroyBgexec(Bgexec *bgPtr)            /* Background info record. */
+DestroyPipeline(Pipeline *pipelinePtr)            /* Background info record. */
 {
-#ifdef notdef
-    fprintf(stderr, "DestroyBgExec\n");
+#if TRACE
+    fprintf(stderr, "DestroyPipeline: %p\n", pipelinePtr);
 #endif
-    DisableTriggers(bgPtr);
-    FreeSinkBuffer(&bgPtr->errSink);
-    FreeSinkBuffer(&bgPtr->outSink);
+    DisableTriggers(pipelinePtr);
+    FreeSinkBuffer(&pipelinePtr->_stderr);
+    FreeSinkBuffer(&pipelinePtr->_stdout);
     /* Kill all remaining processes. */
-    if (bgPtr->classPtr != NULL) {
-        (*bgPtr->classPtr->killProc)(bgPtr);
+    if (pipelinePtr->classPtr != NULL) {
+        (*pipelinePtr->classPtr->killProc)(pipelinePtr);
     }
-    FreeBgexec(bgPtr);
+    Tcl_EventuallyFree(pipelinePtr, FreePipeline);
 }
 
 /*
@@ -2920,13 +3030,13 @@ VariableProc(ClientData clientData, Tcl_Interp *interp, const char *part1,
              const char *part2, int flags)
 {
     if (flags & TRACE_FLAGS) {
-        Bgexec *bgPtr = clientData;
+        Pipeline *pipelinePtr = clientData;
 
-        DisableTriggers(bgPtr);
+        DisableTriggers(pipelinePtr);
         /* Kill all child processes that remain. */
-        (*bgPtr->classPtr->killProc)(bgPtr);
-        if ((bgPtr->flags & FOREGROUND) == 0) {
-            DestroyBgexec(bgPtr);
+        (*pipelinePtr->classPtr->killProc)(pipelinePtr);
+        if (pipelinePtr->flags & BACKGROUNDED) {
+            DestroyPipeline(pipelinePtr);
         }
     }
     return NULL;
@@ -2961,39 +3071,65 @@ VariableProc(ClientData clientData, Tcl_Interp *interp, const char *part1,
 static void
 TimerProc(ClientData clientData)
 {
-    Bgexec *bgPtr = clientData;
-    Tcl_Obj *listObjPtr;
+    Pipeline *pipelinePtr = clientData;
+    Tcl_Obj *lastStatusObjPtr;
 
+#if TRACE
+    fprintf(stderr, "TimerProc: %p\n", pipelinePtr);
+#endif
     /* Check to see what processes remain. */
-    listObjPtr = (*bgPtr->classPtr->checkProc)(bgPtr);
-    if (listObjPtr != NULL) {
+    lastStatusObjPtr = (*pipelinePtr->classPtr->statusProc)(pipelinePtr);
+    if (lastStatusObjPtr != NULL) {
         Tcl_Interp *interp;
 
-        DisableTriggers(bgPtr);
+#if TRACE
+    fprintf(stderr, "TimerProc: %p status=%s\n", pipelinePtr,
+            Tcl_GetString(lastStatusObjPtr));
+#endif
+        DisableTriggers(pipelinePtr);
 
         /* It's OK to set the status variable, the variable trace was
          * disabled above. */
-        interp = bgPtr->interp;
-        if (Tcl_ObjSetVar2(interp, bgPtr->statVarObjPtr, /*part2*/NULL,
-                listObjPtr, TCL_GLOBAL_ONLY | TCL_LEAVE_ERR_MSG) == NULL) {
+        interp = pipelinePtr->interp;
+        if (Tcl_ObjSetVar2(interp, pipelinePtr->statVarObjPtr, /*part2*/NULL,
+               lastStatusObjPtr, TCL_GLOBAL_ONLY | TCL_LEAVE_ERR_MSG) == NULL) {
             Tcl_BackgroundError(interp);
         }
-        if ((bgPtr->flags & FOREGROUND) == 0) {
-            DestroyBgexec(bgPtr);
+        if (pipelinePtr->flags & BACKGROUNDED) {
+            DestroyPipeline(pipelinePtr);
         }
     } else {
-        bgPtr->timerToken = Tcl_CreateTimerHandler(bgPtr->interval, TimerProc,
-           bgPtr);
+        pipelinePtr->timerToken = Tcl_CreateTimerHandler(pipelinePtr->interval,
+                TimerProc, pipelinePtr);
+    }
+}
+
+static void
+SetTimerProc(ClientData clientData)
+{
+    Pipeline *pipelinePtr = clientData;
+
+#if TRACE
+    fprintf(stderr, "SetTimerProc: %p\n", pipelinePtr);
+#endif
+    pipelinePtr->flags &= ~SET_TIMER_PENDING;
+    if (pipelinePtr->timerToken != (Tk_TimerToken)0) {
+        return;
+    }
+    /* If both sinks are closed, start the TimerProc. */
+    if ((IsClosed(&pipelinePtr->_stderr)) && (IsClosed(&pipelinePtr->_stdout))){
+        pipelinePtr->timerToken = Tcl_CreateTimerHandler(0, TimerProc,
+                                                         pipelinePtr);
     }
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * CollectStdout --
+ * CollectStdoutProc --
  *
  *      This procedure is called when stdout data from the pipeline is
- *      available.  The output is read and saved in a buffer in the Bgexec
+ *      available.  The output is read and saved in a buffer in the Pipeline
  *      structure.
  *
  * Results:
@@ -3008,45 +3144,66 @@ TimerProc(ClientData clientData)
  */
 /* ARGSUSED */
 static void
-CollectStdout(ClientData clientData, int mask)
+CollectStdoutProc(ClientData clientData, int mask)
 {
     Sink *sinkPtr = clientData;
-    Bgexec *bgPtr;
-    int result;
+    Pipeline *pipelinePtr;
     
-    result = CollectData(sinkPtr);
-    if (result == TCL_OK) {
-        return;
+#if TRACE
+    fprintf(stderr, "CollectStdoutProc %p\n", sinkPtr);
+#endif
+    pipelinePtr = sinkPtr->pipelinePtr;
+    Tcl_Preserve(pipelinePtr);
+    if (IsOpen(sinkPtr)) {
+        int result;
+
+        result = CollectData(sinkPtr);
+        if (result == TCL_OK) {
+            Tcl_Release(pipelinePtr);
+#if TRACE
+    fprintf(stderr, "Leave CollectStdoutProc %p\n", sinkPtr);
+#endif
+            return;
+        }
+        /*
+         * Either EOF or an error has occurred.  In either case, close the
+         * sink. Note that closing the sink will also remove the file handler,
+         * so this routine will not be called again.
+         */
+        CloseSink(sinkPtr);
+        /*
+         * If both sinks (stdout and stderr) are closed, this doesn't
+         * necessarily mean that the process has terminated.  Set up a timer
+         * handler to periodically poll for the exit status of each process.
+         * Initially check at the next idle interval.
+         */
+        pipelinePtr = sinkPtr->pipelinePtr;
+        if (result == TCL_ERROR) {
+            CloseSink(&pipelinePtr->_stderr);
+        }
     }
-    /*
-     * Either EOF or an error has occurred.  In either case, close the
-     * sink. Note that closing the sink will also remove the file handler,
-     * so this routine will not be called again.
-     */
-    CloseSink(sinkPtr);
-    /*
-     * If both sinks (stdout and stderr) are closed, this doesn't
-     * necessarily mean that the process has terminated.  Set up a timer
-     * handler to periodically poll for the exit status of each process.
-     * Initially check at the next idle interval.
-     */
-    bgPtr = sinkPtr->bgPtr;
-    if (result == TCL_ERROR) {
-        CloseSink(&bgPtr->errSink);
+    if ((pipelinePtr->flags & SET_TIMER_PENDING) == 0) {
+        pipelinePtr->flags |= SET_TIMER_PENDING;
+        Tcl_DoWhenIdle(SetTimerProc, pipelinePtr);
     }
-    if (!SINKOPEN(&bgPtr->errSink)) {
-        bgPtr->timerToken = Tcl_CreateTimerHandler(0, TimerProc, bgPtr);
-    }
+    Tcl_Release(pipelinePtr);
+#if TRACE
+    fprintf(stderr, "2Leave CollectStdoutProc %p\n", sinkPtr);
+#endif
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * CollectStderr --
+ * CollectStderrProc --
  *
  *      This procedure is called when stderr data from the pipeline is
- *      available.  The error is read and saved in a buffer in the Bgexec
+ *      available.  The error is read and saved in a buffer in the Pipeline
  *      structure.
+ *
+ *      Note that this routine can be reentered.  When the user is notified
+ *      of new data, they may issue and "update" command that can in turn
+ *      see a new file event causing this routine to be called again.
  *
  * Results:
  *      None.
@@ -3060,36 +3217,60 @@ CollectStdout(ClientData clientData, int mask)
  */
 /* ARGSUSED */
 static void
-CollectStderr(ClientData clientData, int mask)
+CollectStderrProc(ClientData clientData, int mask)
 {
     Sink *sinkPtr = clientData;
-    Bgexec *bgPtr;
-    int result;
+    Pipeline *pipelinePtr;
     
-    result = CollectData(sinkPtr);
-    if (result == TCL_OK) {
-        return;
-    }
-    /*
-     * Either EOF or an error has occurred.  In either case, close the
-     * sink. Note that closing the sink will also remove the file handler,
-     * so this routine will not be called again.
-     */
-    CloseSink(sinkPtr);
+#if TRACE
+    fprintf(stderr, "Enter CollectStderrProc: %p\n", sinkPtr);
+#endif
+    pipelinePtr = sinkPtr->pipelinePtr;
+    Tcl_Preserve(pipelinePtr);
+    if (IsOpen(sinkPtr)) {
+        int result;
+     
+        result = CollectData(sinkPtr);
+        if (result == TCL_OK) {
+#if TRACE
+            fprintf(stderr, "Leave CollectStderrProc: %p\n", sinkPtr);
+#endif
+            Tcl_Release(pipelinePtr);
+            return;
+        }
+        /*
+         * Either EOF or an error has occurred.  In either case, close the
+         * sink. Note that closing the sink will also remove the file
+         * handler, so this routine will not be called again.
+         */
+        if (IsClosed(sinkPtr)) {
+#if TRACE
+            fprintf(stderr, "Leave CollectStderrProc: %p\n", sinkPtr);
+#endif
+            Tcl_Release(pipelinePtr);
+            return;
+        }
+        CloseSink(sinkPtr);
 
-    /*
-     * If both sinks (stdout and stderr) are closed, this doesn't
-     * necessarily mean that the process has terminated.  Set up a timer
-     * handler to periodically poll for the exit status of each process.
-     * Initially check at the next idle interval.
-     */
-    bgPtr = sinkPtr->bgPtr;
-    if (result == TCL_ERROR) {
-        CloseSink(&bgPtr->outSink);
+        /*
+         * If both sinks (stdout and stderr) are closed, this doesn't
+         * necessarily mean that the process has terminated.  Set up a timer
+         * handler to periodically poll for the exit status of each process.
+         * Initially check at the next idle interval.
+         */
+        pipelinePtr = sinkPtr->pipelinePtr;
+        if (result == TCL_ERROR) {
+            CloseSink(&pipelinePtr->_stdout);
+        }
     }
-    if (!SINKOPEN(&bgPtr->outSink)) {
-        bgPtr->timerToken = Tcl_CreateTimerHandler(0, TimerProc, bgPtr);
+    if ((pipelinePtr->flags & SET_TIMER_PENDING) == 0) {
+        Tcl_DoWhenIdle(SetTimerProc, pipelinePtr);
+        pipelinePtr->flags |= SET_TIMER_PENDING;
     }
+#if TRACE
+    fprintf(stderr, "Leave CollectStderrProc: %p\n", sinkPtr);
+#endif
+    Tcl_Release(pipelinePtr);
 }
 
 /*
@@ -3113,7 +3294,7 @@ static int
 BgexecCmdProc(ClientData clientData, Tcl_Interp *interp, int objc,
               Tcl_Obj *const *objv)
 {
-    Bgexec *bgPtr;
+    Pipeline *pipelinePtr;
     char *lastArg;
     int isBg;
     int i;
@@ -3131,45 +3312,44 @@ BgexecCmdProc(ClientData clientData, Tcl_Interp *interp, int objc,
     if (isBg) {
         objc--;                         /* Remove the '&' argument */
     }
-    bgPtr = Blt_AssertCalloc(1, sizeof(Bgexec));
+    pipelinePtr = Blt_AssertCalloc(1, sizeof(Pipeline));
     /* Initialize the background information record */
-    bgPtr->interp = interp;
-    bgPtr->signalNum = SIGTERM;
-    bgPtr->numPids = -1;
-    bgPtr->interval = 1000;             /* Poll every 1 second. */
-    bgPtr->flags |= FOREGROUND;
+    pipelinePtr->interp = interp;
+    pipelinePtr->signalNum = SIGTERM;
+    pipelinePtr->numPids = -1;
+    pipelinePtr->interval = 1000;             /* Poll every 1 second. */
+    pipelinePtr->classPtr = &standardPipelineClass;
     if (isBg) {
-        bgPtr->flags &= ~FOREGROUND;
+        pipelinePtr->flags |= BACKGROUNDED;
     }
 #ifdef HAVE_PTY
-    bgPtr->master = bgPtr->slave = -1;
-    bgPtr->sid = -1;
+    pipelinePtr->master = pipelinePtr->subordinate = -1;
+    pipelinePtr->sid = -1;
 #endif
-    bgPtr->statVarObjPtr = objv[1];
-    Tcl_IncrRefCount(bgPtr->statVarObjPtr);
+    pipelinePtr->statVarObjPtr = objv[1];
+    Tcl_IncrRefCount(pipelinePtr->statVarObjPtr);
     Tcl_MutexLock(mutexPtr);
-    bgPtr->link = Blt_Chain_Append(activePipelines, bgPtr);
+    pipelinePtr->link = Blt_Chain_Append(activePipelines, pipelinePtr);
     Tcl_MutexUnlock(mutexPtr);
-    InitSink(bgPtr, &bgPtr->outSink, "stdout", TCL_STDOUT);
-    InitSink(bgPtr, &bgPtr->errSink, "stderr", TCL_STDERR);
+    InitSink(pipelinePtr, &pipelinePtr->_stdout, "stdout", TCL_STDOUT);
+    InitSink(pipelinePtr, &pipelinePtr->_stderr, "stderr", TCL_STDERR);
 
     /* Try to clean up any detached processes */
     Tcl_ReapDetachedProcs();
-    i = Blt_ParseSwitches(interp, switchSpecs, objc - 2, objv + 2, bgPtr, 
+    i = Blt_ParseSwitches(interp, switchSpecs, objc - 2, objv + 2, pipelinePtr, 
                 BLT_SWITCH_OBJV_PARTIAL);
     if (i < 0) {
-        DestroyBgexec(bgPtr);
+        DestroyPipeline(pipelinePtr);
         return TCL_ERROR;
     }
-    bgPtr->classPtr = &pipelineClass;
 #ifdef HAVE_SESSION
-    if (bgPtr->flags & SESSION) {
-        bgPtr->classPtr = &sessionClass;
+    if (pipelinePtr->flags & SESSION) {
+        pipelinePtr->classPtr = &sessionPipelineClass;
     } 
 #endif  /* HAVE_SESSION */
 #ifdef HAVE_PTY
-    if (bgPtr->flags & PTY) {
-        bgPtr->classPtr = &ptyClass;
+    if (pipelinePtr->flags & PTY) {
+        pipelinePtr->classPtr = &ptyPipelineClass;
     } 
 #endif  /* HAVE_PTY */
     i += 2;
@@ -3178,61 +3358,73 @@ BgexecCmdProc(ClientData clientData, Tcl_Interp *interp, int objc,
         Tcl_AppendResult(interp, "missing command to execute: should be \"",
             Tcl_GetString(objv[0]), " varName ?options? command ?arg...?\"", 
                 (char *)NULL);
-        DestroyBgexec(bgPtr);
+        DestroyPipeline(pipelinePtr);
         return TCL_ERROR;
     }
 
-    ConfigureSinks(bgPtr);
+    ConfigureSinks(pipelinePtr);
 
     /* Put a trace on the exit status variable.  The will also allow the
      * user to terminate the pipeline by setting the variable.  */
-    Tcl_TraceVar(interp, Tcl_GetString(bgPtr->statVarObjPtr), TRACE_FLAGS,
-        VariableProc, bgPtr);
-    bgPtr->flags |= TRACED;
+    Tcl_TraceVar(interp, Tcl_GetString(pipelinePtr->statVarObjPtr), TRACE_FLAGS,
+        VariableProc, pipelinePtr);
+    pipelinePtr->flags |= TRACED;
 
-    if ((*bgPtr->classPtr->execProc)(interp, bgPtr, objc-i, objv+i) != TCL_OK) {
+    if ((*pipelinePtr->classPtr->execProc)(interp, pipelinePtr, objc-i, objv+i)
+        != TCL_OK) {
         goto error;
     }
-    if (SINKOPEN(&bgPtr->outSink)) {
-        if (CreateSinkHandler(&bgPtr->outSink, CollectStdout) != TCL_OK) {
+    if (IsOpen(&pipelinePtr->_stdout)) {
+        if (CreateSinkHandler(&pipelinePtr->_stdout, CollectStdoutProc)
+            != TCL_OK) {
             goto error;
         }
     }
-    if (SINKOPEN(&bgPtr->errSink)) {
-        if (CreateSinkHandler(&bgPtr->errSink, CollectStderr) != TCL_OK) {
+    if (IsOpen(&pipelinePtr->_stderr)) {
+        if (CreateSinkHandler(&pipelinePtr->_stderr, CollectStderrProc)
+            != TCL_OK) {
             goto error;
         }
     }
-    if ((!SINKOPEN(&bgPtr->errSink)) && (!SINKOPEN(&bgPtr->outSink))) {
+    if ((IsClosed(&pipelinePtr->_stderr)) && (IsClosed(&pipelinePtr->_stdout))){
         /* We're not reading from either stderr and stdout, so start
          * polling for the pipeline completion.. */
-        bgPtr->timerToken = Tcl_CreateTimerHandler(bgPtr->interval, 
-                TimerProc, bgPtr);
+#if TRACE
+        fprintf(stderr, "BgexecCmd: CreateTimer: %p\n", pipelinePtr);
+#endif
+        if ((pipelinePtr->flags & SET_TIMER_PENDING) == 0) {
+            pipelinePtr->flags |= SET_TIMER_PENDING;
+            Tcl_DoWhenIdle(SetTimerProc, pipelinePtr);
+        }
     }
 
-    if (bgPtr->flags & FOREGROUND) {   
+    if (pipelinePtr->flags & BACKGROUNDED) {   
+        /* If backgrounded, return a list of the child process ids instead
+         * of the output of the pipeline. */
+        (*pipelinePtr->classPtr->reportProc)(interp, pipelinePtr);
+    } else {
         int exitCode;
         int done;
 
-        bgPtr->exitCodePtr = &exitCode;
-        bgPtr->donePtr = &done;
+        pipelinePtr->exitCodePtr = &exitCode;
+        pipelinePtr->donePtr = &done;
 
         exitCode = done = 0;
         while (!done) {
             Tcl_DoOneEvent(0);
-            if ((bgPtr->outSink.status == READ_ERROR) ||
-                (bgPtr->errSink.status == READ_ERROR)) { 
+            if ((pipelinePtr->_stdout.status == READ_ERROR) ||
+                (pipelinePtr->_stderr.status == READ_ERROR)) { 
                 goto error;
             }
         }
-        DisableTriggers(bgPtr);
-        if ((bgPtr->flags & IGNOREEXITCODE) || (exitCode == 0)) {
-            if (bgPtr->outSink.doneVarObjPtr == NULL) {
+        DisableTriggers(pipelinePtr);
+        if ((pipelinePtr->flags & IGNOREEXITCODE) || (exitCode == 0)) {
+            if (pipelinePtr->_stdout.doneVarObjPtr == NULL) {
                 unsigned char *data;
                 size_t length;
                 
                 /* Return the output of the pipeline. */
-                GetSinkData(&bgPtr->outSink, &data, &length);
+                GetSinkData(&pipelinePtr->_stdout, &data, &length);
                 assert(length <= UINT_MAX);
 #if (_TCL_VERSION <  _VERSION(8,1,0)) 
                 Tcl_SetObjResult(interp, Tcl_NewStringObj(data, length));
@@ -3241,20 +3433,16 @@ BgexecCmdProc(ClientData clientData, Tcl_Interp *interp, int objc,
 #endif
             }
         } else {
-            DestroyBgexec(bgPtr);
+            DestroyPipeline(pipelinePtr);
             Tcl_AppendResult(interp, "child process exited abnormally",
                 (char *)NULL);
             return TCL_ERROR;
         }
-        DestroyBgexec(bgPtr);
-    } else {
-        /* If backgrounded, return a list of the child process ids instead
-         * of the output of the pipeline. */
-        (*bgPtr->classPtr->reportProc)(interp, bgPtr);
+        DestroyPipeline(pipelinePtr);
     }
     return TCL_OK;
   error:
-    DestroyBgexec(bgPtr);
+    DestroyPipeline(pipelinePtr);
     return TCL_ERROR;
 }
 
@@ -3266,14 +3454,14 @@ BgexecExitProc(ClientData clientData)
     Tcl_MutexLock(mutexPtr);
     for (link = Blt_Chain_FirstLink(activePipelines); link != NULL; 
          link = next) {
-        Bgexec *bgPtr;
+        Pipeline *pipelinePtr;
 
         next = Blt_Chain_NextLink(link);
-        bgPtr = Blt_Chain_GetValue(link);
-        bgPtr->link = NULL;             
-        if ((bgPtr->flags & DONTKILL) == 0) {
+        pipelinePtr = Blt_Chain_GetValue(link);
+        pipelinePtr->link = NULL;             
+        if ((pipelinePtr->flags & DONTKILL) == 0) {
             /* Kill all remaining processes. */
-            (*bgPtr->classPtr->killProc)(bgPtr);
+            (*pipelinePtr->classPtr->killProc)(pipelinePtr);
         }
     }
     Blt_Chain_Destroy(activePipelines);

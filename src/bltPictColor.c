@@ -964,3 +964,77 @@ Blt_NameOfPixel(Blt_Pixel *pixelPtr)
     return string;
 }
 
+
+void
+Blt_GetShadows(Blt_Pixel color, Blt_Pixel *lightColorPtr,
+               Blt_Pixel *darkColorPtr)
+{
+#define MAX_INTENSITY (255)
+    int r, g, b;
+    /*
+     * This is a color display with lots of colors. For the dark shadow,
+     * cut 40% from each of the background color components. But if the
+     * background is already very dark, make the dark color a little
+     * lighter than the background by increasing each color component
+     * 1/4th of the way to MAX_INTENSITY.
+     *
+     * For the light shadow, boost each component by 40% or half-way to
+     * white, whichever is greater (the first approach works better for
+     * unsaturated colors, the second for saturated ones). But if the
+     * background is already very bright, instead choose a slightly darker
+     * color for the light shadow by reducing each color component by 10%.
+     *
+     * Compute the colors using integers, not using lightColor.red etc.:
+     * these are shorts and may have problems with integer overflow.
+     */
+    
+    /*
+     * Compute the dark shadow color
+     */
+    
+    r = (int) color.Red;
+    g = (int) color.Green;
+    b = (int) color.Blue;
+    
+    if (r*0.5*r + g*1.0*g + b*0.28*b < MAX_INTENSITY*0.05*MAX_INTENSITY) {
+        darkColorPtr->Red = (MAX_INTENSITY + 3*r)/4;
+        darkColorPtr->Green = (MAX_INTENSITY + 3*g)/4;
+        darkColorPtr->Blue = (MAX_INTENSITY + 3*b)/4;
+    } else {
+        darkColorPtr->Red = (60 * r)/100;
+        darkColorPtr->Green = (60 * g)/100;
+        darkColorPtr->Blue = (60 * b)/100;
+    }
+    darkColorPtr->Alpha = 0xFF;
+    /*
+     * Compute the light shadow color
+     */
+    
+    if (g > MAX_INTENSITY*0.95) {
+        lightColorPtr->Red = (90 * r)/100;
+        lightColorPtr->Green = (90 * g)/100;
+        lightColorPtr->Blue = (90 * b)/100;
+    } else {
+        int tmp1, tmp2;
+        
+        tmp1 = (14 * r)/10;
+        if (tmp1 > MAX_INTENSITY) {
+            tmp1 = MAX_INTENSITY;
+        }
+        tmp2 = (MAX_INTENSITY + r)/2;
+        lightColorPtr->Red = (tmp1 > tmp2) ? tmp1 : tmp2;
+        tmp1 = (14 * g)/10;
+        if (tmp1 > MAX_INTENSITY) {
+            tmp1 = MAX_INTENSITY;
+        }
+        tmp2 = (MAX_INTENSITY + g)/2;
+        lightColorPtr->Green = (tmp1 > tmp2) ? tmp1 : tmp2;
+        tmp1 = (14 * b)/10;
+        if (tmp1 > MAX_INTENSITY) {
+            tmp1 = MAX_INTENSITY;
+        }
+        tmp2 = (MAX_INTENSITY + b)/2;
+        lightColorPtr->Blue = (tmp1 > tmp2) ? tmp1 : tmp2;
+    }
+    lightColorPtr->Alpha = 0xFF;
+}

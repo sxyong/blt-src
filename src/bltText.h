@@ -49,17 +49,17 @@
  */
 typedef struct {
     const char *text;                   /* Text string to be displayed */
-    size_t numBytes;                    /* Number of bytes in text. The
-                                         * actual character count may
-                                         * differ because of multi-byte UTF
-                                         * encodings. */
-    short x, y;                         /* X-Y offset of the baseline from
+    float x, y;                         /* X-Y offset of the baseline from
                                          * the upper-left corner of the
                                          * bbox. */
     float rx, ry;                       /* Starting offset of fragment
                                          * after rotation. This is used to
                                          * position the text when using a
                                          * rotated font. */
+    int numBytes;                       /* Number of bytes in text. The
+                                         * actual character count may
+                                         * differ because of multi-byte UTF
+                                         * encodings. */
     int w;                              /* Width of segment in pixels. This
                                          * is used justify the fragment
                                          * with other fragments and to
@@ -67,62 +67,15 @@ typedef struct {
                                          * needed. */
 } TextFragment;
 
-
-/*
- * TextItem --
- * 
- *      Parsed form for markup string.  Each item is a scrap of text
- *      describes the font, position, and characters to be displayed.
- *      
- *      subscript x_y  very small subset of latex markup.
- *      superscript x^y
- *      grouping a^{x+y} a_{i,j}
- *      supersuper a^{10^8}
- *      \hat{a} \bar{b} \vec{c}
- *      \overline{} \underline{}
- *      \frac \tfrac
- *      \Alpha \Beta ...
- *      \mathbf{} \mathit{} \mathrm{}  \boldsymbol{}
- *      \angstrom \degree 
- *
- *      -mathtext instead of -text 
- *
- *      Can use TextItem where you don't directly edit the text:
- *        label, treeview, graph, barchart...
- *
- *      Font selector (bold, italic, size adjust) from base font.
- *      Global font table reference counted. 
- *
- */
-typedef struct {
-    const char *text;                   /* Text string to be displayed */
-    int numBytes;                       /* Number of bytes in text. The
-                                         * actual character count may
-                                         * differ because of multi-byte UTF
-                                         * encodings. */
-    short int x, y;                     /* X-Y offset of the baseline from
-                                         * the upper-left corner of the
-                                         * bbox. */
-    short int sx, sy;                   /* Starting offset of text using
-                                         * rotated font. */
-    Blt_Font font;                      /* Allocated font for this chunk.
-                                         * If NULL, use the global font. */
-    int underline;                      /* Text is underlined */
-    int width;                          /* Width of segment in pixels. This
-                                         * information is used to draw
-                                         * PostScript strings the same
-                                         * width as X. (deprecated) */
-} TextItem;
-
 /*
  * TextLayout --
  */
 typedef struct {
-    TextFragment *underlinePtr;
-    int underline;
-    int width, height;                  /* Dimensions of text bounding
+    float width, height;                /* Dimensions of text bounding
                                          * box */
     int numFragments;                   /* # fragments of text */
+    int underline;
+    TextFragment *underlinePtr;
     TextFragment fragments[1];          /* Information about each fragment of
                                          * text */
 } TextLayout;
@@ -164,6 +117,7 @@ typedef struct {
     unsigned short flags;
     GC gc;                              /* GC used to draw the text */
     TkRegion rgn;
+    int wrapLength;
 } TextStyle;
 
 BLT_EXTERN void Blt_DrawText(Tk_Window tkwin, Drawable drawable, 

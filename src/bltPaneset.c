@@ -3492,7 +3492,6 @@ VerticalPanes(Paneset *setPtr)
          * If the paneset has no visible children, then don't do anything
          * at all: just leave the container widget's size as-is.
          */
-        Blt_Warn("VPanes: last pane is null\n");
         return;
     }
     if (setPtr->anchorPtr == NULL) {
@@ -4207,13 +4206,13 @@ PaneCgetOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  * PaneConfigureOp --
  *
- *      Returns the name, position and options of a widget in the paneset.
+ *      Queries or sets the options of a pane in the paneset.
  *
  * Results:
  *      Returns a standard TCL result.  A list of the paneset configuration
  *      option information is left in interp->result.
  *
- *      pathName pane configure pane option value
+ *      pathName pane configure paneName option value
  *---------------------------------------------------------------------------
  */
 /*ARGSUSED*/
@@ -4227,18 +4226,21 @@ PaneConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
 
     if (objc == 4) {
         if (GetPaneFromObj(interp, setPtr, objv[3], &panePtr) != TCL_OK) {
+ fprintf(stderr, "getpanefromobj %s failed\n", Tcl_GetString(objv[3]));
             return TCL_ERROR;
         }
         return Blt_ConfigureInfoFromObj(interp, panePtr->sash, paneSpecs,
                 (char *)panePtr, (Tcl_Obj *)NULL,0);
     } else if (objc == 5) {
         if (GetPaneFromObj(interp, setPtr, objv[3], &panePtr) != TCL_OK) {
+ fprintf(stderr, "2getpanefromobj %s failed\n", Tcl_GetString(objv[3]));
             return TCL_ERROR;
         }
         return Blt_ConfigureInfoFromObj(interp, panePtr->sash, paneSpecs,
                 (char *)panePtr, objv[4], 0);
     }
     if (GetPaneIterator(interp, setPtr, objv[3], &iter) != TCL_OK) {
+        fprintf(stderr, "getpaneiter failed\n");
         return TCL_ERROR;
     }
     for (panePtr = FirstTaggedPane(&iter); panePtr != NULL; 

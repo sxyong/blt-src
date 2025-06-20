@@ -174,11 +174,13 @@ Blt_PictureToPhoto(Pict *srcPtr, Tk_PhotoHandle photo)
         Blt_UnmultiplyColors(tmpPtr);
         dest.pixelPtr = (unsigned char *)tmpPtr->bits;
         Tk_PhotoSetSize(photo, tmpPtr->width, tmpPtr->height);
-        Tk_PhotoPutBlock_NoComposite(photo, &dest, 0, 0, tmpPtr->width, tmpPtr->height);
+        Tk_PhotoPutBlock_NoComposite(photo, &dest, 0, 0, tmpPtr->width,
+                                     tmpPtr->height);
         Blt_FreePicture(tmpPtr);
     } else {
         dest.pixelPtr = (unsigned char *)srcPtr->bits;
-        Tk_PhotoPutBlock_NoComposite(photo, &dest, 0, 0, srcPtr->width, srcPtr->height);
+        Tk_PhotoPutBlock_NoComposite(photo, &dest, 0, 0, srcPtr->width,
+                                     srcPtr->height);
     }
 }
 #endif  /* < 8.5 */
@@ -253,7 +255,7 @@ Blt_PhotoAreaToPicture(Tk_PhotoHandle photo, int x, int y, int w, int h)
                     dp->Red = bits[ir];
                     dp->Green = bits[ig];
                     dp->Blue = bits[ib];
-                    destPtr->flags |= BLT_PIC_MASK;
+                    destPtr->flags |= BLT_PIC_MASKED;
                 } else {
                     int t;
 
@@ -373,7 +375,7 @@ Blt_PhotoToPicture(Tk_PhotoHandle photo) /* Source photo to convert. */
                     dp->Red = bits[ir];
                     dp->Green = bits[ig];
                     dp->Blue = bits[ib];
-                    destPtr->flags |= BLT_PIC_MASK;
+                    destPtr->flags |= BLT_PIC_MASKED;
                 } else {
                     dp->Red = bits[ir];
                     dp->Green = bits[ig];
@@ -561,19 +563,19 @@ Blt_Picture
 Blt_GetPictureFromBitmap(Tk_Image tkImage)
 {
     BitmapMaster *masterPtr;
-    Blt_Picture picture;
+    Pict *destPtr;
     int bytesPerRow;
     
     masterPtr = Blt_Image_GetMasterData(tkImage);
     /* Process data and mask. */
     bytesPerRow = (masterPtr->width + 7) / 8;
-    picture = Blt_CreatePicture(masterPtr->width, masterPtr->height);
+    destPtr = Blt_CreatePicture(masterPtr->width, masterPtr->height);
     if (masterPtr->data != NULL) {
         int y;
         Blt_Pixel *destRowPtr;
         unsigned char *srcRowPtr;
         
-        destRowPtr = Blt_Picture_Bits(picture);
+        destRowPtr = destPtr->bits;
         srcRowPtr = (unsigned char *)masterPtr->data;
         for (y = 0; y < masterPtr->height; y++) {
             int x;
@@ -586,20 +588,21 @@ Blt_GetPictureFromBitmap(Tk_Image tkImage)
                 int i;
                 
                 for (i = 0; (x < masterPtr->width) && (i < 8); i++, x++) {
-                    dp->u32 = (*sp & (1<<i)) ? 0xFF000000 : 0xFFFFFFFF;
+                    dp->u32 = (*sp & (1<<i)) ? 0xFF000000 : 0x00FFFFFFF;
                     dp++;
                 }
             }
-            destRowPtr += Blt_Picture_Stride(picture);
+            destRowPtr += destPtr->pixelsPerRow;
             srcRowPtr += bytesPerRow;
         }
+        destPtr->flags |= BLT_PIC_BITMAP;
     }
     if (masterPtr->maskData != NULL) {
         int y;
         Blt_Pixel *destRowPtr;
         unsigned char *srcRowPtr;
         
-        destRowPtr = Blt_Picture_Bits(picture);
+        destRowPtr = destPtr->bits;
         srcRowPtr = (unsigned char *)masterPtr->maskData;
         for (y = 0; y < masterPtr->height; y++) {
             int x;
@@ -616,46 +619,53 @@ Blt_GetPictureFromBitmap(Tk_Image tkImage)
                     dp++;
                 }
             }
-            destRowPtr += Blt_Picture_Stride(picture);
+            destRowPtr += destPtr->pixelsPerRow;
             srcRowPtr += bytesPerRow;
         }
+        destPtr->flags |= BLT_PIC_BITMASK;
     }
-    return picture;
+    return destPtr;
 }
 
 Blt_Picture
 Blt_GetPictureFromPhoto(Tk_Image tkImage)
 {
     Tk_PhotoHandle photo;
+    Pict *destPtr;
 
     photo = Blt_Image_GetMasterData(tkImage);
     if (photo == NULL) {
         return NULL;
     }
-    return Blt_PhotoToPicture(photo);
+    destPtr = Blt_PhotoToPicture(photo);
+    return destPtr;
 }
 
 Blt_Picture
 Blt_GetPictureFromTkImage(Tcl_Interp *interp, Tk_Image tkImage)
 {
-    Blt_Picture picture;
+    Pict *destPtr;
     Tk_ImageType *typePtr;
     char c;
     
     typePtr = Blt_Image_GetType(tkImage);
     c = typePtr->name[0];
     if ((c == 'p') && (strcmp(typePtr->name, "photo") == 0)) {
-        picture = Blt_GetPictureFromPhoto(tkImage);
+        destPtr = Blt_GetPictureFromPhoto(tkImage);
+        destPtr->flags |= BLT_PIC_DISPOSABLE;
     } else if ((c == 'p') && (strcmp(typePtr->name, "picture") == 0)) {
-        picture = Blt_GetPictureFromPicture(tkImage);
-        Blt_Picture_IncrRefCount(picture);
+        destPtr = Blt_GetPictureFromPicture(tkImage);
+        Blt_Picture_IncrRefCount(destPtr);
     } else if ((c == 'b') && (strcmp(typePtr->name, "bitmap") == 0)) {
-        picture = Blt_GetPictureFromBitmap(tkImage);
+        destPtr = Blt_GetPictureFromBitmap(tkImage);
+        destPtr->flags |= BLT_PIC_DISPOSABLE;
     } else  {
-        Tcl_AppendResult(interp, "can't handle \"", typePtr->name,
+        if (interp != NULL) {
+            Tcl_AppendResult(interp, "can't handle \"", typePtr->name,
                          "\" image type", (char *)NULL);
+        }
         return NULL;
     }
-    return picture;
+    return destPtr;
 }
 

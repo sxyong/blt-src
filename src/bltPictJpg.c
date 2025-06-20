@@ -947,27 +947,20 @@ ReadJpg(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer)
     return JpgToPicture(interp, fileName, dbuffer, &switches);
 }
 
-static Tcl_Obj *
-WriteJpg(Tcl_Interp *interp, Blt_Picture picture)
+static int
+WriteJpg(Tcl_Interp *interp, Blt_Picture picture, Blt_DBuffer dbuffer,
+         unsigned int flags)
 {
-    Tcl_Obj *objPtr;
-    Blt_DBuffer dbuffer;
     JpgExportSwitches switches;
 
     /* Default export switch settings. */
     memset(&switches, 0, sizeof(switches));
     switches.quality = 100;
     switches.smoothing = 0;
-    switches.flags = 0;                /* No progressive or compression. */
+    switches.flags = flags;            /* No progressive or compression. */
     switches.bg.u32 = 0xFFFFFFFF;      /* White */
 
-    objPtr = NULL;
-    dbuffer = Blt_DBuffer_Create();
-    if (PictureToJpg(interp, picture, dbuffer, &switches) == TCL_OK) {
-        objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
-    }
-    Blt_DBuffer_Destroy(dbuffer);
-    return objPtr;
+    return PictureToJpg(interp, picture, dbuffer, &switches);
 }
 
 static Blt_Chain
@@ -1001,7 +994,7 @@ ImportJpg(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
         bytes = Tcl_GetByteArrayFromObj(switches.dataObjPtr, &numBytes);
         string = (const char *)bytes;
         if (Blt_IsBase64(string, numBytes)) {
-            if (Blt_DBuffer_Base64Decode(interp, string, numBytes, dbuffer) 
+            if (Blt_DBuffer_DecodeBase64(interp, string, numBytes, dbuffer) 
                 != TCL_OK) {
                 goto error;
             }
@@ -1013,7 +1006,7 @@ ImportJpg(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
     } else if (switches.fileObjPtr != NULL) {
         string = Tcl_GetString(switches.fileObjPtr);
         *fileNamePtr = string;
-        if (Blt_DBuffer_LoadFile(interp, string, dbuffer) != TCL_OK) {
+        if (Blt_DBuffer_ReadFile(interp, dbuffer, string) != TCL_OK) {
             goto error;
         }
     } else {
@@ -1085,7 +1078,7 @@ ExportJpg(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
 
         /* Write the image into the designated file. */
         fileName = Tcl_GetString(switches.fileObjPtr);
-        result = Blt_DBuffer_SaveFile(interp, fileName, dbuffer);
+        result = Blt_DBuffer_WriteFile(interp, dbuffer, fileName);
     } else if (switches.dataObjPtr != NULL) {
         Tcl_Obj *objPtr;
 
@@ -1098,7 +1091,7 @@ ExportJpg(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
 
         /* Return the image as a base64 string in the interpreter result. */
         result = TCL_ERROR;
-        objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
+        objPtr = Blt_DBuffer_EncodeBase64ToObj(dbuffer);
         if (objPtr != NULL) {
             Tcl_SetObjResult(interp, objPtr);
             result = TCL_OK;
@@ -1119,10 +1112,10 @@ Blt_PictureJpgInit(Tcl_Interp *interp)
     };
 #endif
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
-    if (Blt_InitTkStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTkPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
 #else

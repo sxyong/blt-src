@@ -124,6 +124,9 @@ BLT_EXTERN Tcl_AppInitProc Blt_ScrollbarCmdInitProc;
 #endif
 BLT_EXTERN Tcl_AppInitProc Blt_BackgroundCmdInitProc;
 
+#ifndef NO_STYLEDTEXT
+BLT_EXTERN Tcl_AppInitProc Blt_StyledTextCmdInitProc;
+#endif
 #ifndef NO_TED
 BLT_EXTERN Tcl_AppInitProc Blt_TedCmdInitProc;
 #endif

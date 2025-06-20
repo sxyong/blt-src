@@ -1,5 +1,5 @@
 package require BLT
-
+ 
 if {[info procs test] != "test"} {
     source defs
 }
@@ -772,7 +772,7 @@ test parseargs.143 {argument configure newArg -min} {
 
 test parseargs.144 {argument configure newArg -nargs} {
     list [catch { parseargs0 argument configure newArg -nargs} msg] $msg
-} {0 {-nargs 1 1}}
+} {0 {-nargs 1 0}}
 
 test parseargs.145 {argument configure newArg -nargs badNum} {
     list [catch {
@@ -922,7 +922,7 @@ test parseargs.174 {argument configure newArg -type} {
 
 test parseargs.175 {argument configure newArg -type badType} {
     list [catch { parseargs0 argument configure newArg -type badType} msg] $msg
-} {1 {unknown argument type "badType": should be integer, double, string, or boolean}}
+} {1 {unknown argument type "badType": should be integer, double, string, boolean or subcommand}}
 
 test parseargs.176 {argument configure newArg -type integer} {
     list [catch { parseargs0 argument configure newArg -type integer} msg] $msg
@@ -1664,9 +1664,10 @@ test parseargs.336 {myParser argument configure "type" -action store_true} {
     } msg] $msg
 } {0 {}}
 
+# Implied setting of -nargs 0 when -action store_true
 test parseargs.337 {myParser parse "-type 5"} {
     list [catch { myParser parse "-type 5" } msg] $msg
-} {0 {}}
+} {0 5}
 
 test parseargs.338 {myParser get "type"} {
     list [catch { myParser get "type" } msg] $msg
@@ -1678,9 +1679,10 @@ test parseargs.339 {myParser argument configure "type" -action store_false} {
     } msg] $msg
 } {0 {}}
 
+# Implied setting of -nargs 0 when -action store_false
 test parseargs.340 {myParser parse "-type 5"} {
     list [catch { myParser parse "-type 5" } msg] $msg
-} {0 {}}
+} {0 5}
 
 test parseargs.341 {myParser get "type"} {
     list [catch { myParser get "type" } msg] $msg
@@ -1688,7 +1690,8 @@ test parseargs.341 {myParser get "type"} {
 
 test parseargs.342 {myParser argument configure "type" -action store} {
     list [catch {
-	myParser argument configure "type" -action store -variable myVar
+	myParser argument configure "type" -action store -nargs 1 \
+	    -variable myVar
     } msg] $msg
 } {0 {}}
 
@@ -2563,7 +2566,7 @@ optional arguments:
 
 test parseargs.486 { testParser parse -h } {
     list [catch { testParser parse -h } msg] $msg
-} {3 {
+} {2 {
 usage: parseargs [-a string] [-h] arg2
 
 required arguments:
@@ -2576,7 +2579,7 @@ optional arguments:
 
 test parseargs.487 { testParser parse "a b c -h" } {
     list [catch { testParser parse "a b c -h" } msg] $msg
-} {3 {
+} {2 {
 usage: parseargs [-a string] [-h] arg2
 
 required arguments:
@@ -2589,7 +2592,7 @@ optional arguments:
 
 test parseargs.488 { testParser parse "-h a b c d" } {
     list [catch { testParser parse "-h a b c d" } msg] $msg
-} {3 {
+} {2 {
 usage: parseargs [-a string] [-h] arg2
 
 required arguments:
@@ -2847,7 +2850,7 @@ test parseargs.541 {myParser delete temp} {
     list [catch { myParser delete temp } msg] $msg
 } {0 {}}
 
-test parseargs.542 {myParser add temp} {
+test parseargs.542 {myParser action append destination string} {
     list [catch { 
 	myParser add string -short -s -long -string -type string -action append 
 	myParser add int -short -i -long -int -type int -action append \
@@ -2861,7 +2864,7 @@ test parseargs.542 {myParser add temp} {
 } {0 {string int float boolean}}
 
 test parseargs.543 {myParser parse "-s abc -i 10 -f 3.1415 -b yes"} {
-    list [catch { myParser parse "-s abc -i 10 -f 3.1415 -b yes"} msg] $msg
+    list [catch { myParser parse "-s abc -i 10 -f 3.1415 -b yes" } msg] $msg
 } {0 {}}
 
 test parseargs.544 {myParser get string} {
@@ -2910,7 +2913,7 @@ test parseargs.554 {myParser configure -prefixchar /} {
 
 test parseargs.555 {myParser parse "-s abc -i 10 -f 3.1415 -b yes"} {
     list [catch { myParser parse "-s abc -i 10 -f 3.1415 -b yes"} msg] $msg
-} {0 {-s abc -i 10 -f 3.1415 -b yes}}
+} {0 {-s abc}}
 
 test parseargs.556 {myParser configure -error "badoption extraargs" } {
     list [catch { myParser configure -error "badoption extraargs" } msg] $msg
@@ -2918,7 +2921,7 @@ test parseargs.556 {myParser configure -error "badoption extraargs" } {
 
 test parseargs.557 {myParser parse "-s abc -i 10 -f 3.1415 -b yes"} {
     list [catch { myParser parse "-s abc -i 10 -f 3.1415 -b yes"} msg] $msg
-} {1 {unknown arguments found: "-s" "abc" "-i" "10" "-f" "3.1415" "-b" "yes" }}
+} {1 {unknown arguments found: "-s" "abc" }}
 
 test parseargs.558 {myParser parse "/i 10 /f 3.1415 /b yes"} {
     list [catch { myParser parse "/i 10 /f 3.1415 /b yes"} msg] $msg
@@ -2934,7 +2937,7 @@ test parseargs.560 {myParser parse "/i 10"} {
 
 test parseargs.561 {myParser get int} {
     list [catch { myParser get int } msg] $msg
-} {0 {10000 10}}
+} {0 {10000 10 10 10}}
 
 test parseargs.562 {myParser get string defValue} {
     list [catch { myParser get string defValue } msg] $msg
@@ -2988,7 +2991,7 @@ blt::parseargs create myParser2 -program parseargs -usequestionmark 1
 myParser2 add "parserName" -required yes  -help "Parser name" -metavar "parserName"
 myParser2 add "abbreviations" -long -abbreviations -metavar "bool" \
     -type boolean \
-    -action store_true -help "Allow abbreviated options" -default 0
+    -help "Allow abbreviated options" -default 0
 myParser2 add "default" -long -default -metavar "string" \
     -help "Global default value for any unset option"
 myParser2 add "description" -long -description -metavar "string" \
@@ -3150,6 +3153,38 @@ test parseargs.589 {myParser get pct} {
 } {0 -1}
 
 
+blt::parseargs create myParser3  -nodefault 1
+myParser3 add "type" -short "-t" -long "-type" \
+    -help "Add Type" -metavar "typeName" -action append -nodefault 1
+
+test parseargs.590 {myParser3 parse " a b c"} {
+    list [catch {
+	myParser3 parse "a b c" optArr
+    } msg] $msg
+} {0 {a b c}}
+
+test parseargs.591 {myParser3 parse "a b c"} {
+    list [catch {
+	myParser3 parse "a b c" optArr
+	info exists optArr(type)
+    } msg] $msg
+} {0 0}
+
+test parseargs.592 {myParser3 parse " a b c"} {
+    list [catch {
+	myParser3 parse "a b c" optArr
+	myParser3 get type
+    } msg] $msg
+} {1 {no value was specified for argument "type"}}
+
+test parseargs.593 {myParser3 parse "-type 1 -type 5 -type 10"} {
+    list [catch {
+	myParser3 parse "-type 1 -type 5 -type 10" optArr
+	info exists optArr(type)
+    } msg] $msg
+} {0 1}
+
+
 exit 0
 
 # Missing tests.
@@ -3159,5 +3194,4 @@ exit 0
 # 10. -destination w/ append, store, store_true, store_false
 # 12. +args.
 # 14. 0 or 1 args w/ -allowprefixchars
-
 

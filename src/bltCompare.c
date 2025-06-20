@@ -414,7 +414,7 @@ BinaryStringSearchDecreasing(const char *str1, int len1, int objc, Tcl_Obj **obj
  *
  * NumberIsBetweenOp --
  *
- *      blt::numberutils isbetween value first last
+ *      blt::number isbetween value first last
  *
  *---------------------------------------------------------------------------
  */
@@ -451,7 +451,7 @@ NumberIsBetweenOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  * NumberEqualsOp --
  *
- *      blt::numberutils equals value1 value2 
+ *      blt::number equals value1 value2 
  *
  *---------------------------------------------------------------------------
  */
@@ -479,7 +479,7 @@ NumberEqualsOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  * NumberGreaterThanOrEqualsOp --
  *
- *      blt::numberutils ge value1 value2 
+ *      blt::number ge value1 value2 
  *
  *---------------------------------------------------------------------------
  */
@@ -510,7 +510,7 @@ NumberGreaterThanOrEqualsOp(ClientData clientData, Tcl_Interp *interp,
  *
  * NumberGreaterThanOp --
  *
- *      blt::numberutils gt value1 value2 
+ *      blt::number gt value1 value2 
  *
  *---------------------------------------------------------------------------
  */
@@ -538,7 +538,7 @@ NumberGreaterThanOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  * NumberLessThanOrEqualsOp --
  *
- *      blt::numberutils le value1 value2 
+ *      blt::number le value1 value2 
  *
  *---------------------------------------------------------------------------
  */
@@ -569,7 +569,7 @@ NumberLessThanOrEqualsOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  * NumberLessThanOp --
  *
- *      blt::numberutils lt value1 value2 
+ *      blt::number lt value1 value2 
  *
  *---------------------------------------------------------------------------
  */
@@ -597,7 +597,7 @@ NumberLessThanOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  * NumberIsMemberOp --
  *
- *      blt::numberutils ismember value numberList ?switches?
+ *      blt::number ismember value numberList ?switches?
  *
  *---------------------------------------------------------------------------
  */
@@ -665,7 +665,7 @@ int numNumberOps = sizeof(numberOps) / sizeof(Blt_OpSpec);
 
 /*ARGSUSED*/
 static int
-NumberUtilsObjCmd(ClientData clientData, Tcl_Interp *interp, int objc,
+NumberObjCmd(ClientData clientData, Tcl_Interp *interp, int objc,
                   Tcl_Obj *const *objv)
 {
     Tcl_ObjCmdProc *proc;
@@ -690,7 +690,7 @@ NumberUtilsObjCmd(ClientData clientData, Tcl_Interp *interp, int objc,
  *      -nocase                 Ignore case.
  *      -trimwhitespace         Trim whitespace from the string.
  *
- *      blt::stringutils begins str pattern ?switches?
+ *      blt::string begins str pattern ?switches?
  *
  *---------------------------------------------------------------------------
  */
@@ -734,7 +734,7 @@ StringBeginsOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *      -dictionary     Use a dictionary comparsion.
  *      -ascii          Use an ASCII comparsion.
  *
- *      blt::stringutils isbetween str first last ?switches?
+ *      blt::string isbetween str first last ?switches?
  *
  *---------------------------------------------------------------------------
  */
@@ -799,7 +799,7 @@ StringIsBetweenOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  *      -nocase         Ignore case of strings.
  *
- *      blt::stringutils contains str pattern ?switches?
+ *      blt::string contains str pattern ?switches?
  *
  *---------------------------------------------------------------------------
  */
@@ -840,7 +840,7 @@ StringContainsOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  *      Performs a dictionary comparison of two strings.
  *
- *      blt::stringutils dictcompare string1 string2
+ *      blt::string dictcompare string1 string2
  *
  *---------------------------------------------------------------------------
  */
@@ -871,7 +871,7 @@ StringDictCompareOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *      -nocase         Ignore case of strings.
  *      -trimwhitespace           Trim whitespace from the string.
  *
- *      blt::stringutils ends str pattern ?switches?
+ *      blt::string ends str pattern ?switches?
  *
  *---------------------------------------------------------------------------
  */
@@ -916,7 +916,7 @@ StringEndsOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *      -nocase                 Ignore case of strings.
  *      -trimwhitespace         Trim whitespace from the string.
  *
- *      blt::stringutils equals str1 str2 ?switches?
+ *      blt::string equals str1 str2 ?switches?
  *
  *---------------------------------------------------------------------------
  */
@@ -961,7 +961,7 @@ StringEqualsOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *      -nocase                 Ignore case of strings.
  *      -trimwhitespace         Trim whitespace from the string.
  *
- *      blt::stringutils ismember str list ?switches?
+ *      blt::string ismember str list ?switches?
  *
  *---------------------------------------------------------------------------
  */
@@ -1007,6 +1007,32 @@ StringIsMemberOp(ClientData clientData, Tcl_Interp *interp, int objc,
     return TCL_OK;
 }
 
+/*
+ *---------------------------------------------------------------------------
+ *
+ * StringNumCharsOp --
+ *
+ *      Returns the number of UTF characters in string.
+ *
+ *      blt::string numchars str
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+StringNumCharsOp(ClientData clientData, Tcl_Interp *interp, int objc,
+             Tcl_Obj *const *objv)
+{
+    const char *string;
+    int length, numChars;
+
+    string = Tcl_GetStringFromObj(objv[2], &length);
+    numChars = Tcl_NumUtfChars(string, length);
+    Tcl_SetIntObj(Tcl_GetObjResult(interp), numChars);
+    return TCL_OK;
+}
+
+
 /*ARGSUSED*/
 static Blt_OpSpec stringOps[] =
 {
@@ -1017,12 +1043,13 @@ static Blt_OpSpec stringOps[] =
     {"equals",      2, StringEqualsOp,    4, 0, "str pattern ?switches?"},
     {"isbetween",   3, StringIsBetweenOp, 5, 0, "str first last ?switches?"},
     {"ismember",    3, StringIsMemberOp,  4, 0, "str list ?switches?"},
+    {"numchars",    3, StringNumCharsOp,  3, 3, "str"},
 };
 
 int numStringOps = sizeof(stringOps) / sizeof(Blt_OpSpec);
 
 static int
-StringUtilsObjCmd(ClientData clientData, Tcl_Interp *interp, int objc,
+StringObjCmd(ClientData clientData, Tcl_Interp *interp, int objc,
                   Tcl_Obj *const *objv)
 {
     Tcl_ObjCmdProc *proc;
@@ -1064,8 +1091,8 @@ ExitCmd(
  *
  * Blt_CompareCmdInitProc --
  *
- *      This procedure is invoked to initialize the "numberutils" and
- *      "stringutils" commands.
+ *      This procedure is invoked to initialize the "number" and
+ *      "string" commands.
  *
  * Results:
  *      None.
@@ -1076,8 +1103,8 @@ int
 Blt_CompareCmdInitProc(Tcl_Interp *interp)
 {
     static Blt_CmdSpec compareSpecs[] = { 
-        { "numberutils", NumberUtilsObjCmd, },
-        { "stringutils", StringUtilsObjCmd, },
+        { "number", NumberObjCmd, },
+        { "string", StringObjCmd, },
         { "_exit", ExitCmd, }
     };
     if (Blt_InitCmds(interp, "::blt", compareSpecs, 3) != TCL_OK) {

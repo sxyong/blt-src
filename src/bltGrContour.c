@@ -64,7 +64,9 @@
 #include "bltPicture.h"
 #include "bltPainter.h"
 #include "tkDisplay.h"
+#include "bltPdf.h"
 #include "bltPs.h"
+#include "bltSvg.h"
 #include "bltGraph.h"
 #include "bltPicture.h"
 #include "bltGrAxis.h"
@@ -81,10 +83,7 @@
 #define S_RATIO         0.886226925452758
 
 /* Special color values for isolines. */
-#define COLOR_PALETTE   (XColor *)2
 #define ALLOW_DEFAULT   1
-#define ISALIASED(c)    (((c)==COLOR_DEFAULT) || ((c)==COLOR_PALETTE))
-
 #define PEN(e)          ((((e)->penPtr == NULL) ? \
                           (e)->builtinPenPtr : (e)->penPtr))
 
@@ -132,6 +131,8 @@
                                          * vertices of the mesh. */
 #define SYMBOLS         (1<<17)         /* Draw the symbols on top of the
                                          * isolines. */
+#define PALETTE         (1<<18)         /* Use the interpolated palette color 
+                                         * for the isolines. */
 
 #define DRAWN(t,f)      (((f) & (t)->drawFlags) == (t)->drawFlags)
 #define imul8x8(a,b,t)  ((t) = (a)*(b)+128,(((t)+((t)>>8))>>8))
@@ -196,21 +197,6 @@ typedef struct {
 } PointKey;
 
 /* 
- * TracePoint --
- *
- *      Use to represent the hull around the mesh.
- */
-typedef struct _TracePoint {
-    struct _TracePoint *next;           /* Pointer to next point in the
-                                         * trace. */
-    float x, y;                         /* Screen coordinate of the
-                                         * interpolated point. */
-    int index;
-    unsigned int flags;                 /* Flags associated with a point
-                                         * are described below. */
-} TracePoint;
-
-/* 
  * Trace -- 
  *
  *      Represents a polyline of connected line segments using the same
@@ -230,73 +216,13 @@ typedef struct {
                                          * trace. */
 } Trace;
 
-/* Symbol types for isolines. */
-typedef enum {
-    SYMBOL_NONE,                        /*  0 */
-    SYMBOL_SQUARE,                      /*  1 */
-    SYMBOL_CIRCLE,                      /*  2 */
-    SYMBOL_DIAMOND,                     /*  3 */
-    SYMBOL_PLUS,                        /*  4 */
-    SYMBOL_CROSS,                       /*  5 */
-    SYMBOL_SPLUS,                       /*  6 */
-    SYMBOL_SCROSS,                      /*  7 */
-    SYMBOL_TRIANGLE,                    /*  8 */
-    SYMBOL_ARROW,                       /*  9 */
-    SYMBOL_IMAGE                        /* 10 */
-} SymbolType;
-
-typedef struct {
-    const char *name;
-    int minChars;
-    SymbolType type;
-} SymbolTable;
-
-
-static SymbolTable symbolTable[] = {
-    { "arrow",    1, SYMBOL_ARROW,      },
-    { "circle",   2, SYMBOL_CIRCLE,     },
-    { "cross",    2, SYMBOL_CROSS,      }, 
-    { "diamond",  1, SYMBOL_DIAMOND,    }, 
-    { "image",    0, SYMBOL_IMAGE,      }, 
-    { "none",     1, SYMBOL_NONE,       }, 
-    { "plus",     1, SYMBOL_PLUS,       }, 
-    { "scross",   2, SYMBOL_SCROSS,     }, 
-    { "splus",    2, SYMBOL_SPLUS,      }, 
-    { "square",   2, SYMBOL_SQUARE,     }, 
-    { "triangle", 1, SYMBOL_TRIANGLE,   }, 
-    { NULL,       0, 0                  }, 
-};
-
-typedef struct {
-    SymbolType type;                    /* Type of symbol to be
-                                         * drawn/printed */
-    int size;                           /* Requested size of symbol in
-                                         * pixels. */
-    XColor *outlineColor;               /* Outline color */
-    int outlineWidth;                   /* Width of the outline */
-    GC outlineGC;                       /* Outline graphics context */
-    XColor *fillColor;                  /* Normal fill color */
-    GC fillGC;                          /* Fill graphics context */
-
-    Tk_Image image;                     /* This is used of image symbols.  */
-
-    /* The last two fields are used only for bitmap symbols. */
-    Pixmap bitmap;                      /* Bitmap to determine
-                                         * foreground/background pixels of
-                                         * the symbol */
-    Pixmap mask;                        /* Bitmap representing the
-                                         * transparent pixels of the
-                                         * symbol */
-} Symbol;
-
 /* HIDDEN               (1<<0) */
 #define ABSOLUT         (1<<4)
 /* ACTIVE               (1<<6) */
 
+
 struct _ContourPen {
-    const char *name;                   /* Pen style identifier.  If NULL
-                                         * pen was statically allocated. */
-    ClassId classId;                    /* Type of pen */
+    GraphObject obj;
     const char *typeId;                 /* String token identifying the
                                          * type of pen */
     unsigned int flags;                 /* Indicates if the pen element is
@@ -309,8 +235,7 @@ struct _ContourPen {
 
     PenConfigureProc *configProc;
     PenDestroyProc *destroyProc;
-    Graph *graphPtr;                    /* Graph that the pen is associated
-                                         * with. */
+    XColor *disabledColor;
 
     /* Symbol attributes. */
     Symbol symbol;                      /* Element symbol type */
@@ -320,6 +245,7 @@ struct _ContourPen {
     XColor *traceColor;                 /* Line segment color */
     XColor *traceOffColor;              /* Line segment dash gap color */
     GC traceGC;                         /* Line segment graphics context */
+    GC disabledTraceGC;                 /* Line segment graphics context */
     int traceWidth;                     /* Width of the line segments. If
                                          * lineWidth is 0, no line will be
                                          * drawn, only symbols. */
@@ -331,10 +257,50 @@ struct _ContourPen {
     const char *valueFormat;            /* A printf format string. */
     TextStyle valueStyle;               /* Text attributes (color, font,
                                          * rotation, etc.) of the value. */
+    Tcl_Obj *colorObjPtr;               /* Default color name.  May be
+                                         * "auto" to automatically rotate
+                                         * through different colors. */
+    Tcl_Obj *outlineObjPtr;             /* Color for the 3D border outline
+                                         * and the stipple.  "defcolor" 
+                                         * selects the -color value. */
+    Tcl_Obj *fillObjPtr;                /* Color for the background of the
+                                         * bar. May be "". "defcolor" selects
+                                         * the -color value. */
+    Tcl_Obj *valueObjPtr;               /* Color for the value text.
+                                         * "defcolor" selects the -color
+                                         * value. */
+    Tcl_Obj *traceObjPtr;               /* Color for the trace. "defcolor" 
+                                         * selects the -color
+                                         * value. */
+    Tcl_Obj *traceOffObjPtr;            /* Color for the off dash trace.
+                                         * May be "". "defcolor" selects
+                                         * the -color value. */
 };
 
+typedef struct {
+    ClassId classId;
+    unsigned int flags;
+    int numSegments;
+
+    Isoline *isoPtr;
+    ContourElement *elemPtr;
+
+    Blt_HashEntry *hashPtr;		/* Pointer to entry in contour
+					 * element's hash table */
+    double relValue;                    /* Relative value 0..1 of the
+                                         * isoline. */
+    Blt_ChainLink link;                 /* This item in list of isolines. */
+    Blt_Chain traces;                   /* Set of traces that describe the
+                                         * polyline(s) that represent the
+                                         * isoline. */
+    void *segments;                     /* Segments used for isolines. */
+
+    Blt_Pixel paletteColor;
+    double reqMin, reqMax;
+} ContourIsoline;
+
 struct _ContourElement {
-    GraphObj obj;                       /* Must be first field in element. */
+    GraphObject obj;                  /* Must be first field in element. */
     unsigned int flags;         
     Blt_HashEntry *hashPtr;
 
@@ -343,9 +309,6 @@ struct _ContourElement {
     const char *label;                  /* Label displayed in legend. There
                                          * may be sub-labels for each
                                          * contour range/value. */
-    unsigned short row, col;            /* Position of the entry in the
-                                         * legend. */
-    int legendRelief;                   /* Relief of label in legend. */
     Axis2d axes;                        /* X-axis and Y-axis mapping the
                                          * element */
     ElemValues z, dummy1, w;            /* Contains array of floating point
@@ -374,8 +337,6 @@ struct _ContourElement {
                                          * ranges: used to scale the size
                                          * of element's symbol. */
     int state;
-    Blt_HashTable isoTable;             /* Table of isolines to be
-                                         * displayed. */
 
     /* Contour-specific fields. */
     ContourPen builtinPen;
@@ -389,7 +350,7 @@ struct _ContourElement {
     Blt_Pool pointPool;                 /* Pool of the points used in the
                                          * traces formed by the isolines. */
     Blt_Pool segmentPool;
-    Blt_Chain traces;                   /* List of traces representing the 
+    Blt_Chain hullTraces;               /* List of traces representing the 
                                          * boundary of the contour.  */
     Vertex *vertices;                   /* Vertices of mesh converted to
                                          * screen coordinates. */
@@ -411,8 +372,9 @@ struct _ContourElement {
     float opacity;                      /* Global alpha to be used.  By
                                          * default all triangles are
                                          * opaque. * */
-    Isoline *activePtr;
+    ContourIsoline *activePtr;
     struct _Blt_Tags isoTags;           /* Table of tags. */
+    Blt_Chain isolines;
 
     /* Mesh attributes. */
     Blt_Dashes meshDashes;              /* Dash on-off list value */
@@ -424,19 +386,18 @@ struct _ContourElement {
                                          * drawn, only symbols. */
 };
 
-static Blt_OptionFreeProc FreeColor;
-static Blt_OptionParseProc ObjToColor;
-static Blt_OptionPrintProc ColorToObj;
-static Blt_CustomOption colorOption = {
-    ObjToColor, ColorToObj, FreeColor, (ClientData)0
+static Blt_OptionFreeProc FreePenColorsProc;
+static Blt_OptionParseProc ObjToPenColorsProc;
+static Blt_OptionPrintProc PenColorsToObjProc;
+static Blt_CustomOption penColorsOption = {
+    ObjToPenColorsProc, PenColorsToObjProc, FreePenColorsProc, (ClientData)0
 };
 
-static Blt_OptionFreeProc FreeSymbol;
-static Blt_OptionParseProc ObjToSymbol;
-static Blt_OptionPrintProc SymbolToObj;
-static Blt_CustomOption symbolOption =
-{
-    ObjToSymbol, SymbolToObj, FreeSymbol, (ClientData)0
+static Blt_OptionFreeProc FreeIsolinesProc;
+static Blt_OptionParseProc ObjToIsolinesProc;
+static Blt_OptionPrintProc IsolinesToObjProc;
+static Blt_CustomOption isolinesOption = {
+    ObjToIsolinesProc, IsolinesToObjProc, FreeIsolinesProc, (ClientData)0
 };
 
 static Blt_OptionFreeProc FreeMesh;
@@ -447,6 +408,7 @@ static Blt_CustomOption meshOption = {
 };
 
 BLT_EXTERN Blt_CustomOption bltElementOption;
+BLT_EXTERN Blt_CustomOption bltElementSymbolOption;
 BLT_EXTERN Blt_CustomOption bltContourPenOption;
 BLT_EXTERN Blt_CustomOption bltElementTagsOption;
 BLT_EXTERN Blt_CustomOption bltLimitOption;
@@ -463,6 +425,7 @@ BLT_EXTERN Blt_CustomOption bltZAxisOption;
 #define DEF_BACKGROUND          "navyblue"
 #define DEF_FOREGROUND          "blue"
 #define DEF_HIDE                "no"
+#define DEF_ISOLINES            (char *)NULL
 #define DEF_LABEL_RELIEF        "flat"
 #define DEF_MAX_SYMBOLS         "0"
 #define DEF_MESH                (char *)NULL
@@ -472,27 +435,6 @@ BLT_EXTERN Blt_CustomOption bltZAxisOption;
 #define DEF_MESH_OFFDASH_COLOR  (char *)NULL
 #define DEF_NORMAL_STIPPLE      ""
 #define DEF_OPACITY             "100.0"
-#define DEF_PEN_ACTIVE_COLOR    RGB_RED
-#define DEF_PEN_COLOR           RGB_BLACK
-#define DEF_PEN_DASHES          (char *)NULL
-#define DEF_PEN_DASHES          (char *)NULL
-#define DEF_PEN_DIRECTION       "both"
-#define DEF_PEN_FILL_COLOR      RGB_RED
-#define DEF_PEN_LINEWIDTH       "1"
-#define DEF_PEN_NORMAL_COLOR    RGB_BLACK
-#define DEF_PEN_OFFDASH_COLOR   (char *)NULL
-#define DEF_PEN_OUTLINE_COLOR   RGB_BLACK
-#define DEF_PEN_OUTLINE_WIDTH   "1"
-#define DEF_PEN_PIXELS          "0.05i"
-#define DEF_PEN_SHOW_VALUES     "no"
-#define DEF_PEN_SYMBOL          "none"
-#define DEF_PEN_ACTIVE_SYMBOL   "circle"
-#define DEF_PEN_TYPE            "line"
-#define DEF_PEN_VALUE_ANCHOR    "s"
-#define DEF_PEN_VALUE_ANGLE     (char *)NULL
-#define DEF_PEN_VALUE_COLOR     RGB_BLACK
-#define DEF_PEN_VALUE_FONT      STD_FONT_NUMBERS
-#define DEF_PEN_VALUE_FORMAT    "%g"
 #define DEF_RELIEF              "raised"
 #define DEF_SCALE_SYMBOLS       "yes"
 #define DEF_SHOW                "yes"
@@ -503,29 +445,57 @@ BLT_EXTERN Blt_CustomOption bltZAxisOption;
 #define DEF_SHOW_SYMBOLS        "0"
 #define DEF_SHOW_VALUES         "0"
 #define DEF_SHOW_WIREFRAME      "0"
+#define DEF_USE_PALETTE         "0"
 #define DEF_STATE               "normal"
 #define DEF_TAGS                "all"
 #define DEF_WIDTH               "0.0"
 
+#define DEF_PEN_ACTIVE_COLOR            RGB_RED
+#define DEF_PEN_ACTIVE_SYMBOL           "circle"
+#define DEF_PEN_DASHES                  (char *)NULL
+#define DEF_PEN_DIRECTION               "both"
+#define DEF_PEN_DISABLED_COLOR          "gray40"
+#define DEF_PEN_LINEWIDTH               "1"
+#define DEF_PEN_LINE_COLOR              "defcolor"
+#define DEF_PEN_NORMAL_COLOR            "auto"
+#define DEF_PEN_OFFDASH_COLOR           ""
+#define DEF_PEN_OUTLINE_WIDTH           "1"
+#define DEF_PEN_PIXELS                  "0.05i"
+#define DEF_PEN_SHOW_VALUES             "no"
+#define DEF_PEN_SHOW_SYMBOLS            "0"
+#define DEF_PEN_SYMBOL                  "none"
+#define DEF_PEN_SYMBOL_FILL_COLOR       "defcolor"
+#define DEF_PEN_SYMBOL_OUTLINE_COLOR    "defcolor"
+#define DEF_PEN_TRACE_COLOR             "defcolor"
+#define DEF_PEN_TYPE                    "line"
+#define DEF_PEN_VALUE_ANCHOR            "s"
+#define DEF_PEN_VALUE_ANGLE             (char *)NULL
+#define DEF_PEN_VALUE_COLOR             RGB_BLACK
+#define DEF_PEN_VALUE_FONT              STD_FONT_NUMBERS
+#define DEF_PEN_VALUE_FORMAT            "%g"
+
 static Blt_ConfigSpec penSpecs[] =
 {
-    {BLT_CONFIG_CUSTOM, "-color", "color", "Color", DEF_PEN_COLOR, 
-        Blt_Offset(ContourPen, traceColor), NORMAL_PEN, &colorOption},
+    {BLT_CONFIG_CUSTOM, "-color", "color", "Color", DEF_PEN_NORMAL_COLOR, 
+        Blt_Offset(ContourPen, colorObjPtr), NORMAL_PEN, &penColorsOption},
     {BLT_CONFIG_CUSTOM, "-color", "color", "Color", DEF_PEN_ACTIVE_COLOR, 
-        Blt_Offset(ContourPen, traceColor), ACTIVE_PEN, &colorOption},
+        Blt_Offset(ContourPen, colorObjPtr), ACTIVE_PEN, &penColorsOption},
     {BLT_CONFIG_DASHES, "-dashes", "dashes", "Dashes", DEF_PEN_DASHES, 
         Blt_Offset(ContourPen, traceDashes), BLT_CONFIG_NULL_OK | ALL_PENS},
-    {BLT_CONFIG_CUSTOM, "-fill", "fill", "Fill", DEF_PEN_FILL_COLOR, 
-        Blt_Offset(ContourPen, symbol.fillColor), BLT_CONFIG_NULL_OK|ALL_PENS, 
-        &colorOption},
+    {BLT_CONFIG_COLOR, "-disabledcolor", "disabledColor", "DisabledColor",
+       DEF_PEN_DISABLED_COLOR, Blt_Offset(ContourPen, disabledColor), ALL_PENS},
+    {BLT_CONFIG_OBJ, "-fill", "fill", "Fill", DEF_PEN_SYMBOL_FILL_COLOR, 
+        Blt_Offset(ContourPen, fillObjPtr), ALL_PENS},
+    {BLT_CONFIG_OBJ, "-linecolor", "lineColor", "LineColor", DEF_PEN_LINE_COLOR,
+        Blt_Offset(ContourPen, traceObjPtr), ALL_PENS},
     {BLT_CONFIG_PIXELS_NNEG, "-linewidth", "lineWidth", "LineWidth", 
         DEF_PEN_LINEWIDTH, Blt_Offset(ContourPen, traceWidth), 
         ALL_PENS | BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_CUSTOM, "-offdash", "offDash", "OffDash", DEF_PEN_OFFDASH_COLOR,
-        Blt_Offset(ContourPen, traceOffColor), BLT_CONFIG_NULL_OK | ALL_PENS, 
-        &colorOption},
-    {BLT_CONFIG_CUSTOM, "-outline", "outline", "Outline", DEF_PEN_OUTLINE_COLOR,
-        Blt_Offset(ContourPen, symbol.outlineColor), ALL_PENS, &colorOption},
+    {BLT_CONFIG_OBJ, "-offdash", "offDash", "OffDash", DEF_PEN_OFFDASH_COLOR,
+        Blt_Offset(ContourPen, traceOffObjPtr), ALL_PENS},
+    {BLT_CONFIG_OBJ, "-outline", "outline", "Outline",
+        DEF_PEN_SYMBOL_OUTLINE_COLOR,
+        Blt_Offset(ContourPen, outlineObjPtr), ALL_PENS},
     {BLT_CONFIG_PIXELS_NNEG, "-outlinewidth", "outlineWidth", "OutlineWidth",
         DEF_PEN_OUTLINE_WIDTH, Blt_Offset(ContourPen, symbol.outlineWidth),
         BLT_CONFIG_DONT_SET_DEFAULT | ALL_PENS},
@@ -533,18 +503,17 @@ static Blt_ConfigSpec penSpecs[] =
         Blt_Offset(ContourPen, symbol.size), ALL_PENS},
     {BLT_CONFIG_CUSTOM, "-symbol", "symbol", "Symbol", DEF_PEN_SYMBOL, 
         Blt_Offset(ContourPen, symbol),
-        BLT_CONFIG_DONT_SET_DEFAULT | NORMAL_PEN, &symbolOption},
+        BLT_CONFIG_DONT_SET_DEFAULT | NORMAL_PEN, &bltElementSymbolOption},
     {BLT_CONFIG_CUSTOM, "-symbol", "symbol", "Symbol", DEF_PEN_ACTIVE_SYMBOL, 
         Blt_Offset(ContourPen, symbol),
-        BLT_CONFIG_DONT_SET_DEFAULT | ACTIVE_PEN, &symbolOption},
+        BLT_CONFIG_DONT_SET_DEFAULT | ACTIVE_PEN, &bltElementSymbolOption},
     {BLT_CONFIG_STRING, "-type", (char *)NULL, (char *)NULL, DEF_PEN_TYPE, 
         Blt_Offset(Pen, typeId), ALL_PENS | BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_ANCHOR, "-valueanchor", "valueAnchor", "ValueAnchor",
         DEF_PEN_VALUE_ANCHOR, Blt_Offset(ContourPen, valueStyle.anchor), 
         ALL_PENS},
-    {BLT_CONFIG_COLOR, "-valuecolor", "valueColor", "ValueColor",
-        DEF_PEN_VALUE_COLOR, Blt_Offset(ContourPen, valueStyle.color), 
-        ALL_PENS},
+    {BLT_CONFIG_OBJ, "-valuecolor", "valueColor", "ValueColor",
+        DEF_PEN_VALUE_COLOR, Blt_Offset(ContourPen, valueObjPtr), ALL_PENS},
     {BLT_CONFIG_FONT, "-valuefont", "valueFont", "ValueFont",
         DEF_PEN_VALUE_FONT, Blt_Offset(ContourPen, valueStyle.font), ALL_PENS},
     {BLT_CONFIG_STRING, "-valueformat", "valueFormat", "ValueFormat",
@@ -562,23 +531,27 @@ static Blt_ConfigSpec contourSpecs[] =
         DEF_ACTIVE_PEN, Blt_Offset(ContourElement, activePenPtr),
         BLT_CONFIG_NULL_OK, &bltContourPenOption},
     {BLT_CONFIG_SYNONYM, "-bindtags", "tags"},
-    {BLT_CONFIG_CUSTOM, "-color", "color", "Color", DEF_PEN_COLOR, 
-        Blt_Offset(ContourElement, builtinPen.traceColor), NORMAL_PEN, 
-        &colorOption},
+    {BLT_CONFIG_CUSTOM, "-color", "color", "Color", DEF_PEN_NORMAL_COLOR, 
+        Blt_Offset(ContourElement, builtinPen.colorObjPtr), 0,
+        &penColorsOption},
     {BLT_CONFIG_DASHES, "-dashes", "dashes", "Dashes", DEF_PEN_DASHES, 
         Blt_Offset(ContourElement, builtinPen.traceDashes), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_CUSTOM, "-fill", "fill", "Fill", DEF_PEN_FILL_COLOR, 
-        Blt_Offset(ContourElement, builtinPen.symbol.fillColor), 
-        BLT_CONFIG_NULL_OK, &colorOption},
+    {BLT_CONFIG_COLOR, "-disabledcolor", "disabledColor", "DisabledColor",
+       DEF_PEN_DISABLED_COLOR,
+       Blt_Offset(ContourElement, builtinPen.disabledColor), 0},
+    {BLT_CONFIG_OBJ, "-fill", "fill", "Fill", DEF_PEN_SYMBOL_FILL_COLOR, 
+        Blt_Offset(ContourElement, builtinPen.fillObjPtr), 0},
     {BLT_CONFIG_BITMASK, "-hide", "hide", "Hide", DEF_HIDE, 
         Blt_Offset(ContourElement, flags), BLT_CONFIG_DONT_SET_DEFAULT,
         (Blt_CustomOption *)HIDDEN},
+    {BLT_CONFIG_CUSTOM, "-isolines", "isolines", "Isolines", DEF_ISOLINES, 
+        Blt_Offset(ContourElement, isolines), NORMAL_PEN, &isolinesOption},
     {BLT_CONFIG_STRING, "-label", "label", "Label", (char *)NULL, 
         Blt_Offset(ContourElement, label), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_RELIEF, "-legendrelief", "legendRelief", "LegendRelief",
-        DEF_LABEL_RELIEF, Blt_Offset(ContourElement, legendRelief),
-        BLT_CONFIG_DONT_SET_DEFAULT}, 
-    {BLT_CONFIG_PIXELS_NNEG, "-linewidth", "lineWidth", "LineWidth",
+     {BLT_CONFIG_OBJ, "-linecolor", "lineColor", "LineColor",
+        DEF_PEN_LINE_COLOR, Blt_Offset(ContourElement, builtinPen.traceObjPtr),
+        0},
+  {BLT_CONFIG_PIXELS_NNEG, "-linewidth", "lineWidth", "LineWidth",
         DEF_PEN_LINEWIDTH, Blt_Offset(ContourElement, builtinPen.traceWidth),
         BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_CUSTOM, "-mapx", "mapX", "MapX", DEF_AXIS_X, 
@@ -603,16 +576,13 @@ static Blt_ConfigSpec contourSpecs[] =
     {BLT_CONFIG_DASHES, "-meshdashes", "meshDashes", "MeshDashes", 
         DEF_MESH_DASHES, Blt_Offset(ContourElement, meshDashes), 
         BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_CUSTOM, "-offdash", "offDash", "OffDash", 
-        DEF_PEN_OFFDASH_COLOR, 
-        Blt_Offset(ContourElement, builtinPen.traceOffColor),
-        BLT_CONFIG_NULL_OK, &colorOption},
+    {BLT_CONFIG_OBJ, "-offdash", "offDash", "OffDash", DEF_PEN_OFFDASH_COLOR, 
+        Blt_Offset(ContourElement, builtinPen.traceOffObjPtr), 0},
     {BLT_CONFIG_FLOAT, "-opacity", "opacity", "Opacity", DEF_OPACITY, 
         Blt_Offset(ContourElement, opacity), BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_CUSTOM, "-outline", "outline", "Outline", 
-        DEF_PEN_OUTLINE_COLOR, 
-        Blt_Offset(ContourElement, builtinPen.symbol.outlineColor), 
-        0, &colorOption},
+    {BLT_CONFIG_OBJ, "-outline", "outline", "Outline",
+        DEF_PEN_SYMBOL_OUTLINE_COLOR, 
+        Blt_Offset(ContourElement, builtinPen.outlineObjPtr), 0},
     {BLT_CONFIG_PIXELS_NNEG, "-outlinewidth", "outlineWidth", "OutlineWidth",
         DEF_PEN_OUTLINE_WIDTH, 
         Blt_Offset(ContourElement, builtinPen.symbol.outlineWidth),
@@ -632,13 +602,16 @@ static Blt_ConfigSpec contourSpecs[] =
         Blt_Offset(ContourElement, state), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_CUSTOM, "-symbol", "symbol", "Symbol", DEF_PEN_SYMBOL, 
         Blt_Offset(ContourElement, builtinPen.symbol), 
-        BLT_CONFIG_DONT_SET_DEFAULT, &symbolOption},
+        BLT_CONFIG_DONT_SET_DEFAULT, &bltElementSymbolOption},
+    {BLT_CONFIG_BITMASK, "-usepalette", "usePalette", "UsePalette",
+        DEF_USE_PALETTE, Blt_Offset(ContourElement, flags), 
+        BLT_CONFIG_DONT_SET_DEFAULT, (Blt_CustomOption *)PALETTE},
     {BLT_CONFIG_ANCHOR, "-valueanchor", "valueAnchor", "ValueAnchor",
         DEF_PEN_VALUE_ANCHOR, 
         Blt_Offset(ContourElement, builtinPen.valueStyle.anchor), 0},
-    {BLT_CONFIG_COLOR, "-valuecolor", "valueColor", "ValueColor",
-        DEF_PEN_VALUE_COLOR, 
-        Blt_Offset(ContourElement, builtinPen.valueStyle.color), 0},
+    {BLT_CONFIG_OBJ, "-valuecolor", "valueColor", "ValueColor",
+        DEF_PEN_VALUE_COLOR, Blt_Offset(ContourElement, builtinPen.valueObjPtr),
+        0},
     {BLT_CONFIG_FONT, "-valuefont", "valueFont", "ValueFont",
         DEF_PEN_VALUE_FONT, 
         Blt_Offset(ContourElement, builtinPen.valueStyle.font), 0},
@@ -690,6 +663,12 @@ static ElementExtentsProc ExtentsProc;
 static ElementToPostScriptProc ActiveToPostScriptProc;
 static ElementToPostScriptProc NormalToPostScriptProc;
 static ElementSymbolToPostScriptProc SymbolToPostScriptProc;
+static ElementToPdfProc ActiveToPdfProc;
+static ElementToPdfProc NormalToPdfProc;
+static ElementSymbolToPdfProc SymbolToPdfProc;
+static ElementToSvgProc ActiveToSvgProc;
+static ElementToSvgProc NormalToSvgProc;
+static ElementSymbolToSvgProc SymbolToSvgProc;
 static ElementMapProc MapProc;
 
 static void DrawTriangle(ContourElement *elemPtr, Blt_Picture picture, 
@@ -722,281 +701,6 @@ IsBetween(double x, double min, double max)
  * Custom option parse and print procedures
  *---------------------------------------------------------------------------
  */
-static void
-DestroySymbol(Display *display, Symbol *symbolPtr)
-{
-    if (symbolPtr->image != NULL) {
-        Tk_FreeImage(symbolPtr->image);
-        symbolPtr->image = NULL;
-    }
-    if (symbolPtr->bitmap != None) {
-        Tk_FreeBitmap(display, symbolPtr->bitmap);
-        symbolPtr->bitmap = None;
-    }
-    if (symbolPtr->mask != None) {
-        Tk_FreeBitmap(display, symbolPtr->mask);
-        symbolPtr->mask = None;
-    }
-    symbolPtr->type = SYMBOL_NONE;
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * ImageChangedProc
- *
- *
- * Results:
- *      None.
- *
- *---------------------------------------------------------------------------
- */
-/* ARGSUSED */
-static void
-ImageChangedProc(
-    ClientData clientData,
-    int x, int y, int w, int h,         /* Not used. */
-    int imageWidth, int imageHeight)    /* Not used. */
-{
-    Element *elemPtr;
-    Graph *graphPtr;
-
-    elemPtr = clientData;
-    elemPtr->flags |= MAP_ITEM;
-    graphPtr = elemPtr->obj.graphPtr;
-    graphPtr->flags |= CACHE_DIRTY;
-    Blt_EventuallyRedrawGraph(graphPtr);
-}
-
-/*ARGSUSED*/
-static void
-FreeColor(ClientData clientData, Display *display, char *widgRec, int offset)
-{
-    XColor **colorPtrPtr = (XColor **)(widgRec + offset);
-
-    if ((*colorPtrPtr != NULL) && (!ISALIASED(*colorPtrPtr))) {
-        Tk_FreeColor(*colorPtrPtr);
-    }
-    *colorPtrPtr = NULL;
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * ObjToColor --
- *
- *      Convert the string representation of a color into a XColor pointer.
- *
- * Results:
- *      The return value is a standard TCL result.  The color pointer is
- *      written into the widget record.
- *
- *---------------------------------------------------------------------------
- */
-/*ARGSUSED*/
-static int
-ObjToColor(
-    ClientData clientData,              /* Not used. */
-    Tcl_Interp *interp,                 /* Interpreter to send results back
-                                         * to */
-    Tk_Window tkwin,                    /* Not used. */
-    Tcl_Obj *objPtr,                    /* String representing color */
-    char *widgRec,                      /* Widget record */
-    int offset,                         /* Offset to field in structure */
-    int flags)  
-{
-    XColor **colorPtrPtr = (XColor **)(widgRec + offset);
-    XColor *colorPtr;
-    const char *string;
-    char c;
-    int length;
-
-    string = Tcl_GetStringFromObj(objPtr, &length);
-    c = string[0];
-    
-    if ((c == '\0') && (flags & BLT_CONFIG_NULL_OK)) {
-        colorPtr = NULL;
-    }  else if ((c == 'p') && (strncmp(string, "palette", length) == 0)) {
-        colorPtr = COLOR_PALETTE;
-    } else if ((c == 'd') && 
-               (strncmp(string, "defcolor", length) == 0)) {
-        colorPtr = COLOR_DEFAULT;
-    } else {
-        colorPtr = Tk_AllocColorFromObj(interp, tkwin, objPtr);
-        if (colorPtr == NULL) {
-            return TCL_ERROR;
-        }
-    }
-    if ((*colorPtrPtr != NULL) && (!ISALIASED(*colorPtrPtr))) {
-        Tk_FreeColor(*colorPtrPtr);
-    }
-    *colorPtrPtr = colorPtr;
-    return TCL_OK;
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * ColorToObj --
- *
- *      Convert the color value into a string.
- *
- * Results:
- *      The string representing the symbol color is returned.
- *
- *---------------------------------------------------------------------------
- */
-/*ARGSUSED*/
-static Tcl_Obj *
-ColorToObj(
-    ClientData clientData,              /* Not used. */
-    Tcl_Interp *interp,                 /* Not used. */
-    Tk_Window tkwin,                    /* Not used. */
-    char *widgRec,                      /* Widget information record */
-    int offset,                         /* Offset to field in structure */
-    int flags)                          /* Not used. */
-{
-    XColor *colorPtr = *(XColor **)(widgRec + offset);
-    Tcl_Obj *objPtr;
-
-    if (colorPtr == NULL) {
-        objPtr = Tcl_NewStringObj("", -1);
-    } else if (colorPtr == COLOR_PALETTE) {
-        objPtr = Tcl_NewStringObj("palette", -1);
-    } else if (colorPtr == COLOR_DEFAULT) {
-        objPtr = Tcl_NewStringObj("defcolor", -1);
-    } else {
-        objPtr = Tcl_NewStringObj(Tk_NameOfColor(colorPtr), -1);
-    }
-    return objPtr;
-}
-
-
-/*ARGSUSED*/
-static void
-FreeSymbol(
-    ClientData clientData,              /* Not used. */
-    Display *display,                   /* Not used. */
-    char *widgRec,
-    int offset)
-{
-    Symbol *symbolPtr = (Symbol *)(widgRec + offset);
-
-    DestroySymbol(display, symbolPtr);
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * ObjToSymbol --
- *
- *      Convert the string representation of a line style or symbol name
- *      into its numeric form.
- *
- * Results:
- *      The return value is a standard TCL result.  The symbol type is
- *      written into the widget record.
- *
- *---------------------------------------------------------------------------
- */
-/*ARGSUSED*/
-static int
-ObjToSymbol(
-    ClientData clientData,              /* Not used. */
-    Tcl_Interp *interp,                 /* Interpreter to report results */
-    Tk_Window tkwin,                    /* Not used. */
-    Tcl_Obj *objPtr,                    /* String representing symbol type */
-    char *widgRec,                      /* Element information record */
-    int offset,                         /* Offset to field in structure */
-    int flags)                          /* Not used. */
-{
-    Symbol *symbolPtr = (Symbol *)(widgRec + offset);
-    const char *string;
-    SymbolTable *p;
-    int length;
-    char c;
-
-    string = Tcl_GetStringFromObj(objPtr, &length);
-    if (length == 0) {
-        /* Empty string means to symbol. */
-        DestroySymbol(Tk_Display(tkwin), symbolPtr);
-        symbolPtr->type = SYMBOL_NONE;
-        return TCL_OK;
-    }
-    c = string[0];
-    if (c == '@') {
-        Tk_Image tkImage;
-        Element *elemPtr = (Element *)widgRec;
-
-        /* Must be an image. */
-        tkImage = Tk_GetImage(interp, tkwin, string+1, ImageChangedProc, 
-                elemPtr);
-        if (tkImage == NULL) {
-            return TCL_ERROR;
-        }
-        DestroySymbol(Tk_Display(tkwin), symbolPtr);
-        symbolPtr->image = tkImage;
-        symbolPtr->type = SYMBOL_IMAGE;
-        return TCL_OK;
-    }
-
-    for (p = symbolTable; p->name != NULL; p++) {
-        if ((length < p->minChars) || (p->minChars == 0)) {
-            continue;
-        }
-        if ((c == p->name[0]) && (strncmp(string, p->name, length) == 0)) {
-            DestroySymbol(Tk_Display(tkwin), symbolPtr);
-            symbolPtr->type = p->type;
-            return TCL_OK;
-        }
-    }
-    Tcl_AppendResult(interp, "bad symbol type \"", string, 
-        "\": should be \"none\", \"circle\", \"square\", \"diamond\", "
-        "\"plus\", \"cross\", \"splus\", \"scross\", \"triangle\", "
-        "\"arrow\" or @imageName ", (char *)NULL);
-    return TCL_ERROR;
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * SymbolToObj --
- *
- *      Convert the symbol value into a string.
- *
- * Results:
- *      The string representing the symbol type or line style is returned.
- *
- *---------------------------------------------------------------------------
- */
-/*ARGSUSED*/
-static Tcl_Obj *
-SymbolToObj(
-    ClientData clientData,              /* Not used. */
-    Tcl_Interp *interp,
-    Tk_Window tkwin,
-    char *widgRec,                      /* Element information record */
-    int offset,                         /* Offset to field in structure */
-    int flags)                          /* Not used. */
-{
-    Symbol *symbolPtr = (Symbol *)(widgRec + offset);
-    SymbolTable *p;
-
-    if (symbolPtr->type == SYMBOL_IMAGE) {
-        Tcl_Obj *objPtr;
-
-        objPtr = Tcl_NewStringObj("@", 1);
-        Tcl_AppendToObj(objPtr, Blt_Image_Name(symbolPtr->image), -1);
-        return objPtr;
-    }
-    for (p = symbolTable; p->name != NULL; p++) {
-        if (p->type == symbolPtr->type) {
-            return Tcl_NewStringObj(p->name, -1);
-        }
-    }
-    return Tcl_NewStringObj("?unknown symbol type?", -1);
-}
-
 /*
  *---------------------------------------------------------------------------
  *
@@ -1014,9 +718,9 @@ MeshChangedProc(Blt_Mesh mesh, ClientData clientData, unsigned int flags)
 {
     ContourElement *elemPtr = clientData;
 
-    elemPtr->flags |= MAP_ITEM | TRIANGLES;
-    elemPtr->obj.graphPtr->flags |= CACHE_DIRTY;
-    Blt_EventuallyRedrawGraph(elemPtr->obj.graphPtr);
+    elemPtr->flags |= MAP_PENDING | TRIANGLES;
+    elemPtr->obj.graphPtr->flags |= ELEMENT_CACHE_DIRTY;
+    Blt_Graph_EventuallyRedraw(elemPtr->obj.graphPtr);
 }
 
 /*ARGSUSED*/
@@ -1115,15 +819,16 @@ MeshToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
  *---------------------------------------------------------------------------
  */
 INLINE static Trace *
-NewTrace(Blt_Chain *tracesPtr)
+NewTrace(Blt_Chain chain)
 {
     Trace *tracePtr;
-
-    if (*tracesPtr == NULL) {
-        *tracesPtr = Blt_Chain_Create();
-    }
-    tracePtr = Blt_AssertCalloc(1, sizeof(Trace));
-    tracePtr->link = Blt_Chain_Prepend(*tracesPtr, tracePtr);
+    Blt_ChainLink link;
+    
+    link = Blt_Chain_AllocLink(sizeof(Trace));
+    tracePtr = Blt_Chain_GetValue(link);
+    memset(tracePtr, 0, sizeof(Trace));
+    tracePtr->link = link;
+    Blt_Chain_PrependLink(chain, link);
     return tracePtr;
 }
 
@@ -1156,14 +861,15 @@ RemoveHead(ContourElement *elemPtr, Trace *tracePtr)
     tracePtr->numPoints--;
 }
 
+#ifdef notdef
 /*
  *---------------------------------------------------------------------------
  *
  * FreeTrace --
  *
- *      Frees the memory assoicated with a trace.
+ *      Frees the memory associated with a trace.
  *      Note:  The points and segments of the trace are freed enmass when 
- *             destroying the memory poll assoicated with the element.
+ *             destroying the memory poll associated with the element.
  *
  * Results:
  *      Returns a pointer to the new trace.
@@ -1174,13 +880,13 @@ RemoveHead(ContourElement *elemPtr, Trace *tracePtr)
  *---------------------------------------------------------------------------
  */
 static void
-FreeTrace(Blt_Chain traces, Trace *tracePtr)
+FreeTrace(Blt_Chain chain, Trace *tracePtr)
 {
     if (tracePtr->link != NULL) {
-        Blt_Chain_DeleteLink(traces, tracePtr->link);
+        Blt_Chain_DeleteLink(chain, tracePtr->link);
     }
-    Blt_Free(tracePtr);
 }
+#endif
 
 /*
  *---------------------------------------------------------------------------
@@ -1198,12 +904,11 @@ FreeTrace(Blt_Chain traces, Trace *tracePtr)
  *---------------------------------------------------------------------------
  */
 static void
-FixTraces(Blt_Chain traces)
+FixTraces(Blt_Chain chain)
 {
     Blt_ChainLink link, next;
 
-    for (link = Blt_Chain_FirstLink(traces); link != NULL; 
-         link = next) {
+    for (link = Blt_Chain_FirstLink(chain); link != NULL; link = next) {
         Trace *tracePtr;
         int count;
         TracePoint *p, *q;
@@ -1221,8 +926,7 @@ FixTraces(Blt_Chain traces)
             q = p;
         }
         if (count == 0) {
-            /* Empty trace, remove it. */
-            FreeTrace(traces, tracePtr);
+            Blt_Chain_DeleteLink(chain, tracePtr->link);
         } else {
             /* Reset the number of points and the tail pointer. */
             tracePtr->numPoints = count;
@@ -1259,7 +963,7 @@ NewPoint(ContourElement *elemPtr, double x, double y, int index)
     p->x = x;
     p->y = y;
     p->index = index;
-    Blt_GraphExtents(elemPtr, &exts);
+    Blt_Graph_Extents(elemPtr, &exts);
     if (PointInRegion(&exts, p->x, p->y)) {
         p->flags |= VISIBLE;
     }
@@ -1283,7 +987,7 @@ NewPoint(ContourElement *elemPtr, double x, double y, int index)
  */
 static IsolineSegment *
 AddSegment(ContourElement *elemPtr, float x1, float y1, float x2, float y2, 
-           Isoline *isoPtr)
+           ContourIsoline *isoPtr)
 {
     IsolineSegment *s;
 
@@ -1361,47 +1065,26 @@ MakePointKey(PointKey *keyPtr, float x, float y)
 static void
 ResetElement(ContourElement *elemPtr)
 {
-    Blt_HashEntry *hPtr;
-    Blt_HashSearch iter;
+    Blt_ChainLink link;
 
-    if (elemPtr->pointPool != NULL) {
-        Blt_Pool_Destroy(elemPtr->pointPool);
-    }
     if (elemPtr->segmentPool != NULL) {
         Blt_Pool_Destroy(elemPtr->segmentPool);
     }
-    for (hPtr = Blt_FirstHashEntry(&elemPtr->isoTable, &iter); hPtr != NULL;
-         hPtr = Blt_NextHashEntry(&iter)) {
-        Isoline *isoPtr;
-        Blt_ChainLink link, next;
+    for (link = Blt_Chain_FirstLink(elemPtr->isolines); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        ContourIsoline *contIsoPtr;
 
-        isoPtr = Blt_GetHashValue(hPtr);
-        for (link = Blt_Chain_FirstLink(isoPtr->traces); link != NULL;
-             link = next) {
-            Trace *tracePtr;
-
-            next = Blt_Chain_NextLink(link);
-            tracePtr = Blt_Chain_GetValue(link);
-            FreeTrace(isoPtr->traces, tracePtr);
-        }
-        Blt_Chain_Destroy(isoPtr->traces);
-        isoPtr->traces = NULL;
-        isoPtr->segments = NULL;
-        isoPtr->numSegments = 0;
+        contIsoPtr = Blt_Chain_GetValue(link);
+        Blt_Chain_Reset(contIsoPtr->traces);
+        contIsoPtr->elemPtr = elemPtr;
+        contIsoPtr->segments = NULL;
+        contIsoPtr->numSegments = 0;
     }   
-    if (elemPtr->traces != NULL) {
-        Blt_ChainLink link, next;
-
-        for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL;
-             link = next) {
-            Trace *tracePtr;
-
-            next = Blt_Chain_NextLink(link);
-            tracePtr = Blt_Chain_GetValue(link);
-            FreeTrace(elemPtr->traces, tracePtr);
-        }
-        Blt_Chain_Destroy(elemPtr->traces);
-        elemPtr->traces = NULL;
+    if (elemPtr->pointPool != NULL) {
+        Blt_Pool_Destroy(elemPtr->pointPool);
+    }
+    if (elemPtr->hullTraces != NULL) {
+        Blt_Chain_Reset(elemPtr->hullTraces);
     }
     if (elemPtr->vertices != NULL) {
         Blt_Free(elemPtr->vertices);
@@ -1455,7 +1138,7 @@ GetScreenPoints(ContourElement *elemPtr)
      * Step 1: Create array of vertices and apply the current palette.
      */
     vertices = Blt_AssertMalloc(sizeof(Vertex) * elemPtr->z.numValues);
-    Blt_GraphExtents(elemPtr, &exts);
+    Blt_Graph_Extents(elemPtr, &exts);
     rangePtr = &zAxisPtr->dataRange;
     
     meshVertices = Blt_Mesh_GetVertices(elemPtr->mesh, &numMeshVertices);
@@ -1466,7 +1149,7 @@ GetScreenPoints(ContourElement *elemPtr)
 
         v = vertices + i;
         v->index = i;
-        p = Blt_Map2D(graphPtr, meshVertices[i].x, meshVertices[i].y,
+        p = Blt_Graph_Map2D(graphPtr, meshVertices[i].x, meshVertices[i].y,
                       &elemPtr->axes);
         v->x = p.x;
         v->y = p.y;
@@ -1484,7 +1167,7 @@ GetScreenPoints(ContourElement *elemPtr)
     }
     elemPtr->vertices = vertices;
     elemPtr->numVertices = i;
-    tracePtr = NewTrace(&elemPtr->traces);
+    tracePtr = NewTrace(elemPtr->hullTraces);
     tracePtr->elemPtr = elemPtr;
     hull = Blt_Mesh_GetHull(elemPtr->mesh, &numHullPts);
     for (i = 0; i < numHullPts; i++) {
@@ -1493,7 +1176,7 @@ GetScreenPoints(ContourElement *elemPtr)
         int j;
 
         j = hull[i];
-        p1 = Blt_Map2D(graphPtr, meshVertices[j].x, meshVertices[j].y,
+        p1 = Blt_Graph_Map2D(graphPtr, meshVertices[j].x, meshVertices[j].y,
                       &elemPtr->axes);
         p = NewPoint(elemPtr, p1.x, p1.y, j);
         AppendPoint(tracePtr, p);
@@ -1571,7 +1254,7 @@ MapWireframe(ContourElement *elemPtr)
         MakeEdgeKey(&key, t->a, t->c);
         Blt_CreateHashEntry(&edgeTable, &key, &isNew);
     }
-    Blt_GraphExtents(elemPtr, &exts);
+    Blt_Graph_Extents(elemPtr, &exts);
     segments = Blt_AssertMalloc(sizeof(Segment2d) * edgeTable.numEntries);
     count = 0;
     /* Now for each edge, add a (possibly clipped) line segment. */
@@ -1617,12 +1300,12 @@ MapWireframe(ContourElement *elemPtr)
  *---------------------------------------------------------------------------
  */
 static void
-MapTrace(ContourElement *elemPtr, Blt_Chain *tracesPtr, Trace *tracePtr)
+MapTrace(ContourElement *elemPtr, Blt_Chain chain, Trace *tracePtr)
 {
     Region2d exts;
     TracePoint *p, *q;
 
-    Blt_GraphExtents(elemPtr, &exts);
+    Blt_Graph_Extents(elemPtr, &exts);
     for (p = tracePtr->head, q = p->next; q != NULL; q = q->next) {
         if (p->flags & q->flags & VISIBLE) {
             p = q;
@@ -1648,7 +1331,7 @@ MapTrace(ContourElement *elemPtr, Blt_Chain *tracesPtr, Trace *tracePtr)
 
                 /* Create a new trace and attach the current chain to
                  * it. */
-                newPtr = NewTrace(tracesPtr);
+                newPtr = NewTrace(chain);
                 newPtr->elemPtr = elemPtr;
                 newPtr->flags |= RECOUNT;
                 newPtr->head = newPtr->tail = q;
@@ -1691,12 +1374,12 @@ MapTrace(ContourElement *elemPtr, Blt_Chain *tracesPtr, Trace *tracePtr)
  *---------------------------------------------------------------------------
  */
 static void
-MapTraces(ContourElement *elemPtr, Blt_Chain *tracesPtr)
+MapTraces(ContourElement *elemPtr, Blt_Chain chain)
 {
     Blt_ChainLink link;
 
     /* Step 1: Process traces by clipping them against the plot area. */
-    for (link = Blt_Chain_FirstLink(*tracesPtr); link != NULL; 
+    for (link = Blt_Chain_FirstLink(chain); link != NULL; 
          link = Blt_Chain_NextLink(link)) {
         Trace *tracePtr;
 
@@ -1704,10 +1387,10 @@ MapTraces(ContourElement *elemPtr, Blt_Chain *tracesPtr)
         if (tracePtr->numPoints < 2) {
             continue;
         }
-        MapTrace(elemPtr, tracesPtr, tracePtr);
+        MapTrace(elemPtr, chain, tracePtr);
     }
     /* Step 2: Fix traces that have been split. */
-    FixTraces(*tracesPtr);
+    FixTraces(chain);
 }
 
 /*
@@ -1755,7 +1438,7 @@ MapMesh(ContourElement *elemPtr)
         Blt_Free(elemPtr->triangles);
     }
     elemPtr->triangles = triangles;
-    elemPtr->numTriangles = numMeshTriangles;
+   elemPtr->numTriangles = numMeshTriangles;
     elemPtr->flags &= ~TRIANGLES;
 }    
     
@@ -1823,13 +1506,13 @@ TriangleHasIntersection(int ab, int bc, int ac) {
 
 /* Process a triangle  */
 static void 
-ProcessTriangle(ContourElement *elemPtr, Triangle *t, Isoline *isoPtr) 
+ProcessTriangle(ContourElement *elemPtr, Triangle *t, ContourIsoline *isoPtr) 
 {
     int ab, bc, ca;
     double t1, t2, t3, range;
     Region2d exts;
 
-    Blt_GraphExtents(elemPtr, &exts);
+    Blt_Graph_Extents(elemPtr, &exts);
     t1 = t2 = t3 = 0.0;
     ab = bc = ca = 0;
     range = Bz - Az;
@@ -1965,35 +1648,37 @@ ProcessTriangle(ContourElement *elemPtr, Triangle *t, Isoline *isoPtr)
  *---------------------------------------------------------------------------
  */
 static void
-MapIsoline(ContourElement *elemPtr, Isoline *isoPtr)
+MapIsoline(ContourElement *elemPtr, ContourIsoline *contIsoPtr)
 {
     Axis *axisPtr;
     AxisRange *rangePtr;
     int i;
+    Blt_HashTable pointTable;
     
     axisPtr = elemPtr->zAxisPtr;
     rangePtr = &axisPtr->tickRange;
     /* Step 1: Convert relative isoline values to absolute. */
-    if (isoPtr->flags & ABSOLUT) {
+    if (contIsoPtr->flags & ABSOLUT) {
         if (fabs(rangePtr->range) < DBL_EPSILON) {
             return;
         }
-        isoPtr->relValue = (isoPtr->reqValue - rangePtr->min) * rangePtr->scale;
+        contIsoPtr->relValue =
+            (contIsoPtr->isoPtr->reqValue - rangePtr->min) * rangePtr->scale;
     } else {
-        isoPtr->relValue = isoPtr->reqValue;
+        contIsoPtr->relValue = contIsoPtr->isoPtr->reqValue;
     }
     if (axisPtr->palette != NULL) {
         double value;
 
-        value = isoPtr->relValue;
-        isoPtr->paletteColor.u32 = Blt_Palette_GetAssociatedColor(
+        value = contIsoPtr->relValue;
+        contIsoPtr->paletteColor.u32 = Blt_Palette_GetAssociatedColor(
                 axisPtr->palette, value);
     } else {
-        isoPtr->paletteColor.u32 = 0xFF000000; /* Solid black. */
+        contIsoPtr->paletteColor.u32 = 0xFF000000; /* Solid black. */
     }
     /* Process the isoline, computing its line segments, looking at all
      * relevant triangles in the mesh. */
-    Blt_InitHashTable(&isoPtr->pointTable, sizeof(PointKey) / sizeof(int));
+    Blt_InitHashTable(&pointTable, sizeof(PointKey) / sizeof(int));
     for (i = 0; i < elemPtr->numTriangles; i++) {
         double norm, range;
         Triangle *t;
@@ -2004,403 +1689,18 @@ MapIsoline(ContourElement *elemPtr, Isoline *isoPtr)
             continue;                   /* All three vertices have the same 
                                          * value. */
         } 
-        norm = (isoPtr->relValue - t->min) / range;
+        norm = (contIsoPtr->relValue - t->min) / range;
         if ((norm < 0.0) && (!Blt_AlmostEquals(norm, 0.0))) {
             break;                      /* No more triangles in range. */
         }
         if ((norm < 1.0) || (Blt_AlmostEquals(norm, 1.0))) {
-            ProcessTriangle(elemPtr, t, isoPtr);
+            ProcessTriangle(elemPtr, t, contIsoPtr);
         }
     }
-    Blt_DeleteHashTable(&isoPtr->pointTable);
+    Blt_DeleteHashTable(&pointTable);
 #ifdef notdef
     StitchSegments(isoPtr);
 #endif
-}
-
-/* Draw single symbol procedures. */
-
-#ifdef WIN32
-/* 
- * DrawCircleSymbol --
- *
- *      Draws the symbols of the trace as circles.  The outlines of circles
- *      are drawn after circles are filled.  This is speed tradeoff: draw
- *      many circles at once, or draw one symbol at a time.
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original
- *      points, not generated).  The "play" function can limit what circles
- *      are drawn.
- *
- */
-static void
-DrawCircleSymbol(Graph *graphPtr, Drawable drawable, ContourPen *penPtr, 
-                 int x, int y, int size)
-{
-    HBRUSH brush, oldBrush;
-    HPEN pen, oldPen;
-    HDC dc;
-    TkWinDCState state;
-    int r;
-
-    r = (int)ceil(size * 0.5);
-    if (drawable == None) {
-        return;                         /* Huh? */
-    }
-    if ((penPtr->symbol.fillGC == NULL) && 
-        (penPtr->symbol.outlineWidth == 0)) {
-        return;
-    }
-    dc = TkWinGetDrawableDC(graphPtr->display, drawable, &state);
-    /* SetROP2(dc, tkpWinRopModes[penPtr->symbol.fillGC->function]); */
-    if (penPtr->symbol.fillGC != NULL) {
-        brush = CreateSolidBrush(penPtr->symbol.fillGC->foreground);
-    } else {
-        brush = GetStockBrush(NULL_BRUSH);
-    }
-    if (penPtr->symbol.outlineWidth > 0) {
-        pen = Blt_GCToPen(dc, penPtr->symbol.outlineGC);
-    } else {
-        pen = GetStockPen(NULL_PEN);
-    }
-    oldPen = SelectPen(dc, pen);
-    oldBrush = SelectBrush(dc, brush);
-    Ellipse(dc, x - r, y - r, x + r + 1, y + r + 1);
-    DeleteBrush(SelectBrush(dc, oldBrush));
-    DeletePen(SelectPen(dc, oldPen));
-    TkWinReleaseDrawableDC(drawable, dc, &state);
-}
-
-#else
-
-/* 
- * DrawCircleSymbol --
- *
- *      Draws the symbols of the trace as circles.  The outlines of circles
- *      are drawn after circles are filled.  This is speed tradeoff: draw
- *      many circles at once, or draw one symbol at a time.
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original
- *      points, not generated).  The "play" function can limit what circles
- *      are drawn.
- *
- */
-static void
-DrawCircleSymbol(Graph *graphPtr, Drawable drawable, ContourPen *penPtr, 
-                 int x, int y, int size)
-{
-    int r, s;
-
-    r = (int)ceil(size * 0.5);
-    s = r + r;
-    if (penPtr->symbol.fillGC != NULL) {
-        XFillArc(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                  x - r, y - r,  s,  s, 0, 23040);
-    }
-    if (penPtr->symbol.outlineWidth > 0) {
-        XDrawArc(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                  x - r, y - r,  s,  s, 0, 23040);
-    }
-}
-
-#endif  /* WIN32 */
-
-/* 
- * DrawSquareSymbol --
- *
- *      Draws the symbols of the trace as squares.  The outlines of squares
- *      are drawn after squares are filled.  This is speed tradeoff: draw
- *      many squares at once, or draw one symbol at a time.
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original
- *      points, not generated).  The "play" function can limit what squares
- *      are drawn.
- *
- */
-static void
-DrawSquareSymbol(Graph *graphPtr, Drawable drawable, ContourPen *penPtr, 
-                 int x, int y, int size)
-{
-    int r, s;
-
-    r = (int)ceil(size * S_RATIO * 0.5);
-    s = r + r;
-    if (penPtr->symbol.fillGC != NULL) {
-        XFillRectangle(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                        x - r, y - r,  s, s);
-    }
-    if (penPtr->symbol.outlineWidth > 0) {
-        XDrawRectangle(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                        x - r, y - r,  s, s);
-    }
-}
-
-/* 
- * DrawSkinnyCrossPlusSymbol --
- *
- *      Draws the symbols of the trace as single line crosses or pluses.  
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original
- *      points, not generated).  The "play" function can limit what symbols
- *      are drawn.
- */
-static void
-DrawSkinnyCrossPlusSymbol(Graph *graphPtr, Drawable drawable, 
-                          ContourPen *penPtr, int x, int y, int size)
-{
-    XPoint pattern[13];                 /* Template for polygon symbols */
-    XSegment segments[2];
-    int r;
-
-    r = (int)ceil(size * 0.5);
-    if (penPtr->symbol.type == SYMBOL_SCROSS) {
-        r = ROUND((double)r * M_SQRT1_2);
-        pattern[3].y = pattern[2].x = pattern[0].x = pattern[0].y = -r;
-        pattern[3].x = pattern[2].y = pattern[1].y = pattern[1].x = r;
-    } else {
-        pattern[0].y = pattern[1].y = pattern[2].x = pattern[3].x = 0;
-        pattern[0].x = pattern[2].y = -r;
-        pattern[1].x = pattern[3].y = r;
-    }
-    segments[0].x1 = pattern[0].x + x;
-    segments[0].y1 = pattern[0].y + y;
-    segments[0].x2 = pattern[1].x + x;
-    segments[0].y2 = pattern[1].y + y;
-    segments[1].x1 = pattern[2].x + x;
-    segments[1].y1 = pattern[2].y + y;
-    segments[1].x2 = pattern[3].x + x;
-    segments[1].y2 = pattern[3].y + y;
-    XDrawSegments(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-        segments, 2);
-}
-
-static void
-DrawCrossPlusSymbol(Graph *graphPtr, Drawable drawable, ContourPen *penPtr, 
-                    int x, int y, int size)
-{
-    XPoint polygon[13];
-    int r;
-    int d;                      /* Small delta for cross/plus
-                                 * thickness */
-    int i;
-
-    r = (int)ceil(size * S_RATIO * 0.5);
-    d = (r / 3);
-    /*
-     *
-     *          2   3       The plus/cross symbol is a closed polygon
-     *                      of 12 points. The diagram to the left
-     *    0,12  1   4    5  represents the positions of the points
-     *           x,y        which are computed below. The extra
-     *     11  10   7    6  (thirteenth) point connects the first and
-     *                      last points.
-     *          9   8
-     */
-    polygon[0].x = polygon[11].x = polygon[12].x = -r;
-    polygon[2].x = polygon[1].x = polygon[10].x = polygon[9].x = -d;
-    polygon[3].x = polygon[4].x = polygon[7].x = polygon[8].x = d;
-    polygon[5].x = polygon[6].x = r;
-    polygon[2].y = polygon[3].y = -r;
-    polygon[0].y = polygon[1].y = polygon[4].y = polygon[5].y =
-        polygon[12].y = -d;
-    polygon[11].y = polygon[10].y = polygon[7].y = polygon[6].y = d;
-    polygon[9].y = polygon[8].y = r;
-    
-    if (penPtr->symbol.type == SYMBOL_CROSS) {
-        int i;
-
-        /* For the cross symbol, rotate the points by 45 degrees. */
-        for (i = 0; i < 12; i++) {
-            double dx, dy;
-            
-            dx = (double)polygon[i].x * M_SQRT1_2;
-            dy = (double)polygon[i].y * M_SQRT1_2;
-            polygon[i].x = ROUND(dx - dy);
-            polygon[i].y = ROUND(dx + dy);
-        }
-        polygon[12] = polygon[0];
-    }
-    for (i = 0; i < 13; i++) {
-        polygon[i].x += x;
-        polygon[i].y += y;
-    }
-    if (penPtr->symbol.fillGC != NULL) {
-        XFillPolygon(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-             polygon, 13, Complex, CoordModeOrigin);
-    }
-    if (penPtr->symbol.outlineWidth > 0) {
-        XDrawLines(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-           polygon, 13, CoordModeOrigin);
-    }
-}
-
-static void
-DrawTriangleArrowSymbol(Graph *graphPtr, Drawable drawable, ContourPen *penPtr, 
-                        int x, int y, int size)
-{
-    XPoint polygon[4];
-    double b;
-    int b2, h1, h2;
-    int i;
-
-#define H_RATIO         1.1663402261671607
-#define B_RATIO         1.3467736870885982
-#define TAN30           0.57735026918962573
-#define COS30           0.86602540378443871
-    b  = ROUND(size * B_RATIO * 0.7);
-    b2 = ROUND(b * 0.5);
-    h2 = ROUND(TAN30 * b2);
-    h1 = ROUND(b2 / COS30);
-    /*
-     *
-     *                      The triangle symbol is a closed polygon
-     *           0,3         of 3 points. The diagram to the left
-     *                      represents the positions of the points
-     *           x,y        which are computed below. The extra
-     *                      (fourth) point connects the first and
-     *      2           1   last points.
-     *
-     */
-    
-    if (penPtr->symbol.type == SYMBOL_ARROW) {
-        polygon[3].x = polygon[0].x = 0;
-        polygon[3].y = polygon[0].y = h1;
-        polygon[1].x = b2;
-        polygon[2].y = polygon[1].y = -h2;
-        polygon[2].x = -b2;
-    } else {
-        polygon[3].x = polygon[0].x = 0;
-        polygon[3].y = polygon[0].y = -h1;
-        polygon[1].x = b2;
-        polygon[2].y = polygon[1].y = h2;
-        polygon[2].x = -b2;
-    }
-    for (i = 0; i < 4; i++) {
-        polygon[i].x += x;
-        polygon[i].y += y;
-    }
-    if (penPtr->symbol.fillGC != NULL) {
-        XFillPolygon(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                     polygon, 4, Convex, CoordModeOrigin);
-    }
-    if (penPtr->symbol.outlineWidth > 0) {
-        XDrawLines(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                   polygon, 4, CoordModeOrigin);
-    }
-}
-
-static void
-DrawDiamondSymbol(Graph *graphPtr, Drawable drawable, ContourPen *penPtr, 
-                  int x, int y, int size)
-{
-    XPoint polygon[5];
-    int r;
-    int i;
-
-    /*
-     *
-     *                      The diamond symbol is a closed polygon
-     *            1         of 4 points. The diagram to the left
-     *                      represents the positions of the points
-     *       0,4 x,y  2     which are computed below. The extra
-     *                      (fifth) point connects the first and
-     *            3         last points.
-     *
-     */
-    r = (int)ceil(size * 0.5);
-    polygon[1].y = polygon[0].x = -r;
-    polygon[2].y = polygon[3].x = polygon[0].y = polygon[1].x = 0;
-    polygon[3].y = polygon[2].x = r;
-    polygon[4] = polygon[0];
-    
-    for (i = 0; i < 5; i++) {
-        polygon[i].x += x;
-        polygon[i].y += y;
-    }
-    if (penPtr->symbol.fillGC != NULL) {
-        XFillPolygon(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                     polygon, 5, Convex, CoordModeOrigin);
-    }
-    if (penPtr->symbol.outlineWidth > 0) {
-        XDrawLines(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                   polygon, 5, CoordModeOrigin);
-    }
-}
-
-static void
-DrawImageSymbol(Graph *graphPtr, Drawable drawable, ContourPen *penPtr, 
-                int x, int y, int size)
-{
-    int w, h;
-    int dx, dy;
-
-    Tk_SizeOfImage(penPtr->symbol.image, &w, &h);
-    dx = w / 2;
-    dy = h / 2;
-    x = x - dx;
-    y = y - dy;
-    Tk_RedrawImage(penPtr->symbol.image, 0, 0, w, h, drawable, x, y);
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * DrawSymbol --
- *
- *      Draw the symbols centered at the each given x,y coordinate in the
- *      array of points.
- *
- * Results:
- *      None.
- *
- * Side Effects:
- *      Draws a symbol at each coordinate given.  If active, only those
- *      coordinates which are currently active are drawn.
- *
- *---------------------------------------------------------------------------
- */
-static void
-DrawSymbol(
-    Graph *graphPtr,                    /* Graph widget record */
-    Drawable drawable,                  /* Pixmap or window to draw into */
-    ContourPen *penPtr, 
-    int x, int y, int size)
-{
-    switch (penPtr->symbol.type) {
-    case SYMBOL_NONE:
-        break;
-        
-    case SYMBOL_SQUARE:
-        DrawSquareSymbol(graphPtr, drawable, penPtr, x, y, size);
-        break;
-        
-    case SYMBOL_CIRCLE:
-        DrawCircleSymbol(graphPtr, drawable, penPtr, x, y, size);
-        break;
-        
-    case SYMBOL_SPLUS:
-    case SYMBOL_SCROSS:
-        DrawSkinnyCrossPlusSymbol(graphPtr, drawable, penPtr, x, y, size);
-        break;
-        
-    case SYMBOL_PLUS:
-    case SYMBOL_CROSS:
-        DrawCrossPlusSymbol(graphPtr, drawable, penPtr, x, y, size);
-        break;
-        
-    case SYMBOL_DIAMOND:
-        DrawDiamondSymbol(graphPtr, drawable, penPtr, x, y, size);
-        break;
-        
-    case SYMBOL_TRIANGLE:
-    case SYMBOL_ARROW:
-        DrawTriangleArrowSymbol(graphPtr, drawable, penPtr, x, y, size);
-        break;
-        
-    case SYMBOL_IMAGE:
-        DrawImageSymbol(graphPtr, drawable, penPtr, x, y, size);
-        break;
-    }
 }
 
 /*
@@ -2419,18 +1719,35 @@ DrawSymbol(
  *---------------------------------------------------------------------------
  */
 static void
-DrawSymbolProc(
-    Graph *graphPtr,                    /* Graph widget record */
-    Drawable drawable,                  /* Pixmap or window to draw into */
-    Element *basePtr,                   /* Line element information */
-    int x, int y,                       /* Center position of symbol */
-    int size)                           /* Size of symbol. */
+DrawSymbolProc(Graph *graphPtr, Drawable drawable, int x, int y, Pen *basePenPtr,
+               int size, ClientData clientData)
 {
-    ContourElement *elemPtr = (ContourElement *)basePtr;
-    ContourPen *penPtr;
+    ContourIsoline *contIsoPtr;
+    ContourPen *penPtr = (ContourPen *)basePenPtr;
+    ContourElement *elemPtr;
+    GraphObject *objPtr = clientData;
 
-    penPtr = (ContourPen *)PEN(elemPtr);
-    if (penPtr->traceWidth > 0) {
+    contIsoPtr = NULL;
+    if (objPtr->classId == CID_ISOLINE) {
+        contIsoPtr = clientData;
+        elemPtr = (ContourElement *)contIsoPtr->elemPtr;
+    } else {
+        elemPtr = clientData;
+    }
+    if ((elemPtr->flags & ISOLINES) && (penPtr->traceWidth > 0)) {
+        XColor *colorPtr;
+        
+        colorPtr = NULL;                    /* FIXME */
+        if ((contIsoPtr != NULL) && (elemPtr->flags & PALETTE)) {
+            XColor color;
+            
+            color.red   = contIsoPtr->paletteColor.Red * 257;
+            color.green = contIsoPtr->paletteColor.Green * 257;
+            color.blue  = contIsoPtr->paletteColor.Blue * 257;
+            colorPtr = Tk_GetColorByValue(graphPtr->tkwin, &color);
+            /* Temporarily set the color from the interpolated value. */
+            XSetForeground(graphPtr->display, penPtr->traceGC, colorPtr->pixel);
+        }
         /*
          * Draw an extra line offset by one pixel from the previous to give a
          * thicker appearance.  This is only for the legend entry.  This
@@ -2440,9 +1757,14 @@ DrawSymbolProc(
                   x - size, y, x + size, y);
         XDrawLine(graphPtr->display, drawable, penPtr->traceGC, 
                   x - size, y + 1, x + size, y + 1);
+        if (colorPtr != NULL) {
+            Tk_FreeColor(colorPtr);
+            XSetForeground(graphPtr->display, penPtr->traceGC,
+                           penPtr->traceColor->pixel);
+        }
     }
-    if (penPtr->symbol.type != SYMBOL_NONE) {
-        DrawSymbol(graphPtr, drawable, penPtr, x, y, size);
+    if ((elemPtr->flags & SYMBOLS) && (penPtr->symbol.type != SYMBOL_NONE)) {
+        Blt_Graph_DrawSymbol(graphPtr, drawable, &penPtr->symbol, x, y, size);
     }
 }
 
@@ -2594,7 +1916,7 @@ DrawTriangles(Graph *graphPtr, Drawable drawable, ContourElement *elemPtr,
     Axis *axisPtr;
     double min, max;
     
-    Blt_GraphExtents(elemPtr, &exts);
+    Blt_Graph_Extents(elemPtr, &exts);
     w = (exts.right - exts.left) + 1;
     h = (exts.bottom - exts.top) + 1;
     if (elemPtr->picture != NULL) {
@@ -2699,7 +2021,7 @@ DrawHull(Graph *graphPtr, Drawable drawable, ContourElement *elemPtr)
 {
     Blt_ChainLink link;
 
-    for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL;
+    for (link = Blt_Chain_FirstLink(elemPtr->hullTraces); link != NULL;
          link = Blt_Chain_NextLink(link)) {
         Trace *tracePtr;
         
@@ -2766,11 +2088,9 @@ DrawPointSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr,
     }
     count = 0;                          /* Counter for points. */
     for (p = tracePtr->head; p != NULL; p = p->next) {
-#ifdef notdef
         if (!DRAWN(tracePtr, p->flags)) {
             continue;
         }
-#endif
         points[count].x = ROUND(p->x);
         points[count].y = ROUND(p->y);
         count++;
@@ -2785,493 +2105,6 @@ DrawPointSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr,
                     points, count, CoordModeOrigin);
     }
     Blt_Free(points);
-}
-
-
-#ifdef WIN32
-
-/* 
- * DrawCircleSymbols --
- *
- *      Draws the symbols of the trace as circles.  The outlines of circles
- *      are drawn after circles are filled.  This is speed tradeoff: drawn
- *      many circles at once, or drawn one symbol at a time.
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original points,
- *      not generated).  The "play" function can limit what circles are drawn.
- *
- */
-static void
-DrawCircleSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
-                  ContourPen *penPtr, int size)
-{
-    HBRUSH brush, oldBrush;
-    HPEN pen, oldPen;
-    HDC dc;
-    TkWinDCState state;
-    int r;
-    TracePoint *p;
-
-    r = (int)ceil(size * 0.5);
-    if (drawable == None) {
-        return;                         /* Huh? */
-    }
-    if ((penPtr->symbol.fillGC == NULL) && 
-        (penPtr->symbol.outlineWidth == 0)) {
-        return;
-    }
-    dc = TkWinGetDrawableDC(graphPtr->display, drawable, &state);
-    /* SetROP2(dc, tkpWinRopModes[penPtr->symbol.fillGC->function]); */
-    if (penPtr->symbol.fillGC != NULL) {
-        brush = CreateSolidBrush(penPtr->symbol.fillGC->foreground);
-    } else {
-        brush = GetStockBrush(NULL_BRUSH);
-    }
-    if (penPtr->symbol.outlineWidth > 0) {
-        pen = Blt_GCToPen(dc, penPtr->symbol.outlineGC);
-    } else {
-        pen = GetStockPen(NULL_PEN);
-    }
-    oldPen = SelectPen(dc, pen);
-    oldBrush = SelectBrush(dc, brush);
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        int rx, ry;
-
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        rx = ROUND(p->x);
-        ry = ROUND(p->y);
-        Ellipse(dc, rx - r, ry - r, rx + r + 1, ry + r + 1);
-    }
-    DeleteBrush(SelectBrush(dc, oldBrush));
-    DeletePen(SelectPen(dc, oldPen));
-    TkWinReleaseDrawableDC(drawable, dc, &state);
-}
-
-#else
-
-/* 
- * DrawCircleSymbols --
- *
- *      Draws the symbols of the trace as circles.  The outlines of circles
- *      are drawn after circles are filled.  This is speed tradeoff: draw
- *      many circles at once, or draw one symbol at a time.
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original
- *      points, not generated).  The "play" function can limit what circles
- *      are drawn.
- *
- */
-static void
-DrawCircleSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
-                  ContourPen *penPtr, int size)
-{
-    TracePoint *p;
-    XArc *arcs;
-    int r, s;
-    size_t numMax, numReq, count;
-
-    numReq = tracePtr->numPoints;
-    numMax = MAX_DRAWARCS(graphPtr->display);
-    if ((numMax == 0) || (numMax > numReq)) {
-        numMax = numReq;
-    } 
-    arcs = Blt_Malloc(numMax * sizeof(XArc));
-    if (arcs == NULL) {
-        return;
-    }
-
-    r = (int)ceil(size * 0.5);
-    s = r + r;
-
-    count = 0;                          /* Counter for arcs. */
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        arcs[count].x = ROUND(p->x - r);
-        arcs[count].y = ROUND(p->y - r);
-        arcs[count].width = (unsigned short)s;
-        arcs[count].height = (unsigned short)s;
-        arcs[count].angle1 = 0;
-        arcs[count].angle2 = 23040;
-        count++;
-        if (count >= numMax) {
-            if (penPtr->symbol.fillGC != NULL) {
-                XFillArcs(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                        arcs, count);
-            }
-            if (penPtr->symbol.outlineWidth > 0) {
-                XDrawArcs(graphPtr->display, drawable, penPtr->symbol.outlineGC,
-                          arcs, count);
-            }
-            count = 0;
-        }
-    }
-    if (count > 0) {
-        if (penPtr->symbol.fillGC != NULL) {
-            XFillArcs(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                      arcs, count);
-        }
-        if (penPtr->symbol.outlineWidth > 0) {
-            XDrawArcs(graphPtr->display, drawable, penPtr->symbol.outlineGC,
-                      arcs, count);
-        }
-    }
-    Blt_Free(arcs);
-}
-
-#endif
-
-/* 
- * DrawSquareSymbols --
- *
- *      Draws the symbols of the trace as squares.  The outlines of squares
- *      are drawn after squares are filled.  This is speed tradeoff: draw
- *      many squares at once, or draw one symbol at a time.
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original
- *      points, not generated).  The "play" function can limit what squares
- *      are drawn.
- *
- */
-static void
-DrawSquareSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
-                  ContourPen *penPtr, int size)
-{
-    XRectangle *rectangles;
-    TracePoint *p;
-    int r, s;
-    size_t numMax, numReq, count;
-
-    numReq = tracePtr->numPoints;
-    numMax = MAX_DRAWRECTANGLES(graphPtr->display);
-    if ((numMax == 0) || (numMax > numReq)) {
-        numMax = numReq;
-    } 
-    rectangles = Blt_Malloc(numMax * sizeof(XRectangle));
-    if (rectangles == NULL) {
-        return;
-    }
-
-    r = (int)ceil(size * S_RATIO * 0.5);
-    s = r + r;
-
-    count = 0;                          /* Counter for rectangles. */
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        rectangles[count].x = ROUND(p->x - r);
-        rectangles[count].y = ROUND(p->y - r);
-        rectangles[count].width = s;
-        rectangles[count].height = s;
-        count++;
-        if (count >= numMax) {
-            if (penPtr->symbol.fillGC != NULL) {
-                XFillRectangles(graphPtr->display, drawable, 
-                        penPtr->symbol.fillGC, rectangles, count);
-            }
-            if (penPtr->symbol.outlineWidth > 0) {
-                XDrawRectangles(graphPtr->display, drawable, 
-                        penPtr->symbol.outlineGC, rectangles, count);
-            }
-            count = 0;
-        }
-    }
-    if (count > 0) {
-        if (penPtr->symbol.fillGC != NULL) {
-            XFillRectangles(graphPtr->display, drawable, penPtr->symbol.fillGC,
-                            rectangles, count);
-        }
-        if (penPtr->symbol.outlineWidth > 0) {
-            XDrawRectangles(graphPtr->display, drawable, 
-                penPtr->symbol.outlineGC, rectangles, count);
-        }
-    }
-    Blt_Free(rectangles);
-}
-
-/* 
- * DrawSkinnyCrossPlusSymbols --
- *
- *      Draws the symbols of the trace as single line crosses or pluses.  
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original
- *      points, not generated).  The "play" function can limit what symbols
- *      are drawn.
- */
-static void
-DrawSkinnyCrossPlusSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr,
-                           ContourPen *penPtr, int size)
-{
-    TracePoint *p;
-    XPoint pattern[4];                  /* Template for polygon symbols */
-    XSegment *segments;
-    int r;
-    size_t numMax, numReq, count;
-
-    numReq = tracePtr->numPoints * 2;
-    numMax = MAX_DRAWSEGMENTS(graphPtr->display);
-    numMax &= ~0x1;
-    if ((numMax == 0) || (numMax > numReq)) {
-        numMax = numReq;
-    } 
-    segments = Blt_Malloc(numMax * sizeof(XSegment));
-    if (segments == NULL) {
-        return;
-    }
-
-    r = (int)ceil(size * 0.5);
-    if (penPtr->symbol.type == SYMBOL_SCROSS) {
-        r = ROUND((double)r * M_SQRT1_2);
-        pattern[3].y = pattern[2].x = pattern[0].x = pattern[0].y = -r;
-        pattern[3].x = pattern[2].y = pattern[1].y = pattern[1].x = r;
-    } else {
-        pattern[0].y = pattern[1].y = pattern[2].x = pattern[3].x = 0;
-        pattern[0].x = pattern[2].y = -r;
-        pattern[1].x = pattern[3].y = r;
-    }
-
-    count = 0;                          /* Counter for segments. */
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        int rx, ry;
-
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        rx = ROUND(p->x);
-        ry = ROUND(p->y);
-        segments[count].x1 = pattern[0].x + rx;
-        segments[count].y1 = pattern[0].y + ry;
-        segments[count].x2 = pattern[1].x + rx;
-        segments[count].y2 = pattern[1].y + ry;
-        count++;
-        segments[count].x1 = pattern[2].x + rx;
-        segments[count].y1 = pattern[2].y + ry;
-        segments[count].x2 = pattern[3].x + rx;
-        segments[count].y2 = pattern[3].y + ry;
-        count++;
-        if (count >= numMax) {
-            XDrawSegments(graphPtr->display, drawable,  
-                  penPtr->symbol.outlineGC, segments, count);
-            count = 0;
-        }
-    }
-    if (count > 0) {
-        XDrawSegments(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                      segments, count);
-    }
-    Blt_Free(segments);
-}
-
-static void
-DrawCrossPlusSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
-                     ContourPen *penPtr, int size)
-{
-    TracePoint *p;
-    XPoint polygon[13];
-    XPoint pattern[13];
-    int r;
-    int d;                      /* Small delta for cross/plus
-                                 * thickness */
-    
-    r = (int)ceil(size * S_RATIO * 0.5);
-    d = (r / 3);
-    /*
-     *
-     *          2   3       The plus/cross symbol is a closed polygon
-     *                      of 12 points. The diagram to the left
-     *    0,12  1   4    5  represents the positions of the points
-     *           x,y        which are computed below. The extra
-     *     11  10   7    6  (thirteenth) point connects the first and
-     *                      last points.
-     *          9   8
-     */
-    pattern[0].x = pattern[11].x = pattern[12].x = -r;
-    pattern[2].x = pattern[1].x = pattern[10].x = pattern[9].x = -d;
-    pattern[3].x = pattern[4].x = pattern[7].x = pattern[8].x = d;
-    pattern[5].x = pattern[6].x = r;
-    pattern[2].y = pattern[3].y = -r;
-    pattern[0].y = pattern[1].y = pattern[4].y = pattern[5].y =
-        pattern[12].y = -d;
-    pattern[11].y = pattern[10].y = pattern[7].y = pattern[6].y = d;
-    pattern[9].y = pattern[8].y = r;
-    
-    if (penPtr->symbol.type == SYMBOL_CROSS) {
-        int i;
-
-        /* For the cross symbol, rotate the points by 45 degrees. */
-        for (i = 0; i < 12; i++) {
-            double dx, dy;
-            
-            dx = (double)pattern[i].x * M_SQRT1_2;
-            dy = (double)pattern[i].y * M_SQRT1_2;
-            pattern[i].x = ROUND(dx - dy);
-            pattern[i].y = ROUND(dx + dy);
-        }
-        pattern[12] = pattern[0];
-    }
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        int rx, ry;
-        int i;
-
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        rx = ROUND(p->x);
-        ry = ROUND(p->y);
-        for (i = 0; i < 13; i++) {
-            polygon[i].x = pattern[i].x + rx;
-            polygon[i].y = pattern[i].y + ry;
-        }
-        if (penPtr->symbol.fillGC != NULL) {
-            XFillPolygon(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                         polygon, 13, Complex, CoordModeOrigin);
-        }
-        if (penPtr->symbol.outlineWidth > 0) {
-            XDrawLines(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                        polygon, 13, CoordModeOrigin);
-        }
-    }
-}
-
-static void
-DrawTriangleArrowSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
-                         ContourPen *penPtr, int size)
-{
-    XPoint pattern[4];
-    double b;
-    int b2, h1, h2;
-    TracePoint *p;
-
-#define H_RATIO         1.1663402261671607
-#define B_RATIO         1.3467736870885982
-#define TAN30           0.57735026918962573
-#define COS30           0.86602540378443871
-    b = ROUND(size * B_RATIO * 0.7);
-    b2 = ROUND(b * 0.5);
-    h2 = ROUND(TAN30 * b2);
-    h1 = ROUND(b2 / COS30);
-    /*
-     *
-     *                      The triangle symbol is a closed polygon
-     *           0,3         of 3 points. The diagram to the left
-     *                      represents the positions of the points
-     *           x,y        which are computed below. The extra
-     *                      (fourth) point connects the first and
-     *      2           1   last points.
-     *
-     */
-    
-    if (penPtr->symbol.type == SYMBOL_ARROW) {
-        pattern[3].x = pattern[0].x = 0;
-        pattern[3].y = pattern[0].y = h1;
-        pattern[1].x = b2;
-        pattern[2].y = pattern[1].y = -h2;
-        pattern[2].x = -b2;
-    } else {
-        pattern[3].x = pattern[0].x = 0;
-        pattern[3].y = pattern[0].y = -h1;
-        pattern[1].x = b2;
-        pattern[2].y = pattern[1].y = h2;
-        pattern[2].x = -b2;
-    }
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        XPoint polygon[4];
-        int rx, ry;
-        int i;
-
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        rx = ROUND((double)p->x);
-        ry = ROUND((double)p->y);
-        for (i = 0; i < 4; i++) {
-            polygon[i].x = pattern[i].x + rx;
-            polygon[i].y = pattern[i].y + ry;
-        }
-        if (penPtr->symbol.fillGC != NULL) {
-            XFillPolygon(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                         polygon, 4, Convex, CoordModeOrigin);
-        }
-        if (penPtr->symbol.outlineWidth > 0) {
-            XDrawLines(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                       polygon, 4, CoordModeOrigin);
-        }
-    }
-}
-
-static void
-DrawDiamondSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
-                   ContourPen *penPtr, int size)
-{
-    TracePoint *p;
-    XPoint pattern[5];
-    int r1;
-    /*
-     *
-     *                      The diamond symbol is a closed polygon
-     *            1         of 4 points. The diagram to the left
-     *                      represents the positions of the points
-     *       0,4 x,y  2     which are computed below. The extra
-     *                      (fifth) point connects the first and
-     *            3         last points.
-     *
-     */
-    r1 = (int)ceil(size * 0.5);
-    pattern[1].y = pattern[0].x = -r1;
-    pattern[2].y = pattern[3].x = pattern[0].y = pattern[1].x = 0;
-    pattern[3].y = pattern[2].x = r1;
-    pattern[4] = pattern[0];
-    
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        XPoint polygon[5];
-        int rx, ry;
-        int i;
-
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        rx = ROUND((double)p->x);
-        ry = ROUND((double)p->y);
-        for (i = 0; i < 5; i++) {
-            polygon[i].x = pattern[i].x + rx;
-            polygon[i].y = pattern[i].y + ry;
-        }
-        if (penPtr->symbol.fillGC != NULL) {
-            XFillPolygon(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                polygon, 5, Convex, CoordModeOrigin);
-        }
-        if (penPtr->symbol.outlineWidth > 0) {
-            XDrawLines(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                polygon, 5, CoordModeOrigin);
-        }
-    } 
-}
-
-static void
-DrawImageSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
-                 ContourPen *penPtr, int size)
-{
-    int w, h;
-    int dx, dy;
-    TracePoint *p;
-
-    Tk_SizeOfImage(penPtr->symbol.image, &w, &h);
-    dx = w / 2;
-    dy = h / 2;
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        int x, y;
-
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        x = ROUND((double)p->x) - dx;
-        y = ROUND((double)p->y) - dy;
-        Tk_RedrawImage(penPtr->symbol.image, 0, 0, w, h, drawable, x, y);
-    }
 }
 
 /*
@@ -3292,140 +2125,27 @@ DrawImageSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr,
  *---------------------------------------------------------------------------
  */
 static void
-DrawSymbols(Graph *graphPtr, Drawable drawable, Isoline *isoPtr, 
+DrawSymbols(Graph *graphPtr, Drawable drawable, ContourIsoline *isoPtr,
             ContourPen *penPtr)
 {
     int size;
-    Blt_HashTable pointTable;
-    IsolineSegment *s;
-    Trace trace, *tracePtr;
-    TracePoint *p, *next;
-    ContourElement *elemPtr;
-    Region2d exts;
-    XColor *colorPtr;
-
-    colorPtr = NULL;
-    if (penPtr->symbol.fillColor == COLOR_PALETTE) {
-        if (colorPtr == NULL) {
-            XColor color;
-
-            color.red   = isoPtr->paletteColor.Red * 257;
-            color.green = isoPtr->paletteColor.Green * 257;
-            color.blue  = isoPtr->paletteColor.Blue * 257;
-            colorPtr = Tk_GetColorByValue(graphPtr->tkwin, &color);
-        }
-        /* Temporarily set the color from the interpolated value. */
-        XSetForeground(graphPtr->display, penPtr->symbol.fillGC, 
-                       colorPtr->pixel);
-    }   
-    if (penPtr->symbol.outlineColor == COLOR_PALETTE) {
-        if (colorPtr == NULL) {
-            XColor color;
-
-            color.red   = isoPtr->paletteColor.Red * 257;
-            color.green = isoPtr->paletteColor.Green * 257;
-            color.blue  = isoPtr->paletteColor.Blue * 257;
-            colorPtr = Tk_GetColorByValue(graphPtr->tkwin, &color);
-        }
-        /* Temporarily set the color from the interpolated value. */
-        XSetForeground(graphPtr->display, penPtr->symbol.outlineGC, 
-                       colorPtr->pixel);
-    }   
-    elemPtr = (ContourElement *)isoPtr->elemPtr;
-    memset(&trace, 0, sizeof(trace));
-    tracePtr = &trace;
-    Blt_InitHashTable(&pointTable, sizeof(PointKey) / sizeof(int));
-    Blt_GraphExtents(elemPtr, &exts);
-    for (s = isoPtr->segments; s != NULL; s = s->next) {
-        PointKey key;
-        Blt_HashEntry *hPtr;
-        int isNew;
-
-        if ((s->flags & CLIP_LEFT) == 0) {
-            MakePointKey(&key, s->x1, s->y1);
-            hPtr = Blt_CreateHashEntry(&pointTable, &key, &isNew);
-            assert(hPtr != NULL);
-            if ((isNew) && (PointInRegion(&exts, s->x1, s->y1))) {
-                p = NewPoint(elemPtr, s->x1, s->y1, pointTable.numEntries);
-                AppendPoint(&trace, p);
-                p->flags |= SYMBOL;
-            }
-        }
-        if ((s->flags & CLIP_RIGHT) == 0) {
-            MakePointKey(&key, s->x2, s->y2);
-            hPtr = Blt_CreateHashEntry(&pointTable, &key, &isNew);
-            assert(hPtr != NULL);
-            if ((isNew) && (PointInRegion(&exts, s->x2, s->y2))) {
-                p = NewPoint(elemPtr, s->x2, s->y2, pointTable.numEntries);
-                AppendPoint(&trace, p);
-                p->flags |= SYMBOL;
-            }
-        }
-    }
-    Blt_DeleteHashTable(&pointTable);
-    tracePtr->drawFlags |= SYMBOL;
-    tracePtr->elemPtr = elemPtr;
+    Blt_ChainLink link;
 
     size = penPtr->symbol.size;
-    if (size < 3) {
-        if (penPtr->symbol.fillGC != NULL) {
+    for (link = Blt_Chain_FirstLink(isoPtr->traces); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        Trace *tracePtr;
+        
+        tracePtr = Blt_Chain_GetValue(link);
+        if (size < 3) {
             DrawPointSymbols(graphPtr, drawable, tracePtr, penPtr);
+        } else {
+            tracePtr->drawFlags |= SYMBOL;
+            tracePtr->elemPtr = (ContourElement *)isoPtr->elemPtr;
+            Blt_Graph_DrawSymbols(graphPtr, drawable,
+                                  (ElementTrace *)tracePtr,
+                                  &penPtr->symbol, size);
         }
-        goto done;
-    }
-    switch (penPtr->symbol.type) {
-    case SYMBOL_NONE:
-        break;
-        
-    case SYMBOL_SQUARE:
-        DrawSquareSymbols(graphPtr, drawable, tracePtr, penPtr, size);
-        break;
-        
-    case SYMBOL_CIRCLE:
-        DrawCircleSymbols(graphPtr, drawable, tracePtr, penPtr, size);
-        break;
-        
-    case SYMBOL_SPLUS:
-    case SYMBOL_SCROSS:
-        DrawSkinnyCrossPlusSymbols(graphPtr, drawable, tracePtr, penPtr, size);
-        break;
-        
-    case SYMBOL_PLUS:
-    case SYMBOL_CROSS:
-        DrawCrossPlusSymbols(graphPtr, drawable, tracePtr, penPtr, size);
-        break;
-        
-    case SYMBOL_DIAMOND:
-        DrawDiamondSymbols(graphPtr, drawable, tracePtr, penPtr, size);
-        break;
-        
-    case SYMBOL_TRIANGLE:
-    case SYMBOL_ARROW:
-        DrawTriangleArrowSymbols(graphPtr, drawable, tracePtr, penPtr, size);
-        break;
-        
-    case SYMBOL_IMAGE:
-        DrawImageSymbols(graphPtr, drawable, tracePtr, penPtr, size);
-        break;
-        
-    }
- done:
-    if (colorPtr != NULL) {
-        unsigned long color;
-
-        Tk_FreeColor(colorPtr);
-        color = BlackPixel(graphPtr->display, Tk_ScreenNumber(graphPtr->tkwin));
-        if (penPtr->symbol.fillColor == COLOR_PALETTE) {
-            XSetForeground(graphPtr->display, penPtr->symbol.fillGC, color);
-        }
-        if (penPtr->symbol.outlineColor == COLOR_PALETTE) {
-            XSetForeground(graphPtr->display, penPtr->symbol.outlineGC, color);
-        }
-    }
-    tracePtr->drawFlags &= ~(KNOT | VISIBLE | SYMBOL);
-    for (p = tracePtr->head; p != NULL; p = next) {
-        next = p->next;
-        Blt_Pool_FreeItem(elemPtr->pointPool, p);
     }
 }
 
@@ -3493,7 +2213,7 @@ DrawValues(Graph *graphPtr, Drawable drawable, Trace *tracePtr,
  */
 static void
 DrawIsoline(Graph *graphPtr, Drawable drawable, ContourElement *elemPtr,
-            Isoline *isoPtr, ContourPen *penPtr)
+            ContourIsoline *isoPtr, ContourPen *penPtr)
 {
     XSegment *segments;
     IsolineSegment *s;
@@ -3519,15 +2239,13 @@ DrawIsoline(Graph *graphPtr, Drawable drawable, ContourElement *elemPtr,
     }
 
     colorPtr = NULL;                    /* FIXME */
-    if (penPtr->traceColor == COLOR_PALETTE) {
-        if (colorPtr == NULL) {
-            XColor color;
-
-            color.red   = isoPtr->paletteColor.Red * 257;
-            color.green = isoPtr->paletteColor.Green * 257;
-            color.blue  = isoPtr->paletteColor.Blue * 257;
-            colorPtr = Tk_GetColorByValue(graphPtr->tkwin, &color);
-        }
+    if (elemPtr->flags & PALETTE) {
+        XColor color;
+        
+        color.red   = isoPtr->paletteColor.Red * 257;
+        color.green = isoPtr->paletteColor.Green * 257;
+        color.blue  = isoPtr->paletteColor.Blue * 257;
+        colorPtr = Tk_GetColorByValue(graphPtr->tkwin, &color);
         /* Temporarily set the color from the interpolated value. */
         XSetForeground(graphPtr->display, penPtr->traceGC, colorPtr->pixel);
     }
@@ -3550,12 +2268,10 @@ DrawIsoline(Graph *graphPtr, Drawable drawable, ContourElement *elemPtr,
     }
     Blt_Free(segments);
     if (colorPtr != NULL) {
-        unsigned long color;
-
         Tk_FreeColor(colorPtr);
-        color = BlackPixel(graphPtr->display, Tk_ScreenNumber(graphPtr->tkwin));
-        if (penPtr->traceColor == COLOR_PALETTE) {
-            XSetForeground(graphPtr->display, penPtr->traceGC, color);
+        if (elemPtr->flags & PALETTE) {
+            XSetForeground(graphPtr->display, penPtr->traceGC,
+                           penPtr->traceColor->pixel);
         }
     }
 }
@@ -3641,7 +2357,7 @@ NearestEdge(ContourElement *elemPtr, NearestElement *nearestPtr)
             nearestPtr->value = elemPtr->z.values[nearestPtr->index];
             nearestPtr->distance = d;
             nearestPtr->item = elemPtr;
-            nearestPtr->point = Blt_InvMap2D(graphPtr, b.x, b.y,&elemPtr->axes);
+            nearestPtr->point = Blt_Graph_InvMap2D(graphPtr, b.x, b.y,&elemPtr->axes);
         }
         /* Compare BC */
         p1.x = Bx, p1.y = By;
@@ -3652,7 +2368,7 @@ NearestEdge(ContourElement *elemPtr, NearestElement *nearestPtr)
             nearestPtr->value = elemPtr->z.values[nearestPtr->index];
             nearestPtr->distance = d;
             nearestPtr->item = elemPtr;
-            nearestPtr->point = Blt_InvMap2D(graphPtr, b.x, b.y,&elemPtr->axes);
+            nearestPtr->point = Blt_Graph_InvMap2D(graphPtr, b.x, b.y,&elemPtr->axes);
         }
         /* Compare CA */
         p1.x = Cx, p1.y = Cy;
@@ -3663,13 +2379,528 @@ NearestEdge(ContourElement *elemPtr, NearestElement *nearestPtr)
             nearestPtr->value = elemPtr->z.values[nearestPtr->index];
             nearestPtr->distance = d;
             nearestPtr->item = elemPtr;
-            nearestPtr->point = Blt_InvMap2D(graphPtr, b.x, b.y,
+            nearestPtr->point = Blt_Graph_InvMap2D(graphPtr, b.x, b.y,
                 &elemPtr->axes);
         }
     }   
 }
 
+static void
+FreeIsolines(Blt_Chain chain)
+{
+    Blt_ChainLink link;
+    
+    for (link = Blt_Chain_FirstLink(chain); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        ContourIsoline *contIsoPtr;
+        
+        contIsoPtr = Blt_Chain_GetValue(link);
+        if (contIsoPtr->traces != NULL) {
+            Blt_Chain_Destroy(contIsoPtr->traces);
+        }
+        Blt_Graph_FreeIsoline(contIsoPtr->isoPtr);
+    }
+    Blt_Chain_Reset(chain);
+}
+
+/*ARGSUSED*/
+static void
+FreeIsolinesProc(ClientData clientData, Display *display, char *widgRec,
+                 int offset)
+{
+    Blt_Chain chain = *(Blt_Chain *)(widgRec + offset);
+
+    FreeIsolines(chain);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ObjToIsolines --
+ *
+ *      Convert the list of isoline names into list of ContourIsoline 
+ *      structures.  The order of the list assumes the display order.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+ObjToIsolinesProc(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+               Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
+{
+    Blt_Chain *chainPtr = (Blt_Chain *)(widgRec + offset);
+    ContourElement *elemPtr = (ContourElement *)widgRec;
+    Graph *graphPtr;
+    Tcl_Obj **objv;
+    int i;
+    int objc;
+    
+    if (Tcl_ListObjGetElements(interp, objPtr, &objc, &objv) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    graphPtr = elemPtr->obj.graphPtr;
+    for (i = 0; i < objc; i++) {
+        Isoline *isoPtr;
+        Blt_ChainLink link;
+        ContourIsoline *contIsoPtr;
+        
+        if (Blt_Graph_GetIsolineFromObj(interp, graphPtr, objv[i], &isoPtr)
+            != TCL_OK) {
+            FreeIsolines(*chainPtr);
+            return TCL_ERROR;
+        }
+        link = Blt_Chain_AllocLink(sizeof(ContourIsoline));
+        contIsoPtr = Blt_Chain_GetValue(link);
+        memset(contIsoPtr, 0, sizeof(ContourIsoline));
+        contIsoPtr->classId = CID_ISOLINE;
+        contIsoPtr->isoPtr = isoPtr;
+        contIsoPtr->traces = Blt_Chain_Create();
+        contIsoPtr->link = link;
+        contIsoPtr->elemPtr = elemPtr;
+        Blt_Chain_AppendLink(*chainPtr, link);
+    }
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * IsolinesToObjProc --
+ *
+ *      Returns the list of isolines.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static Tcl_Obj *
+IsolinesToObjProc(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+                  char *widgRec, int offset, int flags)
+{
+    Blt_Chain chain = *(Blt_Chain *)(widgRec + offset);
+    Blt_ChainLink link;
+    Tcl_Obj *listObjPtr;
+    
+    listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
+    for (link = Blt_Chain_FirstLink(chain); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        ContourIsoline *contIsoPtr;
+        Tcl_Obj *objPtr;
+        
+        contIsoPtr = Blt_Chain_GetValue(link);
+        objPtr = Tcl_NewStringObj(contIsoPtr->isoPtr->obj.name, -1);
+        Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+    }
+    return listObjPtr;
+}
+
+
 /* Contour pen procedures.  */
+
+static XColor *
+GetSymbolColors(ContourPen *penPtr, XColor **fillColorPtr,
+                XColor **outlineColorPtr)
+{
+    XColor *outlineColor, *fillColor, *defaultColor;
+    
+    /* Set line and foreground attributes */
+    outlineColor = penPtr->symbol.outlineColor;
+    fillColor    = penPtr->symbol.fillColor;
+    defaultColor = penPtr->traceColor;
+    
+    *outlineColorPtr = outlineColor;
+    *fillColorPtr = fillColor;
+    return defaultColor;
+}
+
+static const char *
+NextColor()
+{
+    const char *color;
+    static int counter = 0;
+    static const char *autoColors[] = {
+#ifdef notdef
+        "#FFA4A4", "#A4FFA4", "#FFE1A4", "#ABC6FF", "#FFFFCC", "#E0A9FF",
+        "#FFB2A4", "#A4FFCB", "#FFE6CC", "#B0B9FF", "#F4FFA4", "#FFCCFF",
+        "#FFC4A4", "#b3ffe6", "#FFfBb3", "#B7B0FF", "#e6ffcc", "#FFA4EE",
+        "#FFCCb3", "#A4FFFF", "#FFCFA4", "#aacce6", "#E1FFA4", "#FFA4D7",
+        "#dFD5A4", "#ABE3FF", "#bFD4A4", "#CBACFF", "#D5FFA4", "#ffb3e8",
+        "#FFDBA4", "#ABD3FF", "#FFE9A4", "#D4ABFF", "#C4FFA4", "#FFB7B7",
+#endif
+        "#0072BD",	
+        "#D95319",
+        "#EDB120",
+        "#7E2F8E",
+        "#77AC30",
+        "#4DBEEE",
+        "#A2142F",
+        /*old*/
+	"#74FF00",                      /* V8 */
+	"#E100FF",                      /* V9 */
+	"#0099FF",                      /* V10 */
+	"#FFBF00",                      /* V11 */
+	"#FF001A",                      /* V12 */
+	"#0099FF",                      /* V13 */
+	"#B5FF00",                      /* v14 */
+	"#00FFF3",                      /* V15 */
+	"#FF00A5",                      /* V16 */
+	"#FFF400",                      /* V17 */
+	"#FF6300",                      /* V18 */
+	"#0039FF",                      /* V19 */
+	"#3600FF",                      /* V20 */
+	"#00FF24",                      /* V21 */
+	"#00FF81",                      /* V22 */
+	"#0039FF",                      /* V23 */
+	"#7300FF",                      /* V24 */
+	"#FFF400",                      /* V25 */
+        "#3a5fcd", "#cdcd00", "#cd1076", "#0000cd", "#cd0000",
+        "#00cd00", "#009acd", "#00c5cd", "#a2b5cd", "#7ac5cd",
+        "#66cdaa", "#a2cd5a", "#cd9b9b", "#cdba96", "#cd3333",
+        "#cd6600", "#cd8c95", "#cd00cd", "#9a32cd", "#6ca6cd",
+        "#9ac0cd", "#9bcd9b", "#00cd66", "#cdc673", "#cdad00",
+        "#cd5555", "#cd853f", "#cd7054", "#cd5b45", "#cd6889",
+        "#cd69c9", "#551a8b"
+    };
+    static int numColors = sizeof(autoColors) / sizeof(char *);
+    if (counter >= numColors) {
+        counter = 0;
+    }
+    color = autoColors[counter];
+    counter++;
+    return color;
+    
+}
+
+static Tcl_Obj *
+NextColorObj()
+{
+    return Tcl_NewStringObj(NextColor(), -1);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * IsDarkShadowColor --
+ *
+ *---------------------------------------------------------------------------
+ */
+INLINE static int
+IsDarkShadowColor(Tcl_Obj *objPtr)
+{
+    const char *string;
+
+    string = Tcl_GetString(objPtr);
+    if ((string[0] == 'd') && (strcmp("darkshadow", string) == 0)) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * IsLightShadowColor --
+ *
+ *---------------------------------------------------------------------------
+ */
+INLINE static int
+IsLightShadowColor(Tcl_Obj *objPtr)
+{
+    const char *string;
+
+    string = Tcl_GetString(objPtr);
+    if ((string[0] == 'l') && (strcmp("lightshadow", string) == 0)) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * IsDefaultColor --
+ *
+ *---------------------------------------------------------------------------
+ */
+INLINE static int
+IsDefaultColor(Tcl_Obj *objPtr)
+{
+    const char *string;
+
+    string = Tcl_GetString(objPtr);
+    if ((string[0] == 'd') && (strcmp("defcolor", string) == 0)) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * IsEmptyColor --
+ *
+ *---------------------------------------------------------------------------
+ */
+INLINE static int
+IsEmptyColor(Tcl_Obj *objPtr)
+{
+    int length;
+
+    Tcl_GetStringFromObj(objPtr, &length);
+    if (length == 0) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FreePenColors --
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static void
+FreePenColors(ContourPen *penPtr)
+{
+    Tcl_DecrRefCount(penPtr->colorObjPtr);
+    if (penPtr->symbol.fillColor != NULL) {
+        Tk_FreeColor(penPtr->symbol.fillColor);
+    }
+    if (penPtr->symbol.outlineColor != NULL) {
+        Tk_FreeColor(penPtr->symbol.outlineColor);
+    }
+    if (penPtr->valueStyle.color != NULL) {
+        Tk_FreeColor(penPtr->valueStyle.color);
+    }
+    if (penPtr->traceOffColor != NULL) {
+        Tk_FreeColor(penPtr->traceOffColor);
+    }
+    if (penPtr->traceColor != NULL) {
+        Tk_FreeColor(penPtr->traceColor);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ConfigurePenColors --
+ *
+ *      Builds fill, outline, errorbar, and value color resources according
+ *      the default color and the overrides given.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+ConfigurePenColors(Tcl_Interp *interp, Tk_Window tkwin, ContourPen *penPtr)
+{
+    XColor *colorPtr;
+    Tcl_Obj *fillObjPtr, *outlineObjPtr, *valueObjPtr;
+    Tcl_Obj *traceObjPtr, *traceOffObjPtr;
+    Blt_Pixel color, light, dark;
+    const char *colorName;
+    
+    traceOffObjPtr = traceObjPtr = valueObjPtr = outlineObjPtr =
+        fillObjPtr = penPtr->colorObjPtr;
+
+    if (Blt_GetPixel(interp, Tcl_GetString(penPtr->colorObjPtr), &color)) {
+        return TCL_ERROR;
+    }
+    Blt_GetShadows(color, &light, &dark);
+    if (!IsDefaultColor(penPtr->fillObjPtr)) {
+        fillObjPtr = penPtr->fillObjPtr;
+    }
+    if (!IsDefaultColor(penPtr->outlineObjPtr)) {
+        outlineObjPtr = penPtr->outlineObjPtr;
+    }
+    if (!IsDefaultColor(penPtr->valueObjPtr)) {
+        valueObjPtr = penPtr->valueObjPtr;
+    }
+    if (!IsDefaultColor(penPtr->traceOffObjPtr)) {
+        traceOffObjPtr = penPtr->traceOffObjPtr;
+    }
+    if (!IsDefaultColor(penPtr->traceObjPtr)) {
+        traceObjPtr = penPtr->traceObjPtr;
+    }
+
+    /* Trace color */
+    if (IsDarkShadowColor(traceObjPtr)) {
+        colorName = Blt_NameOfPixel(&dark);
+    } else if (IsLightShadowColor(traceObjPtr)) {
+        colorName = Blt_NameOfPixel(&light);
+    } else {
+        colorName = Tcl_GetString(traceObjPtr);
+    }
+    colorPtr = Tk_GetColor(interp, tkwin, colorName);
+    if (colorPtr == NULL) {
+        fprintf(stderr, "can't get trace color from %s\n", colorName);
+        return TCL_ERROR;
+    }
+    if (penPtr->traceColor != NULL){
+        Tk_FreeColor(penPtr->traceColor);
+    }
+    penPtr->traceColor = colorPtr;
+    
+    /* Trace off dash color */
+    if (IsEmptyColor(traceOffObjPtr)) {
+        colorPtr = NULL;
+    } else {
+        if (IsDarkShadowColor(traceOffObjPtr)) {
+            colorName = Blt_NameOfPixel(&dark);
+        } else if (IsLightShadowColor(traceOffObjPtr)) {
+            colorName = Blt_NameOfPixel(&light);
+        } else {
+            colorName = Tcl_GetString(traceOffObjPtr);
+        }
+        colorPtr = Tk_GetColor(interp, tkwin, colorName);
+        if (colorPtr == NULL) {
+            fprintf(stderr, "can't get trace off color from %s\n", colorName);
+            return TCL_ERROR;
+        }
+    }
+    if (penPtr->traceOffColor != NULL) {
+        Tk_FreeColor(penPtr->traceOffColor);
+    }
+    penPtr->traceOffColor = colorPtr;
+
+    /* Symbol background */
+    if (IsEmptyColor(fillObjPtr)) {
+        colorPtr = NULL;
+    } else {
+        const char *colorName;
+        
+        if (IsDarkShadowColor(fillObjPtr)) {
+            colorName = Blt_NameOfPixel(&dark);
+        } else if (IsLightShadowColor(fillObjPtr)) {
+            colorName = Blt_NameOfPixel(&light);
+        } else {
+            colorName = Tcl_GetString(fillObjPtr);
+        }
+        colorPtr = Tk_GetColor(interp, tkwin, colorName);
+        if (colorPtr == NULL) {
+            fprintf(stderr, "can't get background from %s\n",
+                    colorName);
+            return TCL_ERROR;
+        }
+    }
+    if (penPtr->symbol.fillColor != NULL) {
+        Tk_FreeColor(penPtr->symbol.fillColor);
+    }
+    penPtr->symbol.fillColor = colorPtr;
+
+    /* Symbol outline */
+    if (IsEmptyColor(outlineObjPtr)) {
+        colorPtr = NULL;
+    } else {
+        const char *colorName;
+        
+        if (IsDarkShadowColor(outlineObjPtr)) {
+            colorName = Blt_NameOfPixel(&dark);
+        } else if (IsLightShadowColor(outlineObjPtr)) {
+            colorName = Blt_NameOfPixel(&light);
+        } else {
+            colorName = Tcl_GetString(outlineObjPtr);
+        }
+        colorPtr = Tk_GetColor(interp, tkwin, colorName);
+        if (colorPtr == NULL) {
+            fprintf(stderr, "can't get outline from %s\n",
+                    colorName);
+            return TCL_ERROR;
+        }
+    }
+    if (penPtr->symbol.outlineColor != NULL) {
+        Tk_FreeColor(penPtr->symbol.outlineColor);
+    }
+    penPtr->symbol.outlineColor = colorPtr;
+
+    /* Value color */
+    colorPtr = Tk_AllocColorFromObj(interp, tkwin, valueObjPtr);
+    if (colorPtr == NULL) {
+        fprintf(stderr, "can't get value color from %s\n",
+                Tcl_GetString(valueObjPtr));
+        return TCL_ERROR;
+    }
+    if (penPtr->valueStyle.color != NULL) {
+        Tk_FreeColor(penPtr->valueStyle.color);
+    }
+    penPtr->valueStyle.color = colorPtr;
+    return TCL_OK;
+}
+
+
+/*ARGSUSED*/
+static void
+FreePenColorsProc(ClientData clientData, Display *display, char *widgRec,
+                  int offset)
+{
+    Tcl_Obj *colorObjPtr = *(Tcl_Obj **)(widgRec + offset);
+
+    Tcl_DecrRefCount(colorObjPtr);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ObjToPenColorsProc --
+ *
+ *      Convert the string representation of a color into a XColor pointer
+ *      and sets all the pen's colors to that color.
+ *
+ * Results:
+ *      The return value is a standard TCL result.  The color pointer is
+ *      written into the widget record.
+ *
+ * TODO
+ *      Add "auto" color.  Recognize the value hasn't changed.  
+ *      
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+ObjToPenColorsProc(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+               Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
+{
+    Tcl_Obj **colorObjPtrPtr = (Tcl_Obj **)(widgRec + offset);
+    const char *string;
+    
+    string = Tcl_GetString(objPtr);
+    if ((string[0] == 'a') && (strcmp(string, "auto") == 0)) {
+        *colorObjPtrPtr = NextColorObj();
+    } else {
+        Blt_Pixel pixel;
+        
+        if (Blt_GetPixel(interp, string, &pixel) != TCL_OK) {
+            return TCL_ERROR;
+        }
+        *colorObjPtrPtr = objPtr;
+    }
+    Tcl_IncrRefCount(*colorObjPtrPtr);
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * PenColorsToObjProc --
+ *
+ *      Convert the color value into a string.
+ *
+ * Results:
+ *      The string representing the symbol color is returned.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static Tcl_Obj *
+PenColorsToObjProc(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+               char *widgRec, int offset, int flags)
+{
+    Tcl_Obj *colorObjPtr = *(Tcl_Obj **)(widgRec + offset);
+
+    Tcl_IncrRefCount(colorObjPtr);
+    return colorObjPtr;
+}
 
 static void
 InitPen(ContourPen *penPtr)
@@ -3679,9 +2910,6 @@ InitPen(ContourPen *penPtr)
     penPtr->configSpecs = penSpecs;
     penPtr->destroyProc = DestroyPenProc;
     penPtr->flags = NORMAL_PEN;
-    penPtr->symbol.bitmap = penPtr->symbol.mask = None;
-    penPtr->symbol.outlineColor = penPtr->symbol.fillColor = COLOR_DEFAULT;
-    penPtr->traceColor = COLOR_DEFAULT;
     penPtr->symbol.outlineWidth = penPtr->traceWidth = 1;
     penPtr->symbol.type = SYMBOL_NONE;
     penPtr->valueFlags = SHOW_NONE;
@@ -3715,44 +2943,60 @@ ConfigurePenProc(Graph *graphPtr, Pen *basePtr)
     GC newGC;
     XGCValues gcValues;
     XColor *colorPtr;
-    unsigned long defColor, color;
 
-    if (ISALIASED(penPtr->traceColor)) {
-        defColor = BlackPixel(graphPtr->display, 
-                              Tk_ScreenNumber(graphPtr->tkwin));
-    } else {
-        /* Trace color can't be NULL or "defcolor".  */
-        defColor = penPtr->traceColor->pixel;
+    if (ConfigurePenColors(graphPtr->interp, graphPtr->tkwin, penPtr)
+        != TCL_OK) {
+        return TCL_ERROR;
     }
     /*
      * Set the outline GC for this pen: GCForeground is outline color.
      * GCBackground is the fill color (only used for bitmap symbols).
      */
-    gcMask = (GCLineWidth | GCForeground);
+    /*
+     * Set the outline GC for this pen: GCForeground is outline color.
+     */
+    gcMask = (GCLineWidth | GCForeground | GCLineStyle | GCCapStyle |
+        GCJoinStyle);
     colorPtr = penPtr->symbol.outlineColor;
-    color = (ISALIASED(colorPtr)) ? defColor : colorPtr->pixel;
-    gcValues.foreground = color;
+    gcValues.foreground = colorPtr->pixel;
     gcValues.line_width = LineWidth(penPtr->symbol.outlineWidth);
-    newGC = Blt_GetPrivateGC(graphPtr->tkwin, gcMask, &gcValues);
+    gcValues.cap_style = CapProjecting;
+    gcValues.join_style = JoinRound;
+    gcValues.line_style = LineSolid;
+
+    newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
     if (penPtr->symbol.outlineGC != NULL) {
-        Blt_FreePrivateGC(graphPtr->display, penPtr->symbol.outlineGC);
+        Tk_FreeGC(graphPtr->display, penPtr->symbol.outlineGC);
     }
     penPtr->symbol.outlineGC = newGC;
 
+    gcValues.foreground = penPtr->disabledColor->pixel;
+    newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
+    if (penPtr->symbol.disabledOutlineGC != NULL) {
+        Tk_FreeGC(graphPtr->display, penPtr->symbol.disabledOutlineGC);
+    }
+    penPtr->symbol.disabledOutlineGC = newGC;
+    
     /* Fill GC for symbols: GCForeground is fill color */
 
     gcMask = (GCLineWidth | GCForeground);
     colorPtr = penPtr->symbol.fillColor;
     newGC = NULL;
     if (colorPtr != NULL) {
-        color = (ISALIASED(colorPtr)) ? defColor : colorPtr->pixel;
-        gcValues.foreground = color;
+        gcValues.foreground = colorPtr->pixel;
+        newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
     }
-    newGC = Blt_GetPrivateGC(graphPtr->tkwin, gcMask, &gcValues);
     if (penPtr->symbol.fillGC != NULL) {
-        Blt_FreePrivateGC(graphPtr->display, penPtr->symbol.fillGC);
+        Tk_FreeGC(graphPtr->display, penPtr->symbol.fillGC);
     }
     penPtr->symbol.fillGC = newGC;
+
+    gcValues.foreground = penPtr->disabledColor->pixel;
+    newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
+    if (penPtr->symbol.disabledFillGC != NULL) {
+        Tk_FreeGC(graphPtr->display, penPtr->symbol.disabledFillGC);
+    }
+    penPtr->symbol.disabledFillGC = newGC;
 
     /* Line segments */
 
@@ -3765,13 +3009,11 @@ ConfigurePenProc(Graph *graphPtr, Pen *basePtr)
 
     colorPtr = penPtr->traceOffColor;
     if (colorPtr != NULL) {
-        color = (ISALIASED(colorPtr)) ? defColor : colorPtr->pixel;
         gcMask |= GCBackground;
-        gcValues.background = color;
+        gcValues.background = colorPtr->pixel;
     }
     colorPtr = penPtr->traceColor;
-    color = (ISALIASED(colorPtr)) ? defColor : colorPtr->pixel;
-    gcValues.foreground = color;
+    gcValues.foreground = colorPtr->pixel;
     if (LineIsDashed(penPtr->traceDashes)) {
         gcValues.line_width = penPtr->traceWidth;
         gcValues.line_style = (colorPtr == NULL) ? 
@@ -3786,6 +3028,18 @@ ConfigurePenProc(Graph *graphPtr, Pen *basePtr)
         Blt_FreePrivateGC(graphPtr->display, penPtr->traceGC);
     }
     penPtr->traceGC = newGC;
+
+    gcValues.foreground = penPtr->disabledColor->pixel;
+    gcValues.background = penPtr->disabledColor->pixel;
+    newGC = Blt_GetPrivateGC(graphPtr->tkwin, gcMask, &gcValues);
+    if (LineIsDashed(penPtr->traceDashes)) {
+        penPtr->traceDashes.offset = penPtr->traceDashes.values[0] / 2;
+        Blt_SetDashes(graphPtr->display, newGC, &penPtr->traceDashes);
+    }
+    if (penPtr->disabledTraceGC != NULL) {
+        Blt_FreePrivateGC(graphPtr->display, penPtr->disabledTraceGC);
+    }
+    penPtr->disabledTraceGC = newGC;
 
     return TCL_OK;
 }
@@ -3810,26 +3064,27 @@ DestroyPenProc(Graph *graphPtr, Pen *basePtr)
 {
     ContourPen *penPtr = (ContourPen *)basePtr;
 
+    FreePenColors(penPtr);
     Blt_Ts_FreeStyle(graphPtr->display, &penPtr->valueStyle);
     if (penPtr->symbol.outlineGC != NULL) {
-        Blt_FreePrivateGC(graphPtr->display, penPtr->symbol.outlineGC);
+        Tk_FreeGC(graphPtr->display, penPtr->symbol.outlineGC);
     }
     if (penPtr->symbol.fillGC != NULL) {
-        Blt_FreePrivateGC(graphPtr->display, penPtr->symbol.fillGC);
+        Tk_FreeGC(graphPtr->display, penPtr->symbol.fillGC);
+    }
+    if (penPtr->symbol.disabledFillGC != NULL) {
+        Tk_FreeGC(graphPtr->display, penPtr->symbol.disabledFillGC);
+    }
+    if (penPtr->symbol.disabledOutlineGC != NULL) {
+        Tk_FreeGC(graphPtr->display, penPtr->symbol.disabledOutlineGC);
     }
     if (penPtr->traceGC != NULL) {
         Blt_FreePrivateGC(graphPtr->display, penPtr->traceGC);
     }
-    if (penPtr->symbol.bitmap != None) {
-        Tk_FreeBitmap(graphPtr->display, penPtr->symbol.bitmap);
-        penPtr->symbol.bitmap = None;
-    }
-    if (penPtr->symbol.mask != None) {
-        Tk_FreeBitmap(graphPtr->display, penPtr->symbol.mask);
-        penPtr->symbol.mask = None;
+    if (penPtr->disabledTraceGC != NULL) {
+        Blt_FreePrivateGC(graphPtr->display, penPtr->disabledTraceGC);
     }
 }
-
 
 /*
  *---------------------------------------------------------------------------
@@ -3863,13 +3118,6 @@ ConfigureProc(Graph *graphPtr, Element *basePtr)
         return TCL_ERROR;
     }
 
-    if (Blt_ConfigModified(elemPtr->configSpecs, "-*data", "-showwireframe", 
-            "-map*", "-label", "-hide", "-z", "-mesh", (char *)NULL)) {
-        elemPtr->flags |= MAP_ITEM;
-    }
-    if (Blt_ConfigModified(elemPtr->configSpecs, "-mesh", (char *)NULL)) {
-        elemPtr->flags |= TRIANGLES;
-    }
     /* Line segments */
 
     gcMask = (GCLineWidth | GCForeground | GCLineStyle | GCCapStyle |
@@ -3898,7 +3146,12 @@ ConfigureProc(Graph *graphPtr, Element *basePtr)
     if (Blt_ConfigModified(elemPtr->configSpecs, "-values", "-mesh", 
                 (char *)NULL)) {
         graphPtr->flags |= RESET_WORLD;
-        elemPtr->flags |= MAP_ITEM | TRIANGLES;
+        elemPtr->flags |= MAP_PENDING | TRIANGLES;
+    }
+    if (Blt_ConfigModified(elemPtr->configSpecs, "-*data", "-showwireframe", 
+            "-map*", "-label", "-hide", "-z", "-mesh", (char *)NULL)) {
+        elemPtr->flags |= MAP_PENDING;
+        graphPtr->flags |= MAP_PENDING;
     }
     return TCL_OK;
 }
@@ -3993,14 +3246,56 @@ DestroyProc(Graph *graphPtr, Element *basePtr)
         elemPtr->triangles = NULL;
         elemPtr->numTriangles = 0;
     }
+    Blt_Chain_Destroy(elemPtr->hullTraces);
+    Blt_Chain_Destroy(elemPtr->isolines);
     Blt_Tags_Reset(&elemPtr->isoTags);
-    Blt_ClearIsolines(graphPtr, (Element *)elemPtr);
     if (elemPtr->meshGC != NULL) {
         Blt_FreePrivateGC(graphPtr->display, elemPtr->meshGC);
     }
     if (elemPtr->mesh != NULL) {
         Blt_Mesh_DeleteNotifier(elemPtr->mesh, MeshChangedProc, elemPtr);
     }
+}
+
+static void
+MapSymbols(Graph *graphPtr, ContourElement *elemPtr, ContourIsoline *isoPtr)
+{
+    Blt_HashTable pointTable;
+    IsolineSegment *s;
+    Region2d exts;
+    Trace *tracePtr;
+    TracePoint *p;
+ 
+    Blt_InitHashTable(&pointTable, sizeof(PointKey) / sizeof(int));
+    Blt_Graph_Extents(elemPtr, &exts);
+    tracePtr = NewTrace(isoPtr->traces);
+    for (s = isoPtr->segments; s != NULL; s = s->next) {
+        PointKey key;
+        Blt_HashEntry *hPtr;
+        int isNew;
+
+        if ((s->flags & CLIP_LEFT) == 0) {
+            MakePointKey(&key, s->x1, s->y1);
+            hPtr = Blt_CreateHashEntry(&pointTable, &key, &isNew);
+            assert(hPtr != NULL);
+            if ((isNew) && (PointInRegion(&exts, s->x1, s->y1))) {
+                p = NewPoint(elemPtr, s->x1, s->y1, pointTable.numEntries);
+                AppendPoint(tracePtr, p);
+                p->flags |= SYMBOL;
+            }
+        }
+        if ((s->flags & CLIP_RIGHT) == 0) {
+            MakePointKey(&key, s->x2, s->y2);
+            hPtr = Blt_CreateHashEntry(&pointTable, &key, &isNew);
+            assert(hPtr != NULL);
+            if ((isNew) && (PointInRegion(&exts, s->x2, s->y2))) {
+                p = NewPoint(elemPtr, s->x2, s->y2, pointTable.numEntries);
+                AppendPoint(tracePtr, p);
+                p->flags |= SYMBOL;
+            }
+        }
+    }
+    Blt_DeleteHashTable(&pointTable);
 }
 
 /*
@@ -4020,8 +3315,7 @@ static void
 MapProc(Graph *graphPtr, Element *basePtr)
 {
     ContourElement *elemPtr = (ContourElement *)basePtr;
-    Blt_HashEntry *hPtr;
-    Blt_HashSearch iter;
+    Blt_ChainLink link;
     Tcl_Interp *interp;
     int numVertices;
     
@@ -4050,17 +3344,18 @@ MapProc(Graph *graphPtr, Element *basePtr)
         MapWireframe(elemPtr);
     }
     /* Map the convex hull representing the boundary of the mesh. */
-    MapTraces(elemPtr, &elemPtr->traces);
+    MapTraces(elemPtr, elemPtr->hullTraces);
 #ifdef notdef
     MapActiveTriangles(elemPtr);
 #endif
     /* Map contour isolines. */
-    for (hPtr = Blt_FirstHashEntry(&elemPtr->isoTable, &iter); hPtr != NULL;
-         hPtr = Blt_NextHashEntry(&iter)) {
-        Isoline *isoPtr;
+    for (link = Blt_Chain_FirstLink(elemPtr->isolines); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        ContourIsoline *contIsoPtr;
 
-        isoPtr = Blt_GetHashValue(hPtr);
-        MapIsoline(elemPtr, isoPtr);
+        contIsoPtr = Blt_Chain_GetValue(link);
+        MapIsoline(elemPtr, contIsoPtr);
+        MapSymbols(graphPtr, elemPtr, contIsoPtr);
     }
 }
 
@@ -4084,29 +3379,24 @@ DrawProc(Graph *graphPtr, Drawable drawable, Element *basePtr)
     Blt_ChainLink link;
 
     DrawMesh(graphPtr, drawable, elemPtr);
-    for (link = Blt_Chain_FirstLink(graphPtr->isolines.displayList);
-         link != NULL; link = Blt_Chain_NextLink(link)) {
-        Isoline *isoPtr;
+    for (link = Blt_Chain_FirstLink(elemPtr->isolines); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        ContourIsoline *contIsoPtr;
         ContourPen *penPtr;
         
-        isoPtr = Blt_Chain_GetValue(link);
-        if (isoPtr->elemPtr != basePtr) {
-            continue;
-        }
-        if (isoPtr->flags & HIDDEN) {
+        contIsoPtr = Blt_Chain_GetValue(link);
+        if (contIsoPtr->flags & HIDDEN) {
             continue;                   /* Don't draw this isoline. */
         }
-        penPtr = (ContourPen *)isoPtr->penPtr;
-        if (penPtr == NULL) {
-            penPtr = elemPtr->penPtr;
-        }
+        penPtr = (contIsoPtr->isoPtr->penPtr != NULL) ?
+            (ContourPen *)contIsoPtr->isoPtr->penPtr : elemPtr->penPtr;
         if (elemPtr->flags & ISOLINES) {
-            DrawIsoline(graphPtr, drawable, elemPtr, isoPtr, penPtr);
+            DrawIsoline(graphPtr, drawable, elemPtr, contIsoPtr, penPtr);
         }
-        if (penPtr->symbol.type != SYMBOL_NONE) {
-            DrawSymbols(graphPtr, drawable, isoPtr, penPtr);
+        if ((elemPtr->flags & SYMBOLS) && (penPtr->symbol.type != SYMBOL_NONE)) {
+            DrawSymbols(graphPtr, drawable, contIsoPtr, penPtr);
         }
-    }
+  }
 }
 
 /*
@@ -4128,30 +3418,89 @@ static void
 DrawActiveProc(Graph *graphPtr, Drawable drawable, Element *basePtr)
 {
     ContourElement *elemPtr = (ContourElement *)basePtr;
-    Blt_HashEntry *hPtr;
-    Blt_HashSearch iter;
+    Blt_ChainLink link;
 
     /*  DrawMesh(graphPtr, drawable, elemPtr); */
-    for (hPtr = Blt_FirstHashEntry(&elemPtr->isoTable, &iter); hPtr != NULL;
-         hPtr = Blt_NextHashEntry(&iter)) {
-        Isoline *isoPtr;
+    for (link = Blt_Chain_FirstLink(elemPtr->isolines); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        ContourIsoline *contIsoPtr;
         ContourPen *penPtr;
 
-        isoPtr = Blt_GetHashValue(hPtr);
-        if ((isoPtr->flags & ACTIVE) == 0) {
+        contIsoPtr = Blt_Chain_GetValue(link);
+        if ((contIsoPtr->flags & ACTIVE) == 0) {
             continue;                   /* Only draw active isolines. */
         }
-        penPtr = (ContourPen *)isoPtr->activePenPtr;
+        penPtr = (ContourPen *)contIsoPtr->isoPtr->activePenPtr;
         if (penPtr == NULL) {
             penPtr = elemPtr->activePenPtr;
         }
         if ((elemPtr->flags & ISOLINES) && (penPtr->traceWidth > 0)) {
-            DrawIsoline(graphPtr, drawable, elemPtr, isoPtr, penPtr);
+            DrawIsoline(graphPtr, drawable, elemPtr, contIsoPtr, penPtr);
         }
         if (penPtr->symbol.type != SYMBOL_NONE) {
-            DrawSymbols(graphPtr, drawable, isoPtr, penPtr);
+            DrawSymbols(graphPtr, drawable, contIsoPtr, penPtr);
         }
     }
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ScaleSymbol --
+ *
+ *      Returns the scaled size for the line element. Scaling depends upon
+ *      when the base line ranges for the element were set and the current
+ *      range of the graph.
+ *
+ * Results:
+ *      The new size of the symbol, after considering how much the graph
+ *      has been scaled, is returned.
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+ScaleSymbol(ContourElement *elemPtr, int normalSize)
+{
+    int maxSize;
+    double scale;
+    int newSize;
+
+    scale = 1.0;
+    if (elemPtr->scaleSymbols) {
+        double xRange, yRange;
+
+        xRange = (elemPtr->axes.x->max - elemPtr->axes.x->min);
+        yRange = (elemPtr->axes.y->max - elemPtr->axes.y->min);
+        if (elemPtr->flags & SCALE_SYMBOL) {
+            /* Save the ranges as a baseline for future scaling. */
+            elemPtr->xRange = xRange;
+            elemPtr->yRange = yRange;
+            elemPtr->flags &= ~SCALE_SYMBOL;
+        } else {
+            double xScale, yScale;
+
+            /* Scale the symbol by the smallest change in the X or Y axes */
+            xScale = elemPtr->xRange / xRange;
+            yScale = elemPtr->yRange / yRange;
+            scale = MIN(xScale, yScale);
+        }
+    }
+    newSize = ROUND(normalSize * scale);
+
+    /*
+     * Don't let the size of symbols go unbounded. Both X and Win32 drawing
+     * routines assume coordinates to be a signed short int.
+     */
+    maxSize = (int)MIN(elemPtr->obj.graphPtr->hRange, 
+                       elemPtr->obj.graphPtr->vRange);
+    if (newSize > maxSize) {
+        newSize = maxSize;
+    }
+
+    /* Make the symbol size odd so that its center is a single pixel. */
+    newSize |= 0x01;
+    return newSize;
 }
 
 /* PostScript generation procedures. */
@@ -4170,22 +3519,12 @@ DrawActiveProc(Graph *graphPtr, Drawable drawable, Element *basePtr)
  *---------------------------------------------------------------------------
  */
 static void
-GetSymbolPostScriptInfo(Blt_Ps ps, ContourElement *elemPtr, ContourPen *penPtr, 
-                        int size)
+GetSymbolPostScriptInfo(Blt_Ps ps, ContourPen *penPtr, double size)
 {
     XColor *outlineColor, *fillColor, *defaultColor;
 
-    /* Set line and foreground attributes */
-    outlineColor = penPtr->symbol.outlineColor;
-    fillColor    = penPtr->symbol.fillColor;
-    defaultColor = penPtr->traceColor;
+    defaultColor = GetSymbolColors(penPtr, &fillColor, &outlineColor);
 
-    if (fillColor == COLOR_DEFAULT) {
-        fillColor = defaultColor;
-    }
-    if (outlineColor == COLOR_DEFAULT) {
-        outlineColor = defaultColor;
-    }
     if (penPtr->symbol.type == SYMBOL_NONE) {
         Blt_Ps_XSetLineAttributes(ps, defaultColor, penPtr->traceWidth + 2,
                  &penPtr->traceDashes, CapButt, JoinMiter);
@@ -4193,25 +3532,12 @@ GetSymbolPostScriptInfo(Blt_Ps ps, ContourElement *elemPtr, ContourPen *penPtr,
         Blt_Ps_XSetLineWidth(ps, penPtr->symbol.outlineWidth);
         Blt_Ps_XSetDashes(ps, (Blt_Dashes *)NULL);
     }
-
     /*
-     * Build a PostScript procedure to draw the symbols.  For bitmaps,
-     * paint both the bitmap and its mask. Otherwise fill and stroke the
-     * path formed already.
+     * Build a PostScript procedure to draw the symbols. Otherwise fill and
+     * stroke the path already formed.
      */
-    Blt_Ps_Append(ps, "\n/DrawSymbolProc {\n");
-    if (penPtr->symbol.type != SYMBOL_NONE) {
-        if (fillColor != NULL) {
-            Blt_Ps_Append(ps, "  ");
-            Blt_Ps_XSetBackground(ps, fillColor);
-            Blt_Ps_Append(ps, "  gsave fill grestore\n");
-        }
-        if ((outlineColor != NULL) && (penPtr->symbol.outlineWidth > 0)) {
-            Blt_Ps_Append(ps, "  ");
-            Blt_Ps_XSetForeground(ps, outlineColor);
-            Blt_Ps_Append(ps, "  stroke\n");
-        }
-    }
+    Blt_Ps_Append(ps, "\n/Sy {\n");
+    Blt_Graph_SymbolToPostScript(ps, &penPtr->symbol, size);
     Blt_Ps_Append(ps, "} def\n\n");
 }
 
@@ -4219,8 +3545,8 @@ static void
 SetLineAttributes(Blt_Ps ps, ContourPen *penPtr)
 {
     /* Set the attributes of the line (color, dashes, linewidth) */
-    Blt_Ps_XSetLineAttributes(ps, penPtr->traceColor,
-        penPtr->traceWidth, &penPtr->traceDashes, CapButt, JoinMiter);
+    Blt_Ps_XSetLineAttributes(ps, penPtr->traceColor, penPtr->traceWidth,
+                              &penPtr->traceDashes, CapButt, JoinMiter);
     if ((LineIsDashed(penPtr->traceDashes)) && 
         (penPtr->traceOffColor != NULL)) {
         Blt_Ps_Append(ps, "/DashesProc {\n  gsave\n    ");
@@ -4271,7 +3597,7 @@ HullToPostScript(Graph *graphPtr, Blt_Ps ps, ContourElement *elemPtr)
 {
     Blt_ChainLink link;
 
-    for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL;
+    for (link = Blt_Chain_FirstLink(elemPtr->hullTraces); link != NULL;
          link = Blt_Chain_NextLink(link)) {
         Trace *tracePtr;
         
@@ -4322,7 +3648,7 @@ TrianglesToPostScript(Graph *graphPtr, Blt_Ps ps, ContourElement *elemPtr,
     int i;
     Blt_Pixel color;
     
-    Blt_GraphExtents(elemPtr, &exts);
+    Blt_Graph_Extents(elemPtr, &exts);
     w = (exts.right  - exts.left) + 1;
     h = (exts.bottom - exts.top)  + 1;
     if (elemPtr->picture != NULL) {
@@ -4340,7 +3666,17 @@ TrianglesToPostScript(Graph *graphPtr, Blt_Ps ps, ContourElement *elemPtr,
         DrawTriangle(elemPtr, elemPtr->picture, elemPtr->triangles + i, x, y);
     }
     /* Create a clip path from the hull and draw the picture */
-    Blt_Ps_DrawPicture(ps, elemPtr->picture, exts.left, exts.top);
+    Blt_Ps_Format(ps,
+                  "%% Draw triangle fill\n");
+    Blt_Ps_Format(ps,
+                  "gsave\n"
+                  "  %g %g translate\n"
+                  "  %d %d scale\n",
+                  exts.left, exts.top + h,
+                  w, -h);
+    Blt_Ps_DrawPicture(ps, elemPtr->picture);
+    Blt_Ps_Format(ps,
+                  "grestore\n");
 }
 
 /*
@@ -4390,50 +3726,29 @@ MeshToPostScript(Graph *graphPtr, Blt_Ps ps, ContourElement *elemPtr)
  *---------------------------------------------------------------------------
  */
 static void
-SymbolToPostScriptProc(
-    Graph *graphPtr,                    /* Graph widget record */
-    Blt_Ps ps,
-    Element *basePtr,                   /* Line element information */
-    double x, double y,                 /* Center position of symbol */
-    int size)                           /* Size of element */
+SymbolToPostScriptProc(Blt_Ps ps, double x, double y, Pen *basePenPtr, int size)
 {
-    ContourElement *elemPtr = (ContourElement *)basePtr;
-    ContourPen *penPtr;
+    ContourPen *penPtr = (ContourPen *)basePenPtr;
     double symbolSize;
-    static const char *symbolMacros[] =
-    {
-        "Li", "Sq", "Ci", "Di", "Pl", "Cr", "Sp", "Sc", "Tr", "Ar", "Bm", 
-        (char *)NULL,
-    };
 
-    penPtr = PEN(elemPtr);
-    GetSymbolPostScriptInfo(ps, elemPtr, penPtr, size);
-
-    symbolSize = (double)size;
-    switch (penPtr->symbol.type) {
-    case SYMBOL_SQUARE:
-    case SYMBOL_CROSS:
-    case SYMBOL_PLUS:
-    case SYMBOL_SCROSS:
-    case SYMBOL_SPLUS:
-        symbolSize = (double)ROUND(size * S_RATIO);
-        break;
-    case SYMBOL_TRIANGLE:
-    case SYMBOL_ARROW:
-        symbolSize = (double)ROUND(size * 0.7);
-        break;
-    case SYMBOL_DIAMOND:
-        symbolSize = (double)ROUND(size * M_SQRT1_2);
-        break;
-
-    default:
-        break;
+    if (penPtr->traceWidth > 0) {
+        SetLineAttributes(ps, penPtr);
+        Blt_Ps_Append(ps, "% start symbolline\n");
+        Blt_Ps_Append(ps, "newpath\n");
+        Blt_Ps_Format(ps, "  %g %g moveto %g %g lineto\n", 
+                      x - size, y, x + size, y);
+        Blt_Ps_Append(ps, "DashesProc stroke\n");
+        Blt_Ps_Append(ps, "% end segments\n");
     }
-
-    Blt_Ps_Format(ps, "%g %g %g %s\n", x, y, symbolSize, 
-                  symbolMacros[penPtr->symbol.type]);
+    symbolSize = (double)size;
+    GetSymbolPostScriptInfo(ps, penPtr, symbolSize);
+    Blt_Ps_Format(ps,
+                  "gsave\n"
+                  "  %g %g translate\n"
+                  "  Sy\n"
+                  "grestore\n",
+                  x, y);
 }
-
 
 /*
  *---------------------------------------------------------------------------
@@ -4449,22 +3764,19 @@ SymbolToPostScriptProc(
  */
 static void
 IsolineToPostScript(Graph *graphPtr, Blt_Ps ps, ContourElement *elemPtr,
-                    Isoline *isoPtr, ContourPen *penPtr)
+                    ContourIsoline *isoPtr, ContourPen *penPtr)
 {
     IsolineSegment *s;
-    XColor *colorPtr;
 
     SetLineAttributes(ps, penPtr);
-    colorPtr = NULL;
-    if (penPtr->traceColor == COLOR_PALETTE) {
-        if (colorPtr == NULL) {
-            XColor xc;
+    if (elemPtr->flags & PALETTE) {
+        XColor xc;
+        XColor *colorPtr;
 
-            xc.red   = mul257(isoPtr->paletteColor.Red);
-            xc.green = mul257(isoPtr->paletteColor.Green);
-            xc.blue  = mul257(isoPtr->paletteColor.Blue);
-            colorPtr = Tk_GetColorByValue(graphPtr->tkwin, &xc);
-        }
+        xc.red   = mul257(isoPtr->paletteColor.Red);
+        xc.green = mul257(isoPtr->paletteColor.Green);
+        xc.blue  = mul257(isoPtr->paletteColor.Blue);
+        colorPtr = Tk_GetColorByValue(graphPtr->tkwin, &xc);
         /* Temporarily set the color from the interpolated value. */
         Blt_Ps_XSetForeground(ps, colorPtr);
     } 
@@ -4481,7 +3793,7 @@ IsolineToPostScript(Graph *graphPtr, Blt_Ps ps, ContourElement *elemPtr,
 /*
  *---------------------------------------------------------------------------
  *
- * SymbolsToPostScript --
+ * SymbolsToPostScriptProc --
  *
  *      Draw a symbol centered at the given x,y window coordinate based
  *      upon the element symbol type and size.
@@ -4496,53 +3808,40 @@ IsolineToPostScript(Graph *graphPtr, Blt_Ps ps, ContourElement *elemPtr,
  *---------------------------------------------------------------------------
  */
 static void
-SymbolsToPostScript(Graph *graphPtr, Blt_Ps ps, Isoline *isoPtr,
-                    ContourPen *penPtr)
+SymbolsToPostScriptProc(Blt_Ps ps, ContourIsoline *isoPtr, ContourPen *penPtr)
 {
-#ifdef notdef
-    TracePoint *p;
-    Trace *tracePtr;
+    Blt_ChainLink link;
     double size;
-    static const char *symbolMacros[] =
-    {
-        "Li", "Sq", "Ci", "Di", "Pl", "Cr", "Sp", "Sc", "Tr", "Ar", "Bm", 
-        (char *)NULL,
-    };
-    tracePtr = isoPtr->tracePtr;
-    GetSymbolPostScriptInfo(ps, tracePtr->elemPtr, penPtr, 
-            tracePtr->symbolSize);
-    size = (double)tracePtr->symbolSize;
-    switch (penPtr->symbol.type) {
-    case SYMBOL_SQUARE:
-    case SYMBOL_CROSS:
-    case SYMBOL_PLUS:
-    case SYMBOL_SCROSS:
-    case SYMBOL_SPLUS:
-        size = (double)ROUND(size * S_RATIO);
-        break;
-    case SYMBOL_TRIANGLE:
-    case SYMBOL_ARROW:
-        size = (double)ROUND(size * 0.7);
-        break;
-    case SYMBOL_DIAMOND:
-        size = (double)ROUND(size * M_SQRT1_2);
-        break;
+    int symbolSize;
+    ContourElement *elemPtr;
 
-    default:
-        break;
+    elemPtr = (ContourElement *)isoPtr->elemPtr;
+    if (elemPtr->scaleSymbols) {
+        symbolSize = ScaleSymbol(elemPtr, penPtr->symbol.size);
+    } else {
+        symbolSize = penPtr->symbol.size;
     }
-    tracePtr->drawFlags |= KNOT;
-    if (tracePtr->elemPtr->reqMaxSymbols > 0) {
+    size = (double)symbolSize;
+    GetSymbolPostScriptInfo(ps, penPtr, size);
+    for (link = Blt_Chain_FirstLink(isoPtr->traces); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        Trace *tracePtr;
+        TracePoint *p;
+        
+        tracePtr = Blt_Chain_GetValue(link);
         tracePtr->drawFlags |= SYMBOL;
-    }
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
+        for (p = tracePtr->head; p != NULL; p = p->next) {
+            if (!DRAWN(tracePtr, p->flags)) {
+                continue;
+            }
+            Blt_Ps_Format(ps,
+                          "gsave\n"
+                          "  %g %g translate\n"
+                          "  Sy\n"
+                          "grestore\n",
+                          p->x, p->y, size);
         }
-        Blt_Ps_Format(ps, "%g %g %g %s\n", p->x, p->y, size, 
-                symbolMacros[penPtr->symbol.type]);
     }
-#endif
 }
 
 #ifdef notdef
@@ -4629,29 +3928,28 @@ static void
 NormalToPostScriptProc(Graph *graphPtr, Blt_Ps ps, Element *basePtr)
 {
     ContourElement *elemPtr = (ContourElement *)basePtr;
-    Blt_HashEntry *hPtr;
-    Blt_HashSearch iter;
+    Blt_ChainLink link;
 
     MeshToPostScript(graphPtr, ps, elemPtr);
-    for (hPtr = Blt_FirstHashEntry(&elemPtr->isoTable, &iter); hPtr != NULL;
-         hPtr = Blt_NextHashEntry(&iter)) {
-        Isoline *isoPtr;
+    for (link = Blt_Chain_FirstLink(elemPtr->isolines); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        ContourIsoline *contIsoPtr;
         ContourPen *penPtr;
         
-        isoPtr = Blt_GetHashValue(hPtr);
-        if (isoPtr->flags & HIDDEN) {
+        contIsoPtr = Blt_Chain_GetValue(link);
+        if (contIsoPtr->flags & HIDDEN) {
             continue;                   /* Don't draw this isoline. */
         }
-        penPtr = (ContourPen *)isoPtr->penPtr;
+        penPtr = (ContourPen *)contIsoPtr->isoPtr->penPtr;
         if (penPtr == NULL) {
             penPtr = elemPtr->penPtr;
         }
         if (elemPtr->flags & ISOLINES) {
-            IsolineToPostScript(graphPtr, ps, elemPtr, isoPtr, penPtr);
+            IsolineToPostScript(graphPtr, ps, elemPtr, contIsoPtr, penPtr);
         }
         if (penPtr->symbol.type != SYMBOL_NONE) {
-            SymbolsToPostScript(graphPtr, ps, isoPtr, penPtr);
         }
+            SymbolsToPostScriptProc(ps, contIsoPtr, penPtr);
     }
 }
 
@@ -4672,7 +3970,7 @@ GetDistance(double x, double y, Segment2d *segPtr)
 
 
 void
-Blt_ContourCutline(Element *basePtr, Segment2d *cutlinePtr, 
+Blt_Graph_ContourCutline(Element *basePtr, Segment2d *cutlinePtr, 
                    Blt_Vector *xVectorPtr, Blt_Vector *yVectorPtr)
 {
     ContourElement *elemPtr = (ContourElement *)basePtr;
@@ -4934,7 +4232,7 @@ InitRenderer(ContourElement *elemPtr, Triangle *t, TriangleRenderer *renPtr)
     bbox.top    = MIN3(v1->y, v2->y, v3->y);
     bbox.bottom = MAX3(v1->y, v2->y, v3->y);
 
-    Blt_GraphExtents(elemPtr, &exts);
+    Blt_Graph_Extents(elemPtr, &exts);
     /* Do a quick minmax test on the bounding box with the plot area. */
     if ((bbox.right < exts.left) || (bbox.bottom < exts.top) ||
         (bbox.top > exts.bottom) || (bbox.left > exts.right)) {
@@ -5217,7 +4515,7 @@ InitRenderer(ContourElement *elemPtr, Triangle *t, TriangleRenderer *renPtr)
     bbox.top    = MIN3(v1->y, v2->y, v3->y);
     bbox.bottom = MAX3(v1->y, v2->y, v3->y);
 
-    Blt_GraphExtents(elemPtr, &exts);
+    Blt_Graph_Extents(elemPtr, &exts);
     /* Do a quick minmax test on the bounding box with the plot area. */
     if ((bbox.right < exts.left) || (bbox.bottom < exts.top) ||
         (bbox.top > exts.bottom) || (bbox.left > exts.right)) {
@@ -5380,17 +4678,17 @@ DrawTriangle(ContourElement *elemPtr, Pict *destPtr, Triangle *t, int xoff,
 #endif
 
 Pen *
-Blt_CreateContourPen(Graph *graphPtr, ClassId id, Blt_HashEntry *hPtr)
+Blt_Graph_CreateContourPen(Graph *graphPtr, unsigned int id, Blt_HashEntry *hPtr)
 {
     ContourPen *penPtr;
 
     penPtr = Blt_AssertCalloc(1, sizeof(ContourPen));
-    penPtr->name = Blt_GetHashKey(&graphPtr->penTable, hPtr);
-    penPtr->classId = id;
-    penPtr->graphPtr = graphPtr;
+    penPtr->obj.name = Blt_GetHashKey(&graphPtr->penTable, hPtr);
+    penPtr->obj.classId = id;
+    penPtr->obj.graphPtr = graphPtr;
     penPtr->hashPtr = hPtr;
     InitPen(penPtr);
-    if (strcmp(penPtr->name, "activeIsoline") == 0) {
+    if (strcmp(penPtr->obj.name, "activeIsoline") == 0) {
         penPtr->flags = ACTIVE_PEN;
         penPtr->symbol.type = SYMBOL_CIRCLE;
     }
@@ -5401,7 +4699,7 @@ Blt_CreateContourPen(Graph *graphPtr, ClassId id, Blt_HashEntry *hPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_ContourElement --
+ * Blt_Graph_ContourElement --
  *
  *      Allocate memory and initialize methods for the new contour element.
  *
@@ -5415,7 +4713,6 @@ Blt_CreateContourPen(Graph *graphPtr, ClassId id, Blt_HashEntry *hPtr)
  */
 static ElementProcs contourProcs =
 {
-    NearestProc,
     ConfigureProc,
     DestroyProc,
     DrawActiveProc,
@@ -5424,14 +4721,22 @@ static ElementProcs contourProcs =
     ExtentsProc,
     NULL,                               /* Find the points within the search
                                          * radius. */
+    MapProc,
+    NearestProc,
+
     ActiveToPostScriptProc,
     NormalToPostScriptProc,
     SymbolToPostScriptProc,
-    MapProc,
+    ActiveToPdfProc,
+    NormalToPdfProc,
+    SymbolToPdfProc,
+    ActiveToSvgProc,
+    NormalToSvgProc,
+    SymbolToSvgProc,
 };
 
 Element *
-Blt_ContourElement(Graph *graphPtr, ClassId classId, Blt_HashEntry *hPtr)
+Blt_Graph_ContourElement(Graph *graphPtr, ClassId classId, Blt_HashEntry *hPtr)
 {
     ContourElement *elemPtr;
 
@@ -5439,23 +4744,1010 @@ Blt_ContourElement(Graph *graphPtr, ClassId classId, Blt_HashEntry *hPtr)
     elemPtr->procsPtr = &contourProcs;
     elemPtr->configSpecs = contourSpecs;
     elemPtr->obj.name = Blt_GetHashKey(&graphPtr->elements.nameTable, hPtr);
-    Blt_GraphSetObjectClass(&elemPtr->obj, classId);
+    Blt_Graph_SetObjectClass(&elemPtr->obj, classId);
     elemPtr->obj.graphPtr = graphPtr;
     /* By default an element's name and label are the same. */
     elemPtr->label = Blt_AssertStrdup(elemPtr->obj.name);
-    elemPtr->legendRelief = TK_RELIEF_FLAT;
     elemPtr->builtinPenPtr = &elemPtr->builtinPen;
     InitPen(elemPtr->builtinPenPtr);
-    elemPtr->builtinPenPtr->graphPtr = graphPtr;
-    elemPtr->builtinPenPtr->classId = classId;
+    elemPtr->builtinPenPtr->obj.graphPtr = graphPtr;
+    elemPtr->builtinPenPtr->obj.classId = classId;
     elemPtr->penPtr = elemPtr->builtinPenPtr;
     elemPtr->hashPtr = hPtr;
     elemPtr->boundaryPenPtr = &elemPtr->builtinPen;
     elemPtr->flags |= COLORMAP | ISOLINES | TRIANGLES;
     elemPtr->opacity = 100.0;
+    elemPtr->isolines = Blt_Chain_Create();
+    elemPtr->hullTraces = Blt_Chain_Create();
     Blt_SetHashValue(hPtr, elemPtr);
-    Blt_InitHashTable(&elemPtr->isoTable, BLT_ONE_WORD_KEYS);
     elemPtr->painter = Blt_GetPainter(graphPtr->tkwin, 1.0);
     return (Element *)elemPtr;
 }
 
+
+/* PDF generation procedures. */
+
+static void
+PdfSetLineAttributes(Blt_Pdf pdf, ContourPen *penPtr)
+{
+    /* Set the attributes of the line (color, dashes, linewidth) */
+    Blt_Pdf_XSetLineAttributes(pdf, penPtr->traceColor,
+        penPtr->traceWidth, &penPtr->traceDashes, CapButt, JoinMiter);
+}
+
+static void
+PolylineToPdf(Blt_Pdf pdf, Trace *tracePtr, ContourPen *penPtr)
+{
+    Point2d *points;
+    TracePoint *p;
+    size_t count;
+
+    PdfSetLineAttributes(pdf, penPtr);
+    points = Blt_AssertMalloc(tracePtr->numPoints * sizeof(Point2d));
+    count = 0;
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        points[count].x = p->x;
+        points[count].y = p->y;
+        count++;
+    }
+    Blt_Pdf_DrawPolyline(pdf, count, points);
+    Blt_Pdf_Append(pdf,
+                   "  s\n");
+    Blt_Free(points);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * HullToPdf --
+ *
+ *      Draws the convex hull representing the boundary of the mesh.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+HullToPdf(Graph *graphPtr, Blt_Pdf pdf, ContourElement *elemPtr)
+{
+    Blt_ChainLink link;
+
+    for (link = Blt_Chain_FirstLink(elemPtr->hullTraces); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        Trace *tracePtr;
+        
+        tracePtr = Blt_Chain_GetValue(link);
+        PolylineToPdf(pdf, tracePtr, elemPtr->boundaryPenPtr);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * WireframeToPdf --
+ *
+ *      Draws the segments forming of the mesh grid.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+WireframeToPdf(Graph *graphPtr, Blt_Pdf pdf, ContourElement *elemPtr,
+                      ContourPen *penPtr)
+{
+    Blt_Pdf_XSetLineAttributes(pdf, elemPtr->meshColor, elemPtr->meshWidth + 2,
+                 &elemPtr->meshDashes, CapButt, JoinRound);
+    Blt_Pdf_DrawSegments2d(pdf, elemPtr->numWires, elemPtr->wires);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TrianglesToPdf --
+ *
+ *      Draws the triangles forming of the colormap of the mesh.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+TrianglesToPdf(Graph *graphPtr, Blt_Pdf pdf, ContourElement *elemPtr,
+                      ContourPen *penPtr)
+{
+    Region2d exts;
+    int x, y, w, h;
+    int i, id;
+    Blt_Picture picture;
+    
+    Blt_Graph_Extents(elemPtr, &exts);
+    w = (exts.right  - exts.left) + 1;
+    h = (exts.bottom - exts.top)  + 1;
+
+    picture = Blt_CreatePicture(w, h);
+    Blt_BlankPicture(picture, 0x0);
+    Blt_Picture_SetDisposalFlag(picture);
+    x = exts.left, y = exts.top;
+    for (i = 0; i < elemPtr->numTriangles; i++) {
+        DrawTriangle(elemPtr, picture, elemPtr->triangles + i, x, y);
+    }
+    id = Blt_Pdf_GetPicture(pdf, picture);
+    Blt_Pdf_Format(pdf, "%% Element \"%s\" triangles\n", elemPtr->obj.name);
+    Blt_Pdf_Append(pdf, "  q    % Begin image\n");
+#if 0
+    Blt_Pdf_Format(pdf,
+                   "    0 0 0 rg\n"
+                   "    %d %d %d %d re\n"
+                   "    f\n",
+                   x, y, w, h);
+#endif
+    Blt_Pdf_Format(pdf,
+                   "    %d 0 0 %d %d %d cm\n"
+                   "    /Im%d Do\n",
+                   w, -h, x, y + h, id);
+    Blt_Pdf_Append(pdf, "  Q    % End image\n");
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * MeshToPdf --
+ *
+ *      Draws the mesh of contour.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+MeshToPdf(Graph *graphPtr, Blt_Pdf pdf, ContourElement *elemPtr)
+{
+    ContourPen *penPtr;
+
+    penPtr = PEN(elemPtr);
+    if (elemPtr->flags & COLORMAP) {
+        TrianglesToPdf(graphPtr, pdf, elemPtr, penPtr);
+    }
+    if (elemPtr->flags & WIREFRAME) {
+        WireframeToPdf(graphPtr, pdf, elemPtr, penPtr);
+    }
+    if (elemPtr->flags & BOUNDARY) {
+        HullToPdf(graphPtr, pdf, elemPtr);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * SymbolToPdfProc --
+ *
+ *      Print a symbol centered at the given x,y coordinate based
+ *      upon the element symbol type and size.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+SymbolToPdfProc(Blt_Pdf pdf, double x, double y, Pen *basePenPtr, int size)             
+{
+    ContourPen *penPtr = (ContourPen *)basePenPtr;
+    
+    if (penPtr->traceWidth > 0) {
+        /* Add the sample trace line to sit underneath the symbol. */
+        Blt_Pdf_SetStrokeColor(pdf, penPtr->traceColor);
+        Blt_Pdf_XSetLineWidth(pdf, penPtr->symbol.outlineWidth);
+        Blt_Pdf_XSetDashes(pdf, &penPtr->traceDashes);
+        Blt_Pdf_Format(pdf,
+                       "  %g %g m %g %g l s\n",
+                       x - size, y, x + size, y);
+    }
+    Blt_Graph_SymbolToPdf(pdf, &penPtr->symbol, x, y, (double)size);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * IsolineToPdf --
+ *
+ *      Draws each isolines as one or more polylines.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+IsolineToPdf(Graph *graphPtr, Blt_Pdf pdf, ContourElement *elemPtr,
+                    ContourIsoline *isoPtr, ContourPen *penPtr)
+{
+    IsolineSegment *s;
+
+    PdfSetLineAttributes(pdf, penPtr);
+    if (elemPtr->flags & PALETTE) {
+        XColor *colorPtr;
+        XColor xc;
+        
+        xc.red   = mul257(isoPtr->paletteColor.Red);
+        xc.green = mul257(isoPtr->paletteColor.Green);
+        xc.blue  = mul257(isoPtr->paletteColor.Blue);
+        colorPtr = Tk_GetColorByValue(graphPtr->tkwin, &xc);
+        /* Temporarily set the color from the interpolated value. */
+        Blt_Pdf_SetStrokeColor(pdf, colorPtr);
+    } 
+    Blt_Pdf_Append(pdf, "% start segments\n");
+    for (s = isoPtr->segments; s != NULL; s = s->next) {
+        Blt_Pdf_Format(pdf, "  %g %g m %g %g l\n", 
+                s->x1, s->y1, s->x2, s->y2);
+        Blt_Pdf_Append(pdf, "  s\n");
+    }
+    Blt_Pdf_Append(pdf, "% end segments\n");
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * GetSymbolPdfInfo --
+ *
+ *      Set up the PDF environment with the colors and attributes
+ *      needed to draw the symbols of the element.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+SymbolInfoToPdf(Blt_Pdf pdf, ContourPen *penPtr, int size)
+{
+    if (penPtr->symbol.type == SYMBOL_NONE) {
+        return;
+    }
+    if (penPtr->symbol.type == SYMBOL_NONE) {
+        Blt_Pdf_XSetLineAttributes(pdf, penPtr->traceColor,
+                penPtr->traceWidth + 2, &penPtr->traceDashes, CapButt,
+                JoinMiter);
+    } else {
+        Blt_Pdf_XSetLineWidth(pdf, penPtr->symbol.outlineWidth);
+        Blt_Pdf_XSetDashes(pdf, (Blt_Dashes *)NULL);
+    }
+
+    if (penPtr->symbol.fillColor != NULL) {
+        Blt_Pdf_SetFillColor(pdf, penPtr->symbol.fillColor);
+    }
+    if ((penPtr->symbol.outlineColor != NULL) &&
+        (penPtr->symbol.outlineWidth > 0)) {
+        Blt_Pdf_SetStrokeColor(pdf, penPtr->symbol.outlineColor);
+    }
+    if (penPtr->symbol.type == SYMBOL_IMAGE) {
+        Blt_Pdf_GetTkImage(pdf, penPtr->symbol.tkImage);
+    }
+}
+/*
+ *---------------------------------------------------------------------------
+ *
+ * SymbolsToPdf --
+ *
+ *      Draw a symbol centered at the given x,y window coordinate based upon
+ *      the element symbol type and size.
+ *
+ * Results:
+ *      None.
+ *
+ * Problems:
+ *      Most notable is the round-off errors generated when calculating the
+ *      centered position of the symbol.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+SymbolsToPdf(Blt_Pdf pdf, ContourIsoline *isoPtr, ContourPen *penPtr)
+{
+    Blt_ChainLink link;
+    int size;
+    Symbol *symbolPtr = &penPtr->symbol;
+    
+    if (isoPtr->elemPtr->scaleSymbols) {
+        size = ScaleSymbol((ContourElement *)isoPtr->elemPtr, symbolPtr->size);
+    } else {
+        size = symbolPtr->size;
+    }
+    SymbolInfoToPdf(pdf, penPtr, size);
+    for (link = Blt_Chain_FirstLink(isoPtr->traces); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        Trace *tracePtr;
+        TracePoint *p;
+        
+        tracePtr = Blt_Chain_GetValue(link);
+        for (p = tracePtr->head; p != NULL; p = p->next) {
+            if (!DRAWN(tracePtr, p->flags)) {
+                continue;
+            }
+            Blt_Graph_SymbolToPdf(pdf, &penPtr->symbol, (double)p->x,
+                                  (double)p->y, (double)size);
+        }
+    }
+}
+
+
+#ifdef notdef
+static void
+ValuesToPdf(Blt_Pdf pdf, Trace *tracePtr, ContourPen *penPtr)
+{
+    TracePoint *p;
+    const char *fmt;
+    Vertex *vertices;
+
+    fmt = penPtr->valueFormat;
+    if (fmt == NULL) {
+        fmt = "%g";
+    }
+    vertices = tracePtr->elemPtr->vertices;
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        double x, y;
+        char string[TCL_DOUBLE_SPACE * 2 + 2];
+
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        x = vertices[p->index].x;
+        y = vertices[p->index].y;
+        if (penPtr->valueFlags == SHOW_X) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, x); 
+        } else if (penPtr->valueFlags == SHOW_Y) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, y); 
+        } else if (penPtr->valueFlags == SHOW_BOTH) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, x);
+            strcat(string, ",");
+            Blt_FmtString(string + strlen(string), TCL_DOUBLE_SPACE, fmt, y);
+        }
+        Blt_Pdf_DrawText(pdf, string, &penPtr->valueStyle, p->x, p->y);
+    }
+}
+#endif
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ActiveToPdfProc --
+ *
+ *      Similar to the NormalToPdf procedure, generates Pdf
+ *      commands to display the contours representing the active contour
+ *      segments of the element.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      Pdf pen width, dashes, and color settings are changed.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static void
+ActiveToPdfProc(Graph *graphPtr, Blt_Pdf pdf, Element *basePtr)
+{
+    ContourElement *elemPtr = (ContourElement *)basePtr;
+    Blt_ChainLink link;
+
+    MeshToPdf(graphPtr, pdf, elemPtr);
+    for (link = Blt_Chain_FirstLink(elemPtr->isolines); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        ContourIsoline *contIsoPtr;
+        ContourPen *penPtr;
+        
+        contIsoPtr = Blt_Chain_GetValue(link);
+        if (contIsoPtr->flags & HIDDEN) {
+            continue;                   /* Don't draw this isoline. */
+        }
+        penPtr = (ContourPen *)contIsoPtr->isoPtr->activePenPtr;
+        if (penPtr == NULL) {
+            penPtr = elemPtr->activePenPtr;
+        }
+        if (elemPtr->flags & ISOLINES) {
+            IsolineToPdf(graphPtr, pdf, elemPtr, contIsoPtr, penPtr);
+        }
+        if (penPtr->symbol.type != SYMBOL_NONE) {
+            SymbolsToPdf(pdf, contIsoPtr, penPtr);
+        }
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * NormalToPdfProc --
+ *
+ *      Generates Pdf commands to form the mesh and isolines
+ *      representing the contour element.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      Pdf pen width, dashes, and color settings are changed.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static void
+NormalToPdfProc(Graph *graphPtr, Blt_Pdf pdf, Element *basePtr)
+{
+    ContourElement *elemPtr = (ContourElement *)basePtr;
+    Blt_ChainLink link;
+
+    MeshToPdf(graphPtr, pdf, elemPtr);
+    for (link = Blt_Chain_FirstLink(elemPtr->isolines); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        ContourIsoline *contIsoPtr;
+        ContourPen *penPtr;
+        
+        contIsoPtr = Blt_Chain_GetValue(link);
+        if (contIsoPtr->flags & HIDDEN) {
+            continue;                   /* Don't draw this isoline. */
+        }
+        penPtr = (ContourPen *)contIsoPtr->isoPtr->penPtr;
+        if (penPtr == NULL) {
+            penPtr = elemPtr->penPtr;
+        }
+        if (elemPtr->flags & ISOLINES) {
+            IsolineToPdf(graphPtr, pdf, elemPtr, contIsoPtr, penPtr);
+        }
+        if (penPtr->symbol.type != SYMBOL_NONE) {
+            SymbolsToPdf(pdf, contIsoPtr, penPtr);
+        }
+    }
+}
+
+/* SVG generation procedures. */
+
+static void
+SvgSetLineAttributes(Blt_Svg svg, ContourPen *penPtr)
+{
+    /* Set the attributes of the line (color, dashes, linewidth) */
+    Blt_Svg_XSetLineAttributes(svg, penPtr->traceColor,
+        penPtr->traceWidth, &penPtr->traceDashes, CapButt, JoinMiter);
+}
+
+static void
+PolylineToSvg(Blt_Svg svg, Trace *tracePtr, ContourPen *penPtr)
+{
+    Point2d *points;
+    TracePoint *p;
+    size_t count;
+
+    points = Blt_AssertMalloc(tracePtr->numPoints * sizeof(Point2d));
+    count = 0;
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        points[count].x = p->x;
+        points[count].y = p->y;
+        count++;
+    }
+    SvgSetLineAttributes(svg, penPtr);
+    Blt_Svg_Polyline(svg, count, points);
+    Blt_Free(points);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * HullToSvg --
+ *
+ *      Draws the convex hull representing the boundary of the mesh.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+HullToSvg(Graph *graphPtr, Blt_Svg svg, ContourElement *elemPtr)
+{
+    Blt_ChainLink link;
+
+    for (link = Blt_Chain_FirstLink(elemPtr->hullTraces); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        Trace *tracePtr;
+        
+        tracePtr = Blt_Chain_GetValue(link);
+        PolylineToSvg(svg, tracePtr, elemPtr->boundaryPenPtr);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * WireframeToSvg --
+ *
+ *      Draws the segments forming of the mesh grid.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+WireframeToSvg(Graph *graphPtr, Blt_Svg svg, ContourElement *elemPtr,
+                      ContourPen *penPtr)
+{
+    Blt_Svg_XSetLineAttributes(svg, elemPtr->meshColor, elemPtr->meshWidth + 2,
+                 &elemPtr->meshDashes, CapButt, JoinRound);
+    Blt_Svg_DrawSegments2d(svg, elemPtr->numWires, elemPtr->wires);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TrianglesToSvg --
+ *
+ *      Draws the triangles forming of the colormap of the mesh.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+TrianglesToSvg(Graph *graphPtr, Blt_Svg svg, ContourElement *elemPtr,
+                      ContourPen *penPtr)
+{
+    Region2d exts;
+    int x, y, w, h;
+    int i;
+    Blt_Picture picture;
+    
+    Blt_Graph_Extents(elemPtr, &exts);
+    w = (exts.right  - exts.left) + 1;
+    h = (exts.bottom - exts.top)  + 1;
+
+    picture = Blt_CreatePicture(w, h);
+    Blt_BlankPicture(picture, 0x0);
+    Blt_Picture_SetDisposalFlag(picture);
+    x = exts.left, y = exts.top;
+    for (i = 0; i < elemPtr->numTriangles; i++) {
+        DrawTriangle(elemPtr, picture, elemPtr->triangles + i, x, y);
+    }
+    Blt_Svg_Format(svg,
+                   "<!-- Element \"%s\" triangles -->\n"
+                   "<g transform=\"translate(%d,%d)\">\n",
+                   elemPtr->obj.name, x, y);
+    Blt_Svg_DrawPicture(svg, picture);
+    Blt_Svg_Format(svg,
+                   "</g>\n");
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * MeshToSvg --
+ *
+ *      Draws the mesh of contour.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+MeshToSvg(Graph *graphPtr, Blt_Svg svg, ContourElement *elemPtr)
+{
+    ContourPen *penPtr;
+
+    penPtr = PEN(elemPtr);
+    if (elemPtr->flags & COLORMAP) {
+        TrianglesToSvg(graphPtr, svg, elemPtr, penPtr);
+    }
+    if (elemPtr->flags & WIREFRAME) {
+        WireframeToSvg(graphPtr, svg, elemPtr, penPtr);
+    }
+    if (elemPtr->flags & BOUNDARY) {
+        HullToSvg(graphPtr, svg, elemPtr);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * SymbolToSvgProc --
+ *
+ *      Print a symbol centered at the given x,y coordinate based
+ *      upon the element symbol type and size.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+SymbolToSvgProc(Blt_Svg svg, double x, double y, Pen *basePenPtr, int size)             
+{
+    ContourPen *penPtr = (ContourPen *)basePenPtr;
+    double symbolSize;
+    
+    symbolSize = size;
+    if (penPtr->traceWidth > 0) {
+        /* Add the sample trace line to sit underneath the symbol. */
+        Blt_Svg_SetStrokeColor(svg, penPtr->traceColor);
+        Blt_Svg_XSetLineWidth(svg, penPtr->symbol.outlineWidth);
+        Blt_Svg_XSetDashes(svg, &penPtr->traceDashes);
+        Blt_Svg_Line(svg, x - symbolSize, y, x + symbolSize, y);
+    }
+    Blt_Svg_Format(svg,
+                   "<g transform=\"translate(%g,%g)\">\n",
+                   x, y);
+    Blt_Graph_SymbolToSvg(svg, &penPtr->symbol, size);
+    Blt_Svg_Format(svg,
+                   "</g>\n");
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * IsolineToSvg --
+ *
+ *      Draws each isolines as one or more polylines.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+IsolineToSvg(Graph *graphPtr, Blt_Svg svg, ContourElement *elemPtr,
+                    ContourIsoline *isoPtr, ContourPen *penPtr)
+{
+    IsolineSegment *s;
+
+    SvgSetLineAttributes(svg, penPtr);
+    if (elemPtr->flags & PALETTE) {
+        XColor *colorPtr;
+        XColor xc;
+        
+        xc.red   = mul257(isoPtr->paletteColor.Red);
+        xc.green = mul257(isoPtr->paletteColor.Green);
+        xc.blue  = mul257(isoPtr->paletteColor.Blue);
+        colorPtr = Tk_GetColorByValue(graphPtr->tkwin, &xc);
+        /* Temporarily set the color from the interpolated value. */
+        Blt_Svg_SetStrokeColor(svg, colorPtr);
+    } 
+    Blt_Svg_Format(svg,
+                   "<path\n"
+                   "  d=\"\n");
+    for (s = isoPtr->segments; s != NULL; s = s->next) {
+        Blt_Svg_Format(svg,
+                       "\nM %g %g L %g %g", 
+                       s->x1, s->y1, s->x2, s->y2);
+    }
+    Blt_Svg_Format(svg,
+                   "\"\n"
+                   "%s\n"
+                   "/>",
+                   Blt_Svg_GetAttributes(svg));
+    Blt_Svg_ResetAttributes(svg);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * GetSymbolSvgInfo --
+ *
+ *      Defines a line symbol "Ls#" that include all attributes.  
+ *
+ * Results:
+ *      Returns the unique id of the line symbol.
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+SymbolInfoToSvg(Blt_Svg svg, ContourPen *penPtr, int size)
+{
+    int id;
+    
+    if (penPtr->symbol.type == SYMBOL_NONE) {
+        return -1;
+    }
+    Blt_Svg_Format(svg,
+                   "<defs>\n");
+    id = Blt_Svg_NextId(svg);
+    Blt_Svg_FormatAttribute(svg, "  id=\"Ls%d\"\n", id);
+    Blt_Graph_SymbolToSvg(svg, &penPtr->symbol, size);
+    Blt_Svg_Format(svg,
+                   "</defs>\n");
+    return id;
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * SymbolsToSvg --
+ *
+ *      Draw a symbol centered at the given x,y window coordinate based upon
+ *      the element symbol type and size.
+ *
+ * Results:
+ *      None.
+ *
+ * Problems:
+ *      Most notable is the round-off errors generated when calculating the
+ *      centered position of the symbol.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+SymbolsToSvg(Blt_Svg svg, ContourIsoline *isoPtr, ContourPen *penPtr)
+{
+    Blt_ChainLink link;
+    int size;
+    Symbol *symbolPtr = &penPtr->symbol;
+    int id;
+    
+    if (isoPtr->elemPtr->scaleSymbols) {
+        size = ScaleSymbol((ContourElement *)isoPtr->elemPtr, symbolPtr->size);
+    } else {
+        size = symbolPtr->size;
+    }
+
+    /* Define how to draw the symbol.  */
+    id = SymbolInfoToSvg(svg, penPtr, size);
+
+    for (link = Blt_Chain_FirstLink(isoPtr->traces); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        Trace *tracePtr;
+        TracePoint *p;
+        
+        tracePtr = Blt_Chain_GetValue(link);
+        for (p = tracePtr->head; p != NULL; p = p->next) {
+            if (!DRAWN(tracePtr, p->flags)) {
+                continue;
+            }
+            /* Use the definition at the specific coordinate. */
+            Blt_Svg_Format(svg,
+                           "<use href=\"#Ls%d\" x=\"%g\" y=\"%g\"/>\n",
+                           id, p->x, p->y);
+        }
+    }
+}
+
+
+#ifdef notdef
+static void
+ValuesToSvg(Blt_Svg svg, Trace *tracePtr, ContourPen *penPtr)
+{
+    TracePoint *p;
+    const char *fmt;
+    Vertex *vertices;
+
+    fmt = penPtr->valueFormat;
+    if (fmt == NULL) {
+        fmt = "%g";
+    }
+    vertices = tracePtr->elemPtr->vertices;
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        double x, y;
+        char string[TCL_DOUBLE_SPACE * 2 + 2];
+
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        x = vertices[p->index].x;
+        y = vertices[p->index].y;
+        if (penPtr->valueFlags == SHOW_X) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, x); 
+        } else if (penPtr->valueFlags == SHOW_Y) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, y); 
+        } else if (penPtr->valueFlags == SHOW_BOTH) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, x);
+            strcat(string, ",");
+            Blt_FmtString(string + strlen(string), TCL_DOUBLE_SPACE, fmt, y);
+        }
+        Blt_Svg_DrawText(svg, string, &penPtr->valueStyle, p->x, p->y);
+    }
+}
+#endif
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ActiveToSvgProc --
+ *
+ *      Similar to the NormalToSvg procedure, generates Svg
+ *      commands to display the contours representing the active contour
+ *      segments of the element.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      Svg pen width, dashes, and color settings are changed.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static void
+ActiveToSvgProc(Graph *graphPtr, Blt_Svg svg, Element *basePtr)
+{
+    ContourElement *elemPtr = (ContourElement *)basePtr;
+    Blt_ChainLink link;
+
+    MeshToSvg(graphPtr, svg, elemPtr);
+    for (link = Blt_Chain_FirstLink(elemPtr->isolines); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        ContourIsoline *contIsoPtr;
+        ContourPen *penPtr;
+        
+        contIsoPtr = Blt_Chain_GetValue(link);
+        if (contIsoPtr->flags & HIDDEN) {
+            continue;                   /* Don't draw this isoline. */
+        }
+        penPtr = (ContourPen *)contIsoPtr->isoPtr->activePenPtr;
+        if (penPtr == NULL) {
+            penPtr = elemPtr->activePenPtr;
+        }
+        if (elemPtr->flags & ISOLINES) {
+            IsolineToSvg(graphPtr, svg, elemPtr, contIsoPtr, penPtr);
+        }
+        if (penPtr->symbol.type != SYMBOL_NONE) {
+            SymbolsToSvg(svg, contIsoPtr, penPtr);
+        }
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * NormalToSvgProc --
+ *
+ *      Generates Svg commands to form the mesh and isolines
+ *      representing the contour element.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      Svg pen width, dashes, and color settings are changed.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static void
+NormalToSvgProc(Graph *graphPtr, Blt_Svg svg, Element *basePtr)
+{
+    ContourElement *elemPtr = (ContourElement *)basePtr;
+    Blt_ChainLink link;
+
+    MeshToSvg(graphPtr, svg, elemPtr);
+    for (link = Blt_Chain_FirstLink(elemPtr->isolines); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        ContourIsoline *contIsoPtr;
+        ContourPen *penPtr;
+        
+        contIsoPtr = Blt_Chain_GetValue(link);
+        if (contIsoPtr->flags & HIDDEN) {
+            continue;                   /* Don't draw this isoline. */
+        }
+        penPtr = (ContourPen *)contIsoPtr->isoPtr->penPtr;
+        if (penPtr == NULL) {
+            penPtr = elemPtr->penPtr;
+        }
+        if (elemPtr->flags & ISOLINES) {
+            IsolineToSvg(graphPtr, svg, elemPtr, contIsoPtr, penPtr);
+        }
+        if (penPtr->symbol.type != SYMBOL_NONE) {
+            SymbolsToSvg(svg, contIsoPtr, penPtr);
+        }
+    }
+}
+
+Blt_Chain
+Blt_Graph_GetIsolines(Graph *graphPtr, Element *basePtr)
+{
+    ContourElement *elemPtr = (ContourElement *)basePtr;
+    
+    return elemPtr->isolines;
+}
+
+Pen *
+Blt_Graph_GetPen(ClientData clientData)
+{
+    ContourIsoline *contIsoPtr = clientData;
+    
+    return (Pen *)contIsoPtr->isoPtr->penPtr;
+}
+
+const char *
+Blt_Graph_GetLabel(ClientData clientData)
+{
+    ContourIsoline *contIsoPtr = clientData;
+    
+    return contIsoPtr->isoPtr->label;
+}
+
+void
+Blt_Graph_NearestPoint(Graph *graphPtr, Element *basePtr,
+                       NearestElement *nearestPtr)
+{
+    Blt_ChainLink link;
+    ContourElement *elemPtr = (ContourElement *)basePtr;
+    
+    if (elemPtr->flags & (HIDDEN|MAP_PENDING)) {
+        return;
+    }
+    for (link = Blt_Chain_FirstLink(elemPtr->isolines); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        ContourIsoline *contIsoPtr;
+        IsolineSegment *s;
+        int i;
+        
+        contIsoPtr = Blt_Chain_GetValue(link);
+	if (contIsoPtr->isoPtr->flags & HIDDEN) {
+	    continue;
+	}
+        for (i = 0, s = contIsoPtr->segments; s != NULL; s = s->next, i++) {
+            double d1, d2;
+            
+            d1 = hypot(s->x1 - nearestPtr->x, s->y1 - nearestPtr->y);
+            d2 = hypot(s->x2 - nearestPtr->x, s->y2 - nearestPtr->y);
+#ifdef notdef
+            fprintf(stderr, "segment %d: x=%d, y=%d d1=%g d2=%g x1=%g y1=%g x2=%g y2=%g\n",
+                    i, nearestPtr->x, nearestPtr->y, d1, d2,
+                    s->x1, s->y1, s->x2, s->y2);
+#endif
+            if ((d1 < d2) && (d1 < nearestPtr->distance)) {
+                nearestPtr->index = i;
+                nearestPtr->distance = d1;
+                nearestPtr->item = contIsoPtr;
+                nearestPtr->value = contIsoPtr->relValue;
+                nearestPtr->point = Blt_Graph_InvMap2D(graphPtr, s->x1, s->y1,
+                                                       &elemPtr->axes);
+            } else if (d2 < nearestPtr->distance) {
+                nearestPtr->index = i;
+                nearestPtr->distance = d2;
+                nearestPtr->item = contIsoPtr->isoPtr;
+                nearestPtr->value = contIsoPtr->relValue;
+                nearestPtr->point = Blt_Graph_InvMap2D(graphPtr, s->x2, s->y2,
+                                                       &elemPtr->axes);
+            }
+        }
+    }
+}
+
+void
+Blt_Graph_NearestSegment(Graph *graphPtr, Element *basePtr,
+                         NearestElement *nearestPtr)
+{
+    Blt_ChainLink link;
+    ContourElement *elemPtr = (ContourElement *)basePtr;
+
+    if (elemPtr->flags & (HIDDEN|MAP_PENDING)) {
+        return;
+    }
+    for (link = Blt_Chain_FirstLink(elemPtr->isolines); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        ContourIsoline *contIsoPtr;
+        IsolineSegment *s;
+        int i;
+        
+        contIsoPtr = Blt_Chain_GetValue(link);
+	if (contIsoPtr->isoPtr->flags & HIDDEN) {
+	    continue;
+	}
+        for (i = 0, s = contIsoPtr->segments; s != NULL; s = s->next, i++) {
+            Point2d p1, p2, b;
+            double d;
+            
+            p1.x = s->x1, p1.y = s->y1;
+            p2.x = s->x2, p2.y = s->y2;
+            d = DistanceToLine(nearestPtr->x, nearestPtr->y, &p1, &p2, &b);
+            if (d < nearestPtr->distance) {
+                nearestPtr->index = i;
+                nearestPtr->distance = d;
+                nearestPtr->item = contIsoPtr->isoPtr;
+                nearestPtr->value = contIsoPtr->relValue;
+                nearestPtr->point = Blt_Graph_InvMap2D(graphPtr, b.x, b.y,
+                        &elemPtr->axes);
+            }
+        }
+    }   
+}

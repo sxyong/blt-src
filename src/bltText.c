@@ -246,6 +246,9 @@ Blt_GetBoundingBox(
     Point2d corner[4];
 
     angle = FMOD(angle, 360.0);
+    if (angle < 0.0) {
+        angle += 360.0;
+    }
     if (FMOD(angle, (double)90.0) == 0.0) {
         int ll, ur, ul, lr;
         double rotWidth, rotHeight;
@@ -257,23 +260,23 @@ Blt_GetBoundingBox(
         switch (quadrant) {
         case ROTATE_270:        /* 270 degrees */
             ul = 3, ur = 0, lr = 1, ll = 2;
-            rotWidth = (double)height;
+            rotWidth  = (double)height;
             rotHeight = (double)width;
             break;
         case ROTATE_90:         /* 90 degrees */
             ul = 1, ur = 2, lr = 3, ll = 0;
-            rotWidth = (double)height;
+            rotWidth  = (double)height;
             rotHeight = (double)width;
             break;
         case ROTATE_180:        /* 180 degrees */
             ul = 2, ur = 3, lr = 0, ll = 1;
-            rotWidth = (double)width;
+            rotWidth  = (double)width;
             rotHeight = (double)height;
             break;
         default:
         case ROTATE_0:          /* 0 degrees */
             ul = 0, ur = 1, lr = 2, ll = 3;
-            rotWidth = (double)width;
+            rotWidth  = (double)width;
             rotHeight = (double)height;
             break;
         }
@@ -295,7 +298,7 @@ Blt_GetBoundingBox(
     corner[2].y = corner[3].y = (double)height * 0.5;
     corner[0].y = corner[1].y = -corner[2].y;
 
-    radians = -angle * DEG2RAD;
+    radians = angle * DEG2RAD;
     sinTheta = sin(radians), cosTheta = cos(radians);
     xMax = yMax = 0.0;
 
@@ -608,6 +611,7 @@ Blt_Ts_CreateLayout(const char *text, int numBytes, TextStyle *tsPtr)
     numFrags = count = 0;
     width = maxWidth = 0;
     maxHeight = tsPtr->padTop;
+    
     Blt_Font_GetMetrics(tsPtr->font, &fm);
     lineHeight = fm.linespace + tsPtr->leader;
 
@@ -663,7 +667,7 @@ Blt_Ts_CreateLayout(const char *text, int numBytes, TextStyle *tsPtr)
             fp->rx = fp->x =  (maxWidth - fp->w) - tsPtr->padRight;
             break;
         case TK_JUSTIFY_CENTER:
-            fp->rx = fp->x = (maxWidth - fp->w) / 2;
+            fp->rx = fp->x = (maxWidth - fp->w) * 0.5;
             break;
         }
     }
@@ -784,7 +788,7 @@ Blt_DrawLayout(Tk_Window tkwin, Drawable drawable, GC gc, Blt_Font font,
         tx = x + fp->rx, ty = y + fp->ry;
         if ((maxLength > 0) && ((fp->w + fp->x) > maxLength)) {
             Blt_DrawWithEllipsis(tkwin, drawable, gc, font, depth, angle, 
-                fp->text, fp->numBytes, tx, ty, maxLength - fp->x);
+                fp->text, fp->numBytes, tx, ty, maxLength - (int)fp->x);
         } else {
             Blt_Font_Draw(Tk_Display(tkwin), drawable, gc, font, depth, angle, 
                 fp->text, fp->numBytes, tx, ty);
@@ -837,11 +841,13 @@ Blt_Ts_Bitmap(
     GC gc;
     HDC hDC;
     TkWinDCState state;
+    int w, h;
 
+    w = ROUND(layoutPtr->width);
+    h = ROUND(layoutPtr->width);
     /* Create a temporary bitmap to contain the text string */
     root = Tk_RootWindow(tkwin);
-    bitmap = Blt_GetPixmap(Tk_Display(tkwin), root, layoutPtr->width, 
-        layoutPtr->height, 1);
+    bitmap = Blt_GetPixmap(Tk_Display(tkwin), root, w, h, 1);
     assert(bitmap != None);
     if (bitmap == None) {
         return None;                    /* Can't allocate pixmap. */
@@ -850,7 +856,7 @@ Blt_Ts_Bitmap(
 
     /* Clear the pixmap and draw the text string into it */
     hDC = TkWinGetDrawableDC(Tk_Display(tkwin), bitmap, &state);
-    PatBlt(hDC, 0, 0, layoutPtr->width, layoutPtr->height, WHITENESS);
+    PatBlt(hDC, 0, 0, w, h, WHITENESS);
     TkWinReleaseDrawableDC(bitmap, hDC, &state);
 
     XSetFont(Tk_Display(tkwin), gc, Blt_Font_Id(stylePtr->font));
@@ -863,10 +869,10 @@ Blt_Ts_Bitmap(
      * bitmap here.
      */
     hDC = TkWinGetDrawableDC(Tk_Display(tkwin), bitmap, &state);
-    PatBlt(hDC, 0, 0, layoutPtr->width, layoutPtr->height, DSTINVERT);
+    PatBlt(hDC, 0, 0, w, h, DSTINVERT);
     TkWinReleaseDrawableDC(bitmap, hDC, &state);
 
-    *bmWidthPtr = layoutPtr->width, *bmHeightPtr = layoutPtr->height;
+    *bmWidthPtr = w, *bmHeightPtr = h;
     return bitmap;
 }
 #else 
@@ -900,10 +906,12 @@ Blt_Ts_Bitmap(
 {
     Pixmap bitmap;
     GC gc;
+    int w, h;
 
+    w = ROUND(layoutPtr->width);
+    h = ROUND(layoutPtr->height);
     /* Create a bitmap big enough to contain the text. */
-    bitmap = Blt_GetPixmap(Tk_Display(tkwin), Tk_RootWindow(tkwin), 
-        layoutPtr->width, layoutPtr->height, 1);
+    bitmap = Blt_GetPixmap(Tk_Display(tkwin), Tk_RootWindow(tkwin), w, h, 1);
     assert(bitmap != None);
     if (bitmap == None) {
         return None;                    /* Can't allocate pixmap. */
@@ -912,15 +920,14 @@ Blt_Ts_Bitmap(
 
     /* Clear the bitmap.  Background is 0. */
     XSetForeground(Tk_Display(tkwin), gc, 0);
-    XFillRectangle(Tk_Display(tkwin), bitmap, gc, 0, 0, layoutPtr->width, 
-        layoutPtr->height);
+    XFillRectangle(Tk_Display(tkwin), bitmap, gc, 0, 0, w, h);
 
     /* Draw the text into the bitmap. Foreground is 1. */
     XSetFont(Tk_Display(tkwin), gc, Blt_Font_Id(stylePtr->font));
     XSetForeground(Tk_Display(tkwin), gc, 1);
     Blt_DrawLayout(tkwin, bitmap, gc, stylePtr->font, 1, 0.0f, 0, 0, layoutPtr, 
         stylePtr->maxLength);
-    *bmWidthPtr = layoutPtr->width, *bmHeightPtr = layoutPtr->height;
+    *bmWidthPtr = w, *bmHeightPtr = h;
     return bitmap;
 }
 #endif /* WIN32 */
@@ -958,8 +965,8 @@ DrawStandardLayout(Tk_Window tkwin, Drawable drawable, TextStyle *stylePtr,
      * standard drawing routines.  Handle offset printing for engraved
      * (disabled) text.
      */
-    w = layoutPtr->width;
-    h = layoutPtr->height;
+    w = ROUND(layoutPtr->width);
+    h = ROUND(layoutPtr->height);
     if ((stylePtr->maxLength > 0) && (stylePtr->maxLength < w)) {
         w = stylePtr->maxLength;
     }
@@ -997,7 +1004,8 @@ DrawStandardLayout(Tk_Window tkwin, Drawable drawable, TextStyle *stylePtr,
 
 
 static void
-RotateStartingTextPositions(TextLayout *layoutPtr, int w, int h, float angle)
+RotateStartingTextPositions(TextLayout *layoutPtr, double w, double h,
+                            double angle)
 {
     Point2d off1, off2;
     double radians;
@@ -1005,10 +1013,10 @@ RotateStartingTextPositions(TextLayout *layoutPtr, int w, int h, float angle)
     double sinTheta, cosTheta;
     int i;
 
-    Blt_GetBoundingBox((double)w, (double)h, angle, &rw, &rh, (Point2d *)NULL);
+    Blt_GetBoundingBox(w, h, angle, &rw, &rh, (Point2d *)NULL);
     /* Offset to center of unrotated box. */
-    off1.x = (double)w * 0.5;
-    off1.y = (double)h * 0.5;
+    off1.x = w * 0.5;
+    off1.y = h * 0.5;
     /* Offset to center of rotated box. */
     off2.x = rw * 0.5;
     off2.y = rh * 0.5;
@@ -1048,7 +1056,7 @@ Blt_DrawTextWithRotatedFont(Tk_Window tkwin, Drawable drawable, float angle,
                             int x, int y)
 {
     double rw, rh;
-    int w, h;
+    double w, h;
 
     w = layoutPtr->width;
     h = layoutPtr->height;
@@ -1056,7 +1064,7 @@ Blt_DrawTextWithRotatedFont(Tk_Window tkwin, Drawable drawable, float angle,
         w = stylePtr->maxLength;
     }
     RotateStartingTextPositions(layoutPtr, w, h, angle);
-    Blt_GetBoundingBox((double)w, (double)h, angle, &rw, &rh, (Point2d *)NULL);
+    Blt_GetBoundingBox(w, h, angle, &rw, &rh, (Point2d *)NULL);
     Blt_TranslateAnchor(x, y, (int)rw, (int)rh, stylePtr->anchor, &x, &y);
     if (stylePtr->state & (STATE_DISABLED | STATE_EMPHASIS)) {
         TkBorder *borderPtr = (TkBorder *)Blt_Bg_Border(stylePtr->bg);
@@ -1222,7 +1230,7 @@ Blt_Ts_UnderlineChars(Tk_Window tkwin, Drawable drawable, TextLayout *layoutPtr,
                       TextStyle *stylePtr, int x, int y)
 {
     float angle;
-    int w, h;
+    double w, h;
 
     if ((stylePtr->gc == NULL) || (stylePtr->flags & UPDATE_GC)) {
         Blt_Ts_ResetStyle(tkwin, stylePtr);
@@ -1249,7 +1257,7 @@ Blt_Ts_UnderlineChars(Tk_Window tkwin, Drawable drawable, TextLayout *layoutPtr,
              fp < fend; fp++) {
             int tx, ty;
 
-            tx = x + fp->rx, ty = y + fp->ry;
+            tx = ROUND(x + fp->rx), ty = ROUND(y + fp->ry);
             Blt_Font_UnderlineChars(Tk_Display(tkwin), drawable, stylePtr->gc, 
                 stylePtr->font, fp->text, fp->numBytes, tx, ty, 0, -1, 
                 stylePtr->maxLength);
@@ -1328,12 +1336,12 @@ Blt_DrawText2(
     width = layoutPtr->width;
     height = layoutPtr->height;
     if (angle != 0.0) {
-        double rotWidth, rotHeight;
+        double rw, rh;
 
-        Blt_GetBoundingBox((double)width, (double)height, angle, 
-                &rotWidth, &rotHeight, (Point2d *)NULL);
-        width = ROUND(rotWidth);
-        height = ROUND(rotHeight);
+        Blt_GetBoundingBox(layoutPtr->width, layoutPtr->height, angle, 
+                &rw, &rh, (Point2d *)NULL);
+        width = ROUND(rw);
+        height = ROUND(rh);
     }
     areaPtr->width = width;
     areaPtr->height = height;
@@ -2242,7 +2250,7 @@ Blt_Ts_TitleLayout(const char *text, int numBytes, TextStyle *tsPtr)
             fp->rx = fp->x = (maxWidth - fp->w) - tsPtr->padRight;
             break;
         case TK_JUSTIFY_CENTER:
-            fp->rx = fp->x = (maxWidth - fp->w) / 2;
+            fp->rx = fp->x = (maxWidth - fp->w) * 0.5;
             break;
         }
     }

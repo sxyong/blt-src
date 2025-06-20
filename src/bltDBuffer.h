@@ -55,7 +55,7 @@ BLT_EXTERN void Blt_DBuffer_VarAppend(Blt_DBuffer buffer, ...);
 BLT_EXTERN int Blt_DBuffer_Format(Blt_DBuffer buffer, const char *fmt, ...);
 
 BLT_EXTERN void Blt_DBuffer_Init(Blt_DBuffer buffer);
-BLT_EXTERN void Blt_DBuffer_Free(Blt_DBuffer buffer);
+BLT_EXTERN void Blt_DBuffer_Reset(Blt_DBuffer buffer);
 BLT_EXTERN unsigned char *Blt_DBuffer_Extend(Blt_DBuffer buffer, size_t extra);
 BLT_EXTERN int Blt_DBuffer_AppendData(Blt_DBuffer buffer, 
         const unsigned char *bytes, size_t extra);
@@ -73,10 +73,10 @@ BLT_EXTERN int Blt_DBuffer_SetLength(Blt_DBuffer buffer, size_t length);
 BLT_EXTERN Blt_DBuffer Blt_DBuffer_Create(void);
 BLT_EXTERN void Blt_DBuffer_Destroy(Blt_DBuffer buffer);
 
-BLT_EXTERN int Blt_DBuffer_LoadFile(Tcl_Interp *interp, const char *fileName, 
-        Blt_DBuffer buffer); 
-BLT_EXTERN int Blt_DBuffer_SaveFile(Tcl_Interp *interp, const char *fileName, 
-        Blt_DBuffer buffer); 
+BLT_EXTERN int Blt_DBuffer_ReadFile(Tcl_Interp *interp, Blt_DBuffer dbuffer,
+        const char *fileName); 
+BLT_EXTERN int Blt_DBuffer_WriteFile(Tcl_Interp *interp, Blt_DBuffer dbuffer,
+        const char *fileName); 
 
 BLT_EXTERN void Blt_DBuffer_AppendByte(Blt_DBuffer buffer, unsigned char byte);
 BLT_EXTERN void Blt_DBuffer_AppendShort(Blt_DBuffer buffer, 
@@ -105,12 +105,24 @@ BLT_EXTERN const char *Blt_DBuffer_String(Blt_DBuffer buffer);
         ((s)->length = ((p) - (s)->bytes))
 #define Blt_DBuffer_IncrLength(s,i)     ((s)->length += (i))
 
-BLT_EXTERN int Blt_DBuffer_Base64Decode(Tcl_Interp *interp, 
+BLT_EXTERN int Blt_DBuffer_DecodeBase16(Tcl_Interp *interp, 
         const char *string, size_t length, Blt_DBuffer buffer);
-BLT_EXTERN Tcl_Obj *Blt_DBuffer_Base64EncodeToObj(Blt_DBuffer buffer);
-BLT_EXTERN int Blt_DBuffer_AppendBase85(Blt_DBuffer buffer, 
-        const unsigned char *bytes, size_t numBytes);
-BLT_EXTERN int Blt_DBuffer_AppendBase64(Blt_DBuffer buffer, 
-        const unsigned char *bytes, size_t numBytes);
+BLT_EXTERN int Blt_DBuffer_DecodeBase64(Tcl_Interp *interp, 
+        const char *string, size_t length, Blt_DBuffer buffer);
+BLT_EXTERN int Blt_DBuffer_DecodeBase85(Tcl_Interp *interp, 
+        const char *string, size_t length, Blt_DBuffer buffer);
+BLT_EXTERN Tcl_Obj *Blt_DBuffer_EncodeBase16ToObj(Blt_DBuffer buffer);
+BLT_EXTERN Tcl_Obj *Blt_DBuffer_EncodeBase64ToObj(Blt_DBuffer buffer);
+BLT_EXTERN Tcl_Obj *Blt_DBuffer_EncodeBase85ToObj(Blt_DBuffer buffer);
 
+BLT_EXTERN int Blt_DBuffer_EncodeBase85(Blt_DBuffer buffer, 
+        const unsigned char *bytes, size_t numBytes);
+BLT_EXTERN int Blt_DBuffer_EncodeBase64(Blt_DBuffer buffer, 
+        const unsigned char *bytes, size_t numBytes);
+BLT_EXTERN int Blt_DBuffer_EncodeBase16(Blt_DBuffer buffer, 
+        const unsigned char *bytes, size_t numBytes);
+#ifdef HAVE_LIBZ
+BLT_EXTERN int Blt_DBuffer_Deflate(Blt_DBuffer dbuffer,
+        const unsigned char *src, size_t srcNumBytes);
+#endif  /* HAVE_LIBZ */
 #endif /*_BLT_DBUFFER_H*/

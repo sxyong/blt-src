@@ -94,6 +94,7 @@
 #include "bltAlloc.h"
 #include "bltFont.h"
 #include "bltText.h"
+#include "bltStyledText.h"
 #include "bltImage.h"
 #include "bltPicture.h"
 #include "bltPainter.h"
@@ -173,7 +174,8 @@
 #define DEF_SELECT_IMAGE         (char *)NULL
 #define DEF_SELECT_MONO          RGB_BLACK
 #define DEF_STATE                "normal"
-#define DEF_TAKE_FOCUS           (char *) NULL
+#define DEF_TAKE_FOCUS           (char *)NULL
+#define DEF_STYLED_TEXT          (char *)NULL
 #define DEF_TEXT                 ""
 #define DEF_TEXT_VARIABLE        ""
 #define DEF_UNDERLINE            "-1"
@@ -211,6 +213,8 @@ typedef struct {
                                          * NULL.  If non-NULL, button
                                          * displays the contents of this
                                          * variable. */
+    Blt_StyledText styledText;
+    
     Pixmap bitmap;              /* Bitmap to display or None.  If not None
                                  * then text and textVar are ignored. */
     Tk_Image image;             /* Image to display in window, or NULL if
@@ -419,6 +423,7 @@ static const char *classNames[] = {
                                          * checkbutton, or pushbutton is on
                                          * (i.e. selected). */
 #define GOT_FOCUS               4
+#define GEOMETRY                (1<<4)
 
 /*
  * Mask values used to selectively enable entries in the configuration
@@ -451,6 +456,14 @@ static Blt_CustomOption imageOption =
 {
     ObjToImage, ImageToObj, FreeImageProc, (ClientData)0
 };
+
+static Blt_OptionFreeProc FreeStyledTextProc;
+static Blt_OptionParseProc ObjToStyledTextProc;
+static Blt_OptionPrintProc StyledTextToObjProc;
+static Blt_CustomOption styledTextOption = {
+    ObjToStyledTextProc, StyledTextToObjProc, FreeStyledTextProc, (ClientData)0
+};
+
 
 /*
  * Information used for parsing configuration specs:
@@ -611,6 +624,9 @@ static Blt_ConfigSpec configSpecs[] =
     {BLT_CONFIG_STATE, "-state", "state", "State",
         DEF_STATE, Blt_Offset(Button, state),
         BUTTON_MASK | CHECKBUTTON_MASK | RADIOBUTTON_MASK | PUSHBUTTON_MASK},
+    {BLT_CONFIG_CUSTOM, "-styledtext", "styledText", "StyledText",
+        DEF_STYLED_TEXT, Blt_Offset(Button, styledText), ALL_MASK,
+        &styledTextOption},
     {BLT_CONFIG_STRING, "-takefocus", "takeFocus", "TakeFocus",
         DEF_LABEL_TAKE_FOCUS, Blt_Offset(Button, takeFocus),
         LABEL_MASK | BLT_CONFIG_NULL_OK},
@@ -637,7 +653,7 @@ static Blt_ConfigSpec configSpecs[] =
         CHECKBUTTON_MASK | PUSHBUTTON_MASK | BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_STRING, "-width", "width", "Width",
         DEF_WIDTH, Blt_Offset(Button, widthString), ALL_MASK},
-    {BLT_CONFIG_PIXELS_NNEG, "-wraplength", "wrapLength", "WrapLength",
+    {BLT_CONFIG_PIXELS, "-wraplength", "wrapLength", "WrapLength",
         DEF_WRAP_LENGTH, Blt_Offset(Button, wrapLength), ALL_MASK},
     {BLT_CONFIG_END, (char *)NULL, (char *)NULL, (char *)NULL,
         (char *)NULL, 0, 0}
@@ -791,6 +807,94 @@ ImageToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     return Tcl_NewStringObj(Blt_Image_Name(image), -1);
 }
 
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * StyledTextChangedProc --
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+StyledTextChangedProc(ClientData clientData, unsigned int flags)
+{
+    Button *butPtr = clientData;
+
+    assert(butPtr->styledText != NULL);
+    if (flags & BLT_STYLED_TEXT_DESTROYED) {
+        Blt_FreeStyledText(butPtr->styledText);
+        butPtr->styledText = NULL;
+    }
+    if (butPtr->tkwin != NULL) {
+        ComputeButtonGeometry(butPtr);
+    }
+    EventuallyRedraw(clientData);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FreeStyledTextProc --
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+FreeStyledTextProc(ClientData clientData, Display *display, char *widgRec,
+                   int offset)
+{
+    Blt_StyledText *textPtr = (Blt_StyledText *)(widgRec + offset);
+
+    if (*textPtr != NULL) {
+        Blt_FreeStyledText(*textPtr);
+        *textPtr = NULL;
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ObjToStyledTextProc --
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+ObjToStyledTextProc(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+                    Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
+{
+    Blt_StyledText *textPtr = (Blt_StyledText *)(widgRec + offset);
+    const char *string;
+    Blt_StyledText text;
+
+    string = Tcl_GetString(objPtr);
+    text = Blt_GetStyledText(interp, tkwin, string, StyledTextChangedProc,
+                             widgRec);
+    if (text == NULL) {
+        return TCL_ERROR;
+    }
+    *textPtr = text;
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * StyledTextToObjProc --
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static Tcl_Obj *
+StyledTextToObjProc(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+                    char *widgRec, int offset, int flags)
+{
+    Blt_StyledText text = *(Blt_StyledText *)(widgRec + offset);
+
+    if (text == NULL) {
+        return Tcl_NewStringObj("", -1);
+    }
+    return Tcl_NewStringObj(Blt_NameOfStyledText(text), -1);
+}
 
 /*
  *---------------------------------------------------------------------------
@@ -1517,7 +1621,7 @@ DestroyButton(Button *butPtr)
     if (butPtr->gray != None) {
         Tk_FreeBitmap(butPtr->display, butPtr->gray);
     }
-    if (butPtr->disabledGC != None) {
+   if (butPtr->disabledGC != None) {
         Tk_FreeGC(butPtr->display, butPtr->disabledGC);
     }
     if (butPtr->selectedPicture != NULL) {
@@ -1670,6 +1774,7 @@ DisplayButton(ClientData clientData)
     Button *butPtr = clientData;
     GC gc;
     Blt_Bg bg;
+    XColor *textColor;
     Pixmap pixmap;
     int x = 0;                  /* Initialization only needed to stop
                                  * compiler warning. */
@@ -1693,12 +1798,15 @@ DisplayButton(ClientData clientData)
     bg = butPtr->normalBg;
     if ((butPtr->state == STATE_DISABLED) && (butPtr->disabledFg != NULL)) {
         gc = butPtr->disabledGC;
+        textColor = butPtr->disabledFg;
     } else if ((butPtr->state == STATE_ACTIVE)
         && !Tk_StrictMotif(butPtr->tkwin)) {
         gc = butPtr->activeTextGC;
         bg = butPtr->activeBg;
+        textColor = butPtr->activeFg;
     } else {
         gc = butPtr->normalTextGC;
+        textColor = butPtr->normalFg;
     }
     if ((butPtr->flags & SELECTED) && (butPtr->state != STATE_ACTIVE) && 
         (butPtr->selectBg != NULL) && (!butPtr->indicatorOn)) {
@@ -1720,6 +1828,9 @@ DisplayButton(ClientData clientData)
     }
     offset = (butPtr->type == TYPE_BUTTON) && !Tk_StrictMotif(butPtr->tkwin);
 
+    if (butPtr->flags & GEOMETRY) {
+        ComputeButtonGeometry(butPtr);
+    }
     /*
      * In order to avoid screen flashes, this procedure redraws
      * the button in a pixmap, then copies the pixmap to the
@@ -1795,6 +1906,41 @@ DisplayButton(ClientData clientData)
                    (unsigned int)w, (unsigned int)h, x, y, 1);
         XSetClipOrigin(butPtr->display, gc, 0, 0);
         y += h / 2;
+    } else if (butPtr->styledText != NULL) {
+        Blt_TextStyle textStyle;
+        
+        TkComputeAnchor(butPtr->anchor, tkwin, butPtr->padX, butPtr->padY,
+            butPtr->indicatorSpace + butPtr->textWidth + 2*butPtr->inset,
+            butPtr->textHeight + 2*butPtr->inset, &x, &y);
+
+#ifdef notdef
+ fprintf(stderr, "anchor=%d padX=%d padY=%d is=%d tw=%d th=%d x=%d y=%d off=%d bt=%d bb=%d\n",
+         butPtr->anchor, butPtr->padX, butPtr->padY,
+         butPtr->indicatorSpace, butPtr->textWidth,
+         butPtr->textHeight, x, y, offset,
+         Tk_InternalBorderTop(tkwin),
+         Tk_InternalBorderBottom(tkwin));
+#endif
+        x += butPtr->indicatorSpace;
+        x += butPtr->indicatorSpace;
+
+        x += offset;
+        y += offset;
+        if (relief == TK_RELIEF_RAISED) {
+            x -= offset;
+            y -= offset;
+        } else if (relief == TK_RELIEF_SUNKEN) {
+            x += offset;
+            y += offset;
+        }
+        Blt_TextStyle_Init(textStyle);
+        Blt_TextStyle_SetFont(textStyle, butPtr->font);
+        Blt_TextStyle_SetGC(textStyle, gc);
+        Blt_TextStyle_SetForeground(textStyle, textColor);
+        Blt_TextStyle_SetState(textStyle, butPtr->state);
+        Blt_DrawStyledText(butPtr->tkwin, pixmap, butPtr->styledText, x, y,
+                           &textStyle);
+        y += butPtr->textHeight / 2;
     } else {
         TkComputeAnchor(butPtr->anchor, tkwin, butPtr->padX, butPtr->padY,
             butPtr->indicatorSpace + butPtr->textWidth,
@@ -1924,7 +2070,7 @@ ComputeButtonGeometry(Button *butPtr)
         butPtr->highlightWidth = 0;
     }
     butPtr->inset = butPtr->highlightWidth + butPtr->borderWidth;
-
+    butPtr->flags &= ~GEOMETRY;
     /*
      * Leave room for the default ring if needed.
      */
@@ -1953,18 +2099,56 @@ ComputeButtonGeometry(Button *butPtr)
     } else if (butPtr->bitmap != None) {
         Tk_SizeOfBitmap(butPtr->display, butPtr->bitmap, &width, &height);
         goto imageOrBitmap;
+    } else if (butPtr->styledText != NULL) {
+        int avgWidth;
+        Blt_FontMetrics fm;
+        Blt_TextStyle textStyle;
+        int wrapLength;
+        
+        Blt_TextStyle_Init(textStyle);
+        wrapLength = butPtr->wrapLength;
+        if ((butPtr->wrapLength < 0) && (Tk_Width(butPtr->tkwin) > 1)) {
+            wrapLength = Tk_Width(butPtr->tkwin) + butPtr->wrapLength;
+            if (wrapLength < 2) {
+                wrapLength = 0;
+            }
+        } 
+        Blt_TextStyle_SetWrapLength(textStyle, wrapLength);
+        Blt_TextStyle_SetJustify(textStyle, butPtr->justify);
+        Blt_TextStyle_SetFont(textStyle, butPtr->font);
+        Blt_LayoutStyledText(butPtr->styledText, &textStyle, &width, &height);
+
+        butPtr->textWidth = width;
+        butPtr->textHeight = height;
+        avgWidth = Blt_TextWidth(butPtr->font, "0", 1);
+        Blt_Font_GetMetrics(butPtr->font, &fm);
+
+        if (butPtr->width > 0) {
+            width = butPtr->width * avgWidth;
+        }
+        if (butPtr->height > 0) {
+            height = butPtr->height * fm.linespace;
+        }
+        if ((butPtr->type >= TYPE_CHECKBUTTON) && butPtr->indicatorOn) {
+            butPtr->indicatorDiameter = fm.linespace;
+            if (butPtr->type == TYPE_CHECKBUTTON) {
+                butPtr->indicatorDiameter = 
+                    (85 * butPtr->indicatorDiameter) / 100;
+            }
+            butPtr->indicatorSpace = butPtr->indicatorDiameter + avgWidth;
+        }
     } else {
-        const char *string;
-        int avgWidth, length;
+        int avgWidth;
         Blt_FontMetrics fm;
 
         if (butPtr->textLayout != NULL) {
             Blt_TkTextLayout_Free(butPtr->textLayout);
         }
-        string = Tcl_GetStringFromObj(butPtr->textObjPtr, &length);
-        butPtr->textLayout = Blt_TkTextLayout_Compute(butPtr->font,
-            string, length, butPtr->wrapLength, butPtr->justify, 0,
-            &butPtr->textWidth, &butPtr->textHeight);
+        butPtr->textLayout = Blt_TkTextLayout_Compute(
+                butPtr->font, Tcl_GetString(butPtr->textObjPtr), -1/*numChars*/,
+                butPtr->wrapLength, butPtr->justify, 0, &butPtr->textWidth,
+                &butPtr->textHeight);
+
         width = butPtr->textWidth;
         height = butPtr->textHeight;
         avgWidth = Blt_TextWidth(butPtr->font, "0", 1);
@@ -2040,7 +2224,7 @@ ButtonEventProc(ClientData clientData, XEvent *eventPtr)
          * Must redraw after size changes, since layout could have changed
          * and borders will need to be redrawn.
          */
-
+        butPtr->flags |= GEOMETRY;
         goto redraw;
     } else if (eventPtr->type == DestroyNotify) {
         if (butPtr->tkwin != NULL) {

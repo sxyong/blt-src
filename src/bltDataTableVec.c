@@ -210,7 +210,7 @@ blt_table_vector_init(Tcl_Interp *interp)
     };
 #endif
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
 #else
@@ -218,7 +218,7 @@ blt_table_vector_init(Tcl_Interp *interp)
         return TCL_ERROR;
     }
 #endif    
-    if (Tcl_PkgProvide(interp, "blt_datatable_vector", BLT_VERSION) != TCL_OK){ 
+    if (Tcl_PkgProvide(interp, "blt_datatable_vector", BLT_VERSION) != TCL_OK) {
         return TCL_ERROR;
     }
     return blt_table_register_format(interp,

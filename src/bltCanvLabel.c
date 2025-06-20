@@ -45,9 +45,6 @@
  * o -maxfontsize and -minfontsize to constrain font size changes.
  * o -scaletofit shrink/grow/both/none option to set initial font size.
  * o Update documentation.
- * o Clip label backgrounds. Could still break on lines or text.
- *
- * o Background polygon instead of rectangle?  Where to place label?  
  *  
  */
 
@@ -73,8 +70,11 @@
 #include "bltPaintBrush.h"
 #include "bltPicture.h"
 #include "bltPs.h"
+#include "bltSvg.h"
 #include "bltImage.h"
 #include "bltPainter.h"
+
+#define LABEL_THREAD_KEY "BLT Canvas Label Interface"
 
 #define BOUND(x, lo, hi)         \
         (((x) > (hi)) ? (hi) : ((x) < (lo)) ? (lo) : (x))
@@ -90,7 +90,7 @@
 #define DEF_ACTIVE_FILL_COLOR           (char *)NULL
 #define DEF_ACTIVE_LINEWIDTH            "0"
 #define DEF_ACTIVE_OUTLINE_COLOR        STD_ACTIVE_FOREGROUND
-#define DEF_ANCHOR                      "nw"
+#define DEF_ANCHOR                      "center"
 #define DEF_DISABLED_DASHES             "0"
 #define DEF_DISABLED_DASH_OFFSET        "0"
 #define DEF_DISABLED_FILL_COLOR         (char *)NULL
@@ -98,6 +98,7 @@
 #define DEF_DISABLED_OUTLINE_COLOR      STD_DISABLED_FOREGROUND
 #define DEF_FONT                        STD_FONT_NORMAL
 #define DEF_HEIGHT                      "0"
+#define DEF_JUSTIFY                     "center"
 #define DEF_MAXFONTSIZE                 "0"
 #define DEF_MINFONTSIZE                 "1"
 #define DEF_NORMAL_DASHES               "0"
@@ -116,6 +117,24 @@
 #define DEF_WIDTH                       "0"
 #define DEF_XSCALE                      "1.0"
 #define DEF_YSCALE                      "1.0"
+
+typedef struct {
+    Blt_HashTable fontTable;            /* Caches fonts for all labels. */
+    Tcl_Interp *interp;
+} InterpData;
+
+typedef struct {
+    Blt_Font font;
+    int size;
+} FontKey;
+
+/* Key that uniquely describes the label's GC. */
+typedef struct {
+    Blt_Font font;
+    int refCount;
+    int size;
+} CachedFont;
+
 
 /* Key that uniquely describes the label's GC. */
 typedef struct {
@@ -140,8 +159,8 @@ typedef  struct {
                                          * ants" effect. */
     int lineWidth;                      /* Line width of outline. If zero,
                                          * no outline is drawn. */
-    XColor *fgColor;                    /* Outline and text color. */
-    XColor *bgColor;                    /* Fill color. */
+    XColor *outlineColor;               /* Outline and text color. */
+    XColor *fillColor;                  /* Fill color. */
     Blt_PaintBrush brush;               /* Fill background color. */
     LabelGC *labelGC;                   /* Graphics context to draw text
                                          * and outline. */
@@ -163,6 +182,8 @@ typedef struct {
     Tcl_Interp *interp;
     Tk_Window tkwin;
     Tk_Canvas canvas;                   /* Canvas containing the label item. */
+
+
     int textWidth, textHeight;		/* Unrotated dimensions of item. */
     double width, height;               /* Unrotated dimensions of the item. 
                                          * Could be scaled. */
@@ -176,14 +197,17 @@ typedef struct {
                                          * override the dimension computed
                                          * from the normal size of the
                                          * text. */
-    double x1, y1, x2, y2;              /* Unrotated coordinates specified 
-                                         * by the user.  */
-    double x, y;                        /* Requested anchor in canvas
-                                         * coordinates of the label item */
+    Tk_Anchor anchor;                   /* Indicates how to anchor the the
+                                         * label item according to its anchor
+                                         * position */
+    Point2d anchorPos;                  /* Anchor position of the label in
+                                         * canvas (world) coordinates. This
+                                         * and the anchor are used to
+                                         * compute the position of the
+                                         * upper-left corner of the
+                                         * item.  */
     double angle;			/* Angle to rotate the label. */
-    Tk_Anchor anchor;                   /* Indicates how to anchor the *
-                                         * the label item according to its
-                                         * x,y position  */
+    int justify;
     int textAnchor;                     /* Anchors the text within the
                                          * label background.  The default
                                          * is center. */
@@ -203,37 +227,44 @@ typedef struct {
     const char *text;			/* Text string to be displayed.
 					 * The string may contain newlines,
 					 * but not tabs. */
-    int numBytes;                       /* # of bytes in above string. */
     int maxFontSize, minFontSize;
     Blt_Font baseFont;                  /* Base font for item.  This is the
                                          * unscaled font. */
+    Blt_HashTable fontTable;            /* Caches fonts for all labels. */
     /* Computed values. */
-    Blt_Font scaledFont;                /* If non-NULL, is the base font at
-                                         * the current scale factor. */
-    double rotWidth, rotHeight;         /* Rotated width and height of
-                                         * region occupied by label. */
-    double xScale, yScale;              /* Current scale factor. */
+    int numBytes;                       /* # of bytes in above string. */
+    double ux1, uy1, ux2, uy2;          /* Canvas coordinates representing
+                                         * the unrotated bounding box (size
+                                         * determined by the user or text
+                                         * layout).  */
+    double x1, y1, x2, y2;              /* Bounding box of the label item
+                                         * in canvas coordinates.  This is
+                                         * computed from the anchor
+                                         * position, anchor, and rotated
+                                         * width/height of the label. */
+    int textX, textY;                   /* Start of text inside of label
+                                         * item in device coordinates. */
+    int fontSize;
+    Blt_Font scaledFont;                /* If non-NULL, this is the base
+                                         * font at the current scale
+                                         * factor. */
     TextLayout *layoutPtr;              /* If non-NULL, contains positions
                                          * of the text in label
                                          * coordinates. */
-    XPoint points[5];                   /* Points representing the rotated
+    XPoint points[5];                   /* Screen coordinates (drawable not
+                                         * canvas) representing the rotated
                                          * polygon (outline) of the
-                                         * bounding box in screen
-                                         * coordinates. This is used to
-                                         * draw the rotated background and
-                                         * rectangle and to determine if
-                                         * the text is visible on the
-                                         * screen. */
-    Point2d anchorPos;                  /* Anchor-translated position
-                                         * (upper-left corner) of the label
-                                         * in world coordinates. */
-    Point2d outlinePts[5];              /* Points representing the rotated
-                                         * polygon (outline) of the item's
-                                         * bounding box in label
-                                         * coordinates. */
+                                         * bounding box.  Used both to clip
+                                         * the label and draw the label
+                                         * background. */
+    Point2d outlinePts[5];              /* Label coordinates representing
+                                         * the rotated polygon (outline) of
+                                         * the item's bounding box in label
+                                         * coordinates. Used in area and
+                                         * points procedures. */
     double baseWidth, baseHeight;
     double baseTextWidth, baseTextHeight;
-    int basePointSize;
+    double basePointSize;
 } LabelItem;
 
 /*
@@ -299,7 +330,7 @@ static Tk_ConfigSpec configSpecs[] = {
         DEF_ACTIVE_LINEWIDTH, Tk_Offset(LabelItem, active.lineWidth),
         TK_CONFIG_DONT_SET_DEFAULT, &bltDistanceOption},
     {TK_CONFIG_COLOR, (char *)"-activeoutline", "activeOutline", (char *)NULL,
-        DEF_ACTIVE_OUTLINE_COLOR, Tk_Offset(LabelItem, active.fgColor)},
+        DEF_ACTIVE_OUTLINE_COLOR, Tk_Offset(LabelItem, active.outlineColor)},
     {TK_CONFIG_CUSTOM, (char *)"-actualfont", (char *)NULL, (char *)NULL,
         (char *)NULL, 0, 0, &actualFontOption},
     {TK_CONFIG_ANCHOR, (char *)"-anchor", (char *)NULL, (char *)NULL,
@@ -331,7 +362,7 @@ static Tk_ConfigSpec configSpecs[] = {
         TK_CONFIG_DONT_SET_DEFAULT, &bltDistanceOption},
     {TK_CONFIG_COLOR, (char *)"-disabledoutline", "disabledOutline", 
         (char *)NULL, DEF_DISABLED_OUTLINE_COLOR, 
-        Tk_Offset(LabelItem, disabled.fgColor)},
+        Tk_Offset(LabelItem, disabled.outlineColor)},
     {TK_CONFIG_SYNONYM, (char *)"-fg", "fill"},
     {TK_CONFIG_CUSTOM, (char *)"-fill", "fill", (char *)NULL,
         DEF_NORMAL_FILL_COLOR, Tk_Offset(LabelItem, normal.brush), 
@@ -342,6 +373,9 @@ static Tk_ConfigSpec configSpecs[] = {
     {TK_CONFIG_CUSTOM, (char *)"-height", (char *)NULL, (char *)NULL,
         DEF_HEIGHT, Tk_Offset(LabelItem, reqHeight),
      TK_CONFIG_DONT_SET_DEFAULT, &distanceOption},
+    {TK_CONFIG_JUSTIFY, (char *)"-justify", (char *)NULL, (char *)NULL,
+        DEF_JUSTIFY, Tk_Offset(LabelItem, justify),
+        TK_CONFIG_DONT_SET_DEFAULT},
     {TK_CONFIG_CUSTOM, (char *)"-linewidth", (char *)NULL, (char *)NULL,
         DEF_NORMAL_LINEWIDTH, Tk_Offset(LabelItem, normal.lineWidth),
         TK_CONFIG_DONT_SET_DEFAULT, &bltDistanceOption},
@@ -352,7 +386,7 @@ static Tk_ConfigSpec configSpecs[] = {
         DEF_MINFONTSIZE, Tk_Offset(LabelItem, minFontSize), 
         TK_CONFIG_DONT_SET_DEFAULT},
     {TK_CONFIG_COLOR, (char *)"-outline", "outline", (char *)NULL,
-        DEF_NORMAL_OUTLINE_COLOR, Tk_Offset(LabelItem, normal.fgColor)},
+        DEF_NORMAL_OUTLINE_COLOR, Tk_Offset(LabelItem, normal.outlineColor)},
     {TK_CONFIG_CUSTOM, (char *)"-padx", (char *)NULL, (char *)NULL,
         DEF_PADX, Tk_Offset(LabelItem, xPad),
         TK_CONFIG_DONT_SET_DEFAULT, &bltPadOption},
@@ -378,12 +412,6 @@ static Tk_ConfigSpec configSpecs[] = {
     {TK_CONFIG_CUSTOM, (char *)"-width", (char *)NULL, (char *)NULL,
         DEF_WIDTH, Tk_Offset(LabelItem, reqWidth),
      TK_CONFIG_DONT_SET_DEFAULT, &distanceOption},
-    {TK_CONFIG_DOUBLE, (char *)"-xscale", (char *)NULL, (char *)NULL,
-        DEF_XSCALE, Tk_Offset(LabelItem, xScale),
-        TK_CONFIG_DONT_SET_DEFAULT},
-    {TK_CONFIG_DOUBLE, (char *)"-yscale", (char *)NULL, (char *)NULL,
-        DEF_YSCALE, Tk_Offset(LabelItem, yScale),
-        TK_CONFIG_DONT_SET_DEFAULT},
     {TK_CONFIG_END, (char *)NULL, (char *)NULL, (char *)NULL,
         (char *)NULL, 0, 0}
 };
@@ -392,15 +420,99 @@ static Tk_ConfigSpec configSpecs[] = {
 INLINE static double
 NearestFontSize(double size)
 {
-#ifdef notdef
-    size = (int)size;
-#endif
     if (size <= 0.0) {
         size = 1.0;
     }
     return size;
 }
         
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FreeFonts --
+ *
+ *---------------------------------------------------------------------------
+ */
+/* ARGSUSED */
+static void
+FreeFonts(LabelItem *labelPtr)
+{
+    Blt_HashEntry *hPtr;
+    Blt_HashSearch iter;
+
+    for (hPtr = Blt_FirstHashEntry(&labelPtr->fontTable, &iter); hPtr != NULL;
+         hPtr = Blt_NextHashEntry(&iter)) {
+        CachedFont *fontPtr;
+        
+        fontPtr = Blt_GetHashValue(hPtr);
+        Blt_Font_Free(fontPtr->font);
+        Blt_Free(fontPtr);
+    }
+    /* All table instances should already have been destroyed when their
+     * respective TCL commands were deleted. */
+    Blt_DeleteHashTable(&labelPtr->fontTable);
+}
+
+#ifdef notdef
+static void
+FreeFont(LabelItem *labelPtr, int size)
+{
+    FontKey key;
+    Blt_HashEntry *hPtr;
+    
+    memset(&key, 0, sizeof(FontKey));
+    key.font = labelPtr->baseFont;
+    key.size = size;
+    hPtr = Blt_FindHashEntry(&labelPtr->fontTable, (char *)&key);
+    if (hPtr != NULL) {
+        CachedFont *fontPtr;
+
+        fontPtr = Blt_GetHashValue(hPtr);
+        fontPtr->refCount--;
+        if (fontPtr->refCount <= 0) {
+            Blt_Font_Free(fontPtr->font);
+            Blt_Free(fontPtr);
+            Blt_DeleteHashEntry(&labelPtr->fontTable, hPtr);
+        }
+    }
+}
+#endif
+
+static Blt_Font
+GetFont(LabelItem *labelPtr, int newFontSize)
+{
+    FontKey key;
+    Blt_Font font;
+    Blt_HashEntry *hPtr;
+    int isNew;
+    
+    memset(&key, 0, sizeof(FontKey));
+    key.font = labelPtr->baseFont;
+    key.size = newFontSize;
+    hPtr = Blt_CreateHashEntry(&labelPtr->fontTable, (char *)&key, &isNew);
+    if (!isNew) {
+        CachedFont *fontPtr;
+
+        fontPtr = Blt_GetHashValue(hPtr);
+        fontPtr->refCount++;
+        font = fontPtr->font;
+    } else {
+        CachedFont *fontPtr;
+
+        font = Blt_Font_Duplicate(labelPtr->interp,
+                                  labelPtr->tkwin, labelPtr->baseFont,
+                                  (double)newFontSize);
+        if (font == NULL) {
+            return NULL;
+        }
+        fontPtr = Blt_AssertMalloc(sizeof(CachedFont));
+        fontPtr->font = font;
+        fontPtr->size = newFontSize;
+        fontPtr->refCount = 1;
+        Blt_SetHashValue(hPtr, fontPtr);
+    }
+    return font;
+}
 /*
  *---------------------------------------------------------------------------
  *
@@ -496,7 +608,7 @@ ActualFontToString(ClientData clientData, Tk_Window tkwin, char *widgRec,
     const char *desc;
     int length;
     double size;
-
+    
     listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
     font = labelPtr->baseFont;
     /* Family */
@@ -505,14 +617,19 @@ ActualFontToString(ClientData clientData, Tk_Window tkwin, char *widgRec,
     objPtr = Tcl_NewStringObj(Blt_Font_Family(font), -1);
     Tcl_ListObjAppendElement(labelPtr->interp, listObjPtr, objPtr);
     /* Point size */
-    objPtr = Tcl_NewStringObj("-size", 5);
-    Tcl_ListObjAppendElement(labelPtr->interp, listObjPtr, objPtr);
-    size = Blt_Font_PointSize(labelPtr->scaledFont);
-    if ((labelPtr->maxFontSize > 0) && (size > labelPtr->maxFontSize)) {
-        size = labelPtr->maxFontSize;
-    } 
-    objPtr = Tcl_NewDoubleObj(size);
-    Tcl_ListObjAppendElement(labelPtr->interp, listObjPtr, objPtr);
+    if (labelPtr->scaledFont != NULL) {
+        double size;
+
+        objPtr = Tcl_NewStringObj("-size", 5);
+        Tcl_ListObjAppendElement(labelPtr->interp, listObjPtr, objPtr);
+
+        size = Blt_Font_PointSize(labelPtr->scaledFont);
+        if ((labelPtr->maxFontSize > 0) && (size > labelPtr->maxFontSize)) {
+            size = labelPtr->maxFontSize;
+        }
+        objPtr = Tcl_NewDoubleObj(size);
+        Tcl_ListObjAppendElement(labelPtr->interp, listObjPtr, objPtr);
+    }
     /* pixels */
     objPtr = Tcl_NewStringObj("-pixels", 7);
     Tcl_ListObjAppendElement(labelPtr->interp, listObjPtr, objPtr);
@@ -809,7 +926,7 @@ GetLabelGC(Tk_Window tkwin, StateAttributes *attrPtr)
     int isNew;
     
     memset(&key, 0, sizeof(key));
-    key.pixel = attrPtr->fgColor->pixel;
+    key.pixel = attrPtr->outlineColor->pixel;
     key.display = Tk_Display(tkwin);
     key.lineWidth = attrPtr->lineWidth;
     key.dashes = attrPtr->dashes;
@@ -821,7 +938,7 @@ GetLabelGC(Tk_Window tkwin, StateAttributes *attrPtr)
         GC newGC;
         
         gcMask = GCForeground | GCLineWidth;
-        gcValues.foreground = attrPtr->fgColor->pixel;
+        gcValues.foreground = attrPtr->outlineColor->pixel;
          gcValues.line_width = attrPtr->lineWidth;
         if (attrPtr->dashes > 0) {
             gcMask |= (GCLineStyle | GCDashList | GCDashOffset);
@@ -829,9 +946,8 @@ GetLabelGC(Tk_Window tkwin, StateAttributes *attrPtr)
             gcValues.dashes = attrPtr->dashes;
             gcValues.dash_offset = attrPtr->dashOffset;
         }
-        /* FIXME: Why are GCs private?  Dashes are regular (a single
-         * value), so they can be described by the standard Tk GC
-         * mechanism. */
+        /* Why are GCs private?  Because the font is set in the GC before
+         * drawing the text.  Can't do that with shared GCs. */
         newGC = Blt_GetPrivateGC(tkwin, gcMask, &gcValues);
         gcPtr = Blt_AssertMalloc(sizeof(LabelGC));
         gcPtr->gc = newGC;
@@ -867,8 +983,12 @@ ScaleFont(LabelItem *labelPtr)
     StateAttributes *attrPtr;
     
     /* Compute unrotated width and height of the possibly scaled label. */
-    w = floor(labelPtr->x2 - labelPtr->x1);
-    h = floor(labelPtr->y2 - labelPtr->y1);
+    w = labelPtr->ux2 - labelPtr->ux1;
+    h = labelPtr->uy2 - labelPtr->uy1;
+#ifdef notdef
+    fprintf(stderr, "w=%g h=%g lw=%g lh=%g\n",
+            w, h, labelPtr->baseWidth, labelPtr->baseHeight);
+#endif
     attrPtr = GetStateAttributes(labelPtr);
     /* Compute the unrotated text width and height. Subtract off the
      * padding and outline line width. */
@@ -880,8 +1000,13 @@ ScaleFont(LabelItem *labelPtr)
     
     /* The required font size is the base font times the minimum of the
      * scale factors. */
+    
     size = MIN(sx,sy) * labelPtr->basePointSize;
-    newFontSize = (int)floor(size);
+    newFontSize = (int)(size);
+#ifdef notdef
+    fprintf(stderr, "sx=%g sy=%g basePointSize=%g newFontSize=%d\n",
+            sx, sy, labelPtr->basePointSize, newFontSize);
+#endif
     /* Bound the new font size by the min and max font size. */
     labelPtr->flags |= DISPLAY_TEXT;
     if ((labelPtr->maxFontSize > 0) &&
@@ -904,8 +1029,7 @@ ScaleFont(LabelItem *labelPtr)
             font = NULL;
             break;
         }
-        font = Blt_Font_Duplicate(labelPtr->tkwin, labelPtr->baseFont,
-                                  (double)newFontSize);
+        font = GetFont(labelPtr,  (double)newFontSize);
         if (font == NULL) {
             fprintf(stderr, "can't resize font\n");
             break;
@@ -915,7 +1039,9 @@ ScaleFont(LabelItem *labelPtr)
         Blt_Ts_SetFont(ts, font);
         layoutPtr = Blt_Ts_CreateLayout(labelPtr->text, labelPtr->numBytes, &ts);
         if ((tw < layoutPtr->width) || (th < labelPtr->height)) {
-            Blt_Font_Free(font);
+#ifdef notdef
+            FreeFont(labelPtr, newFontSize);
+#endif
             Blt_Free(layoutPtr);
             font = NULL;
             continue;
@@ -924,16 +1050,20 @@ ScaleFont(LabelItem *labelPtr)
         labelPtr->flags |= DISPLAY_TEXT;
         break;
     }
+#ifndef notdef
     if ((start - newFontSize) > 10) {
         fprintf(stderr, "label=%s start=%d newFontSize=%d\n",
                 labelPtr->text, start, newFontSize);
     }
-    
+#endif
     /* Replace the current scaled font (if one exists) with the one. */
     if (labelPtr->scaledFont != NULL) {
-        Blt_Font_Free(labelPtr->scaledFont);
+#ifdef notdef
+        FreeFont(labelPtr, labelPtr->fontSize);
+#endif
     }
     labelPtr->scaledFont = font; 
+    labelPtr->fontSize = newFontSize;
     return font;
 }
 
@@ -959,9 +1089,9 @@ ComputeInitialSizes(LabelItem *labelPtr)
     Blt_Ts_InitStyle(ts);
     Blt_Ts_SetFont(ts, labelPtr->baseFont);
     layoutPtr = Blt_Ts_CreateLayout(labelPtr->text, labelPtr->numBytes, &ts);
-    labelPtr->baseTextWidth = layoutPtr->width + 2;
-    labelPtr->baseTextHeight = layoutPtr->height + 2;
-    labelPtr->basePointSize = (int)Blt_Font_PointSize(labelPtr->baseFont);
+    labelPtr->baseTextWidth = layoutPtr->width;
+    labelPtr->baseTextHeight = layoutPtr->height;
+    labelPtr->basePointSize = Blt_Font_PointSize(labelPtr->baseFont);
     Blt_Free(layoutPtr);
     
     attrPtr = GetStateAttributes(labelPtr);
@@ -978,9 +1108,117 @@ ComputeInitialSizes(LabelItem *labelPtr)
     }
     labelPtr->baseWidth = w;
     labelPtr->baseHeight = h;
-    labelPtr->x2 = labelPtr->x1 + labelPtr->baseWidth;
-    labelPtr->y2 = labelPtr->y1 + labelPtr->baseHeight;
+    /* What happens? */
+    labelPtr->ux2 = labelPtr->ux1 + labelPtr->baseWidth;
+    labelPtr->uy2 = labelPtr->uy1 + labelPtr->baseHeight;
 }
+
+
+#ifdef notdef
+static void
+GetTextOffsets(double cw, double ch, double tw, double th,
+               Tk_Anchor anchor, double *xOffsetPtr, double *yOffsetPtr)
+{
+    double xOffset, yOffset;
+
+    xOffset = yOffset = 0.0;
+    if (cw > tw) {
+        switch (anchor) {
+        case TK_ANCHOR_NW:
+        case TK_ANCHOR_W:
+        case TK_ANCHOR_SW:
+            xOffset = 0.0;
+            break;
+        case TK_ANCHOR_N:
+        case TK_ANCHOR_CENTER:
+        case TK_ANCHOR_S:
+            xOffset = (cw - tw) * 0.5;
+            break;
+        case TK_ANCHOR_NE:
+        case TK_ANCHOR_E:
+        case TK_ANCHOR_SE:
+            xOffset = cw - tw;
+            break;
+        }
+    }
+    if (ch > th) {
+        switch (anchor) {
+        case TK_ANCHOR_NW:
+        case TK_ANCHOR_N:
+        case TK_ANCHOR_NE:
+            yOffset = 0.0;
+            break;
+        case TK_ANCHOR_W:
+        case TK_ANCHOR_CENTER:
+        case TK_ANCHOR_E:
+            yOffset = (ch - th) * 0.5;
+            break;
+        case TK_ANCHOR_SW:
+        case TK_ANCHOR_S:
+        case TK_ANCHOR_SE:
+            yOffset = ch - th;
+            break;
+        }
+    }
+    *xOffsetPtr = xOffset;
+    *yOffsetPtr = yOffset;
+}
+#endif
+
+static void
+GetTextOffsets(double cw, double ch, double tw, double th,
+                  LabelItem *labelPtr, double *xOffsetPtr,
+                  double *yOffsetPtr)
+{
+    double xOffset, yOffset;
+    StateAttributes *attrPtr;
+    double lw2;
+
+    attrPtr = GetStateAttributes(labelPtr);
+    lw2 = attrPtr->lineWidth * 0.5;
+    xOffset = yOffset = 0.0;
+    if (cw > tw) {
+        switch (labelPtr->textAnchor) {
+        case TK_ANCHOR_NW:
+        case TK_ANCHOR_W:
+        case TK_ANCHOR_SW:
+            xOffset = labelPtr->xPad.side1 + lw2;
+            break;
+        case TK_ANCHOR_N:
+        case TK_ANCHOR_CENTER:
+        case TK_ANCHOR_S:
+            xOffset = (cw - tw) * 0.5;
+            break;
+        case TK_ANCHOR_NE:
+        case TK_ANCHOR_E:
+        case TK_ANCHOR_SE:
+            xOffset = cw - tw - labelPtr->xPad.side2 - lw2;
+            break;
+        }
+    }
+    if (ch > th) {
+        switch (labelPtr->textAnchor) {
+        case TK_ANCHOR_NW:
+        case TK_ANCHOR_N:
+        case TK_ANCHOR_NE:
+            yOffset = labelPtr->yPad.side1 + lw2;
+            break;
+        case TK_ANCHOR_W:
+        case TK_ANCHOR_CENTER:
+        case TK_ANCHOR_E:
+            yOffset = (ch - th) * 0.5;
+            break;
+        case TK_ANCHOR_SW:
+        case TK_ANCHOR_S:
+        case TK_ANCHOR_SE:
+            yOffset = ch - th - labelPtr->yPad.side2 - lw2;
+            break;
+        }
+    }
+    *xOffsetPtr = xOffset;
+    *yOffsetPtr = yOffset;
+}
+
 
 /*
  *---------------------------------------------------------------------------
@@ -989,6 +1227,7 @@ ComputeInitialSizes(LabelItem *labelPtr)
  *
  *      Computes the geometry of the possibly rotated label.  
  *      
+ *      |lw|pad|text|pad|lw|
  *---------------------------------------------------------------------------
  */
 static void
@@ -998,7 +1237,10 @@ ComputeGeometry(LabelItem *labelPtr)
     StateAttributes *attrPtr;
     TextLayout *layoutPtr;
     TextStyle ts;
-    double w, h, rw, rh, tw, th;
+    Point2d p;
+    double w, h, rw, rh;
+    double iw, ih, tw, th;
+    double xOffset, yOffset;
     int i;
     
     labelPtr->flags &= ~GEOMETRY;
@@ -1020,129 +1262,104 @@ ComputeGeometry(LabelItem *labelPtr)
         }
         return;
     } 
+    attrPtr = GetStateAttributes(labelPtr);
 
+    /* Compute the text layout with the current font scale. */
     Blt_Ts_InitStyle(ts);
     Blt_Ts_SetFont(ts, font);
-    Blt_Ts_SetJustify(ts, TK_JUSTIFY_CENTER);
+    Blt_Ts_SetJustify(ts, labelPtr->justify);
     layoutPtr = Blt_Ts_CreateLayout(labelPtr->text, labelPtr->numBytes, &ts);
     if (labelPtr->layoutPtr != NULL) {
         Blt_Free(labelPtr->layoutPtr);
     }
     labelPtr->layoutPtr = layoutPtr;
-    w = labelPtr->x2 - labelPtr->x1;
-    h = labelPtr->y2 - labelPtr->y1;
 
-    attrPtr = GetStateAttributes(labelPtr);
-    tw = w - PADDING(labelPtr->xPad) - attrPtr->lineWidth;
-    th = h - PADDING(labelPtr->yPad) - attrPtr->lineWidth;
+    tw = layoutPtr->width;
+    th = layoutPtr->height;
 
-    /* Compute the outline polygon (isolateral or rectangle) given the
-     * width and height. The center of the box is 0,0. */
-    Blt_GetBoundingBox(w, h, labelPtr->angle, &rw, &rh, labelPtr->outlinePts);
+    /* The cavity is the current unrotated size. May be scaled. */
+    iw  = w = labelPtr->ux2 - labelPtr->ux1;
+    ih = h = labelPtr->uy2 - labelPtr->uy1;
 
-    if (labelPtr->layoutPtr != NULL) {
+    /* If the text is bigger than the available space, clip. */
+    if ((iw < (tw + PADDING(labelPtr->xPad) + attrPtr->lineWidth)) ||
+        (ih < (th + PADDING(labelPtr->yPad) + attrPtr->lineWidth))) {
+        labelPtr->flags |= CLIP;    /* Turn on clipping of text. */
+    }
+    /* Compute the outline polygon for the label item. The center of the
+     * outline polygon is 0,0. */
+    Blt_GetBoundingBox(iw, ih, -labelPtr->angle, &rw, &rh,
+                       labelPtr->outlinePts);
+
+    GetTextOffsets(iw, ih, tw, th, labelPtr, &xOffset, &yOffset);
+    {
         Point2d off1, off2;
         double radians, sinTheta, cosTheta;
-        int xOffset, yOffset;
-
-        if ((labelPtr->width < labelPtr->layoutPtr->width) ||
-            (labelPtr->height < labelPtr->layoutPtr->height)) {
-            labelPtr->flags |= CLIP;    /* Turn on clipping of text. */
-        }
-        xOffset = yOffset = 0;          /* Suppress compiler warning. */
-
-        /* Compute the starting positions of the text. This also includes
-         * justification. */
-        if (tw > labelPtr->layoutPtr->width) {
-            switch (labelPtr->textAnchor) {
-            case TK_ANCHOR_NW:
-            case TK_ANCHOR_W:
-            case TK_ANCHOR_SW:
-                xOffset = 0;
-                break;
-            case TK_ANCHOR_N:
-            case TK_ANCHOR_CENTER:
-            case TK_ANCHOR_S:
-                xOffset = (tw - labelPtr->layoutPtr->width) / 2;
-                break;
-            case TK_ANCHOR_NE:
-            case TK_ANCHOR_E:
-            case TK_ANCHOR_SE:
-                xOffset = tw - labelPtr->layoutPtr->width;
-                break;
-            }
-        }
-        if (th > labelPtr->layoutPtr->height) {
-            switch (labelPtr->textAnchor) {
-            case TK_ANCHOR_NW:
-            case TK_ANCHOR_N:
-            case TK_ANCHOR_NE:
-                yOffset = 0;
-                break;
-            case TK_ANCHOR_W:
-            case TK_ANCHOR_CENTER:
-            case TK_ANCHOR_E:
-                yOffset = (th - labelPtr->layoutPtr->height) / 2;
-                break;
-            case TK_ANCHOR_SW:
-            case TK_ANCHOR_S:
-            case TK_ANCHOR_SE:
-                yOffset = th - labelPtr->layoutPtr->height;
-                break;
-            }
-        }
+        
+        /* If the cavity is bigger than the text, get the offsets according
+         * to the text anchor.. */
         
         /* Offset to center of unrotated box. */
-        off1.x = w * 0.5 - xOffset;
-        off1.y = h * 0.5 - yOffset;
+        off1.x = (w * 0.5);
+        off1.y = (h * 0.5);
+
         /* Offset to center of rotated box. */
-        off2.x = rw * 0.5;
-        off2.y = rh * 0.5;
+        off2.x = (rw * 0.5);
+        off2.y = (rh * 0.5);
+
         radians = -labelPtr->angle * DEG2RAD;
         sinTheta = sin(radians), cosTheta = cos(radians);
-        
+
         /* Rotate starting positions of the text. */
-        for (i = 0; i < labelPtr->layoutPtr->numFragments; i++) {
+        for (i = 0; i < layoutPtr->numFragments; i++) {
             Point2d p, q;
             TextFragment *fragPtr;
             
-            fragPtr = labelPtr->layoutPtr->fragments + i;
-            /* Translate the start of the fragement to the center of box. */
-            p.x = fragPtr->x - off1.x;
-            p.y = fragPtr->y - off1.y;
+            fragPtr = layoutPtr->fragments + i;
+
+            /* Translate the start of the fragment to the center of box. */
+            p.x = fragPtr->x + xOffset - off1.x;
+            p.y = fragPtr->y + yOffset - off1.y;
+
             /* Rotate the point. */
             q.x = (p.x * cosTheta) - (p.y * sinTheta);
             q.y = (p.x * sinTheta) + (p.y * cosTheta);
+
             /* Translate the point back toward the upper-left corner of the
              * rotated bounding box. */
             q.x += off2.x;
             q.y += off2.y;
+
             fragPtr->rx = q.x;
             fragPtr->ry = q.y;
         }
     }
-    labelPtr->rotWidth = rw;
-    labelPtr->rotHeight = rh;
 
-    /* The label's x,y position is in world coordinates. This point and the
-     * anchor tell us where is the anchor position of the label, which is
-     * the upper-left corner of the bounding box around the possibly
-     * rotated item. */
-    labelPtr->anchorPos = Blt_AnchorPoint(labelPtr->x1, labelPtr->y1,
-        rw, rh, labelPtr->anchor);
+    /* Outline origin is upper-left corner. */
     for (i = 0; i < 4; i++) {
-        labelPtr->outlinePts[i].x += rw * 0.5;
-        labelPtr->outlinePts[i].y += rh * 0.5;
+        labelPtr->outlinePts[i].x += (rw * 0.5);
+        labelPtr->outlinePts[i].y += (rh * 0.5);
     }
     labelPtr->outlinePts[4] = labelPtr->outlinePts[0];
 
+    /* 
+     * The label's anchor position is in canvas coordinates. This and the
+     * anchor tell us the actual position of the label, which is the
+     * upper-left corner.
+     */
+    p = Blt_AnchorPoint(labelPtr->ux1, labelPtr->uy1, rw, rh, labelPtr->anchor);
+
+    /* Save the bounding box of the label. */
+    labelPtr->x1 = p.x;
+    labelPtr->y1 = p.y;
+    labelPtr->x2 = p.x + rw;
+    labelPtr->y2 = p.y + rh;
+    
     /* Extend the bounding box to the current state's line width.  */
-    labelPtr->header.x1 = (int)floor(labelPtr->anchorPos.x)-attrPtr->lineWidth;
-    labelPtr->header.x2 = (int)ceil(labelPtr->anchorPos.x+labelPtr->rotWidth) + 
-        2 * attrPtr->lineWidth;
-    labelPtr->header.y1 = (int)floor(labelPtr->anchorPos.y)-attrPtr->lineWidth;
-    labelPtr->header.y2 = (int)ceil(labelPtr->anchorPos.y+labelPtr->rotHeight) +
-        2 * attrPtr->lineWidth;
+    labelPtr->header.x1 = ROUND(p.x) - attrPtr->lineWidth;
+    labelPtr->header.x2 = ROUND(p.x + rw) + attrPtr->lineWidth;
+    labelPtr->header.y1 = ROUND(p.y) - attrPtr->lineWidth;
+    labelPtr->header.y2 = ROUND(p.y + rh) + attrPtr->lineWidth;
 }
 
 static int 
@@ -1191,11 +1408,9 @@ GetClipRegion(Tk_Canvas canvas, LabelItem *labelPtr)
         XRectangle r;
         short int x1, y1, x2, y2;
 
-        Tk_CanvasDrawableCoords(canvas, labelPtr->anchorPos.x, 
-                labelPtr->anchorPos.y, &x1, &y1);
-        Tk_CanvasDrawableCoords(canvas, 
-                labelPtr->anchorPos.x + labelPtr->rotWidth, 
-                labelPtr->anchorPos.y + labelPtr->rotHeight, &x2, &y2);
+        /* Clip against the rectangled (orthogonal). */
+        Tk_CanvasDrawableCoords(canvas, labelPtr->x1, labelPtr->y1, &x1, &y1);
+        Tk_CanvasDrawableCoords(canvas, labelPtr->x2, labelPtr->y2, &x2, &y2);
         r.x = x1;
         r.y = y1;
         r.width  = x2 - x1;
@@ -1222,6 +1437,7 @@ GetClipRegion(Tk_Canvas canvas, LabelItem *labelPtr)
         XPoint points[5];
         int i;
             
+        /* Clip against the outline polygon (isolateral). */
         /* Text clip routines don't like negative clip coordinates. */
         for (i = 0; i < 5; i++) {
             points[i].x = labelPtr->points[i].x;
@@ -1231,7 +1447,7 @@ GetClipRegion(Tk_Canvas canvas, LabelItem *labelPtr)
             }
             if (points[i].y < 0) {
                 points[i].y = 0;
-            }
+           }
         }
         clipRegion = (TkRegion)XPolygonRegion(points, 5, EvenOddRule);
     }
@@ -1242,14 +1458,18 @@ static void
 MapLabel(Tk_Canvas canvas, LabelItem *labelPtr)
 {
     int i;
+    short int x, y;
     
+    Tk_CanvasDrawableCoords(canvas,
+        labelPtr->x1, labelPtr->y1, &x, &y);
+    labelPtr->textX = x;
+    labelPtr->textY = y;
+
     /* Map the outline relative to the screen anchor point. */
     for (i = 0; i < 5; i++) {
-        short int x, y;
-
         Tk_CanvasDrawableCoords(canvas, 
-                labelPtr->anchorPos.x + labelPtr->outlinePts[i].x, 
-                labelPtr->anchorPos.y + labelPtr->outlinePts[i].y, &x, &y);
+                labelPtr->x1 + labelPtr->outlinePts[i].x, 
+                labelPtr->y1 + labelPtr->outlinePts[i].y, &x, &y);
         labelPtr->points[i].x = x;
         labelPtr->points[i].y = y;
     }
@@ -1277,13 +1497,12 @@ FillBackground(Tk_Canvas canvas, Drawable drawable, LabelItem *labelPtr,
     short int x1, y1, x2, y2;
     int w, h;
 
-    Tk_CanvasDrawableCoords(labelPtr->canvas, labelPtr->anchorPos.x, 
-         labelPtr->anchorPos.y, &x1, &y1);
-    Tk_CanvasDrawableCoords(labelPtr->canvas, 
-         labelPtr->anchorPos.x + labelPtr->rotWidth, 
-         labelPtr->anchorPos.y + labelPtr->rotHeight, &x2, &y2);
-    w = x2 - x1;
-    h = y2 - y1;
+    Tk_CanvasDrawableCoords(labelPtr->canvas, labelPtr->x1, labelPtr->y1,
+                            &x1, &y1);
+    Tk_CanvasDrawableCoords(labelPtr->canvas, labelPtr->x2, labelPtr->y2,
+                            &x2, &y2);
+    w = x2 - x1;                        /* Rotated width */
+    h = y2 - y1;                        /* Rotated height */
     if ((w < 1) || (h < 1)) {
         return;
     }
@@ -1297,7 +1516,7 @@ FillBackground(Tk_Canvas canvas, Drawable drawable, LabelItem *labelPtr,
         if (Blt_GetBrushType(attrPtr->brush) == BLT_PAINTBRUSH_COLOR) {
             GC gc;
 
-            gc = Tk_GCForColor(attrPtr->bgColor, drawable);
+            gc = Tk_GCForColor(attrPtr->fillColor, drawable);
             XFillRectangle(Tk_Display(tkwin), drawable, gc, x1, y1, w, h);
         } else {
             Blt_Painter painter;
@@ -1315,7 +1534,7 @@ FillBackground(Tk_Canvas canvas, Drawable drawable, LabelItem *labelPtr,
         GC gc;
 
         /* Polygon opaque, solid color background.  Use XFillPolygon. */
-        gc = Tk_GCForColor(attrPtr->bgColor, drawable);
+        gc = Tk_GCForColor(attrPtr->fillColor, drawable);
         XFillPolygon(Tk_Display(tkwin), drawable, gc, labelPtr->points, 5, 
                      Convex, CoordModeOrigin);
     } else {
@@ -1363,20 +1582,229 @@ FillBackground(Tk_Canvas canvas, Drawable drawable, LabelItem *labelPtr,
     }
 }    
 
-#ifndef notdef
-static double
-FontPica(Tk_Window tkwin, Blt_Font font)
+static void
+GetSvgTextOffsets(double cw, double ch, double tw, double th,
+                  LabelItem *labelPtr, double *xOffsetPtr,
+                  double *yOffsetPtr)
 {
-    int size;
-    double d;
+    double xOffset, yOffset;
+    StateAttributes *attrPtr;
+    double lw2;
 
-    size = Blt_Font_PixelSize(font);
-    d = size * 72.0 / 25.4;
-    d *= WidthMMOfScreen(Tk_Screen(tkwin));
-    d /= WidthOfScreen(Tk_Screen(tkwin));
-    return d;
+    attrPtr = GetStateAttributes(labelPtr);
+    lw2 = attrPtr->lineWidth * 0.5;
+    xOffset = yOffset = 0.0;
+    if (cw > tw) {
+        switch (labelPtr->textAnchor) {
+        case TK_ANCHOR_NW:
+        case TK_ANCHOR_W:
+        case TK_ANCHOR_SW:
+            xOffset = labelPtr->xPad.side1 + lw2;
+            break;
+        case TK_ANCHOR_N:
+        case TK_ANCHOR_CENTER:
+        case TK_ANCHOR_S:
+            xOffset = (cw - tw) * 0.5;
+            break;
+        case TK_ANCHOR_NE:
+        case TK_ANCHOR_E:
+        case TK_ANCHOR_SE:
+            xOffset = cw - tw - labelPtr->xPad.side2 - lw2;
+            break;
+        }
+    }
+    if (ch > th) {
+        switch (labelPtr->textAnchor) {
+        case TK_ANCHOR_NW:
+        case TK_ANCHOR_N:
+        case TK_ANCHOR_NE:
+            yOffset = labelPtr->yPad.side1 + lw2;
+            break;
+        case TK_ANCHOR_W:
+        case TK_ANCHOR_CENTER:
+        case TK_ANCHOR_E:
+            yOffset = (ch - th) * 0.5;
+            break;
+        case TK_ANCHOR_SW:
+        case TK_ANCHOR_S:
+        case TK_ANCHOR_SE:
+            yOffset = ch - th - labelPtr->yPad.side2 - lw2;
+            break;
+        }
+    }
+    *xOffsetPtr = xOffset;
+    *yOffsetPtr = yOffset;
 }
+
+static void
+TextLayoutToSvg(Blt_Svg svg, TextLayout *layoutPtr, double x, double y)
+{
+    int i;
+    
+    Blt_Svg_Format(svg,
+                   "<text \n"
+                   "  x=\"%g\" y=\"%g\"\n"
+                   "%s>\n",
+                   x, y,
+                   Blt_Svg_GetAttributes(svg));
+    for (i = 0; i < layoutPtr->numFragments; i++) {
+        TextFragment *fragPtr;
+        
+        fragPtr = layoutPtr->fragments + i;
+        if (fragPtr->numBytes > 0) {
+            Blt_Svg_Format(svg, "<tspan x=\"%g\" y=\"%g\" textWidth=\"%d\">",
+                           fragPtr->x, fragPtr->y, fragPtr->w);
+            Blt_Svg_AppendBytes(svg, fragPtr->text, fragPtr->numBytes);
+            Blt_Svg_Format(svg, "</tspan>\n");
+        }
+    }
+    Blt_Svg_Format(svg, "</text>\n");
+}  
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * LabelToSvg --
+ *
+ *      This procedure is called to generate SVG for label items.
+ *
+ * Results:
+ *      A TCL allocated string containing the SVG of the label.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+LabelToSvg(Tcl_Interp *interp, LabelItem *labelPtr)
+{
+    Blt_Svg svg;
+    Point2d center, p;
+    SvgPage page;
+    StateAttributes *attrPtr;
+    TextLayout *layoutPtr;
+    double xOffset, yOffset;
+    double rw, rh, tw, th, iw, ih, xs, ys, fs;
+    
+#ifdef notdef
+    fprintf(stderr, "Enter LabelToSvg label=%s\n", labelPtr->text);
 #endif
+    if ((labelPtr->state == TK_STATE_DISABLED) ||
+        (labelPtr->state == TK_STATE_HIDDEN)) {
+        return;
+    }
+    memset(&page, 0, sizeof(page));
+
+    /* Current size of item (unrotated). */
+    iw = labelPtr->ux2 - labelPtr->ux1;
+    ih = labelPtr->uy2 - labelPtr->uy1;
+
+    svg = Blt_Svg_Create(interp, &page);
+    attrPtr = GetStateAttributes(labelPtr);
+
+    /* Recompute the text layout (unscaled and unrotated) with AFM */
+    if (labelPtr->numBytes == 0) {
+        tw = labelPtr->reqWidth - (PADDING(labelPtr->xPad)+attrPtr->lineWidth);
+        th = labelPtr->reqHeight - (PADDING(labelPtr->yPad)+attrPtr->lineWidth);
+        layoutPtr = NULL;
+    } else {
+        TextStyle ts;
+
+        Blt_Ts_InitStyle(ts);
+        Blt_Ts_SetFont(ts, labelPtr->baseFont);
+        Blt_Ts_SetJustify(ts, labelPtr->justify);
+        layoutPtr = Blt_Ts_CreateLayout(labelPtr->text, labelPtr->numBytes,
+                                        &ts);
+        tw = layoutPtr->width;
+        th = layoutPtr->height;
+    }
+    xs = (iw - (PADDING(labelPtr->xPad) + attrPtr->lineWidth)) / tw;
+    ys = (ih - (PADDING(labelPtr->yPad) + attrPtr->lineWidth)) / th;
+
+    if (labelPtr->scaleToFit) {
+        /* This is the scaling of the font. */
+        fs = MIN(xs,ys);
+        if (labelPtr->maxFontSize > 0) {
+            double newFontSize;
+
+            newFontSize = labelPtr->basePointSize * fs;
+            if (newFontSize > labelPtr->maxFontSize) {
+                fs = (double)labelPtr->maxFontSize /
+                    (double)labelPtr->basePointSize;
+            }
+        }
+    } else {
+        fs = 1.0;
+    }
+
+    Blt_GetBoundingBox(iw, ih, labelPtr->angle, &rw, &rh, NULL);
+    p = Blt_AnchorPoint(labelPtr->ux1, labelPtr->uy1, rw, rh, labelPtr->anchor);
+
+    /* Get the offset of the text from upper-left corner of the label. */
+    GetSvgTextOffsets(iw, ih, tw * fs, th * fs, labelPtr, &xOffset, &yOffset);
+    if (labelPtr->angle == 0.0) {
+        Blt_Svg_Format(svg,
+                       "<g transform=\"translate(%g,%g)\">\n",
+                       p.x, p.y);
+    } else {
+        /* Get center of the rotated label. */
+        center.x = p.x + (rw * 0.5);
+        center.y = p.y + (rh * 0.5);
+        
+        Blt_Svg_Format(svg,
+                       "<g\n"
+                       "  transform=\"translate(%g,%g) rotate(%g) "
+                       "translate(%g,%g)\">\n",
+                       center.x, center.y,
+                       -labelPtr->angle,
+                       -iw*0.5, -ih*0.5);
+    }
+    if ((iw < layoutPtr->width) || (ih < layoutPtr->height)) {
+        Blt_Svg_ClipRectangle(svg, "label", 0.0, 0.0, iw/fs, ih/fs);
+    }
+    if (attrPtr->fillColor != NULL) {
+        Blt_Svg_XSetForeground(svg, NULL);
+        Blt_Svg_XSetBackground(svg, attrPtr->fillColor);
+        Blt_Svg_Rectangle(svg, 0.0, 0.0, iw, ih);
+    }
+    if ((attrPtr->lineWidth > 0) && (attrPtr->outlineColor != NULL)) {
+        Blt_Svg_XSetBackground(svg, NULL);
+        Blt_Svg_XSetForeground(svg, attrPtr->outlineColor);
+        Blt_Svg_SetLineWidth(svg, attrPtr->lineWidth);
+        Blt_Svg_SetDashes(svg, attrPtr->dashes);
+        Blt_Svg_Rectangle(svg, 0.0, 0.0, iw, ih);
+    }
+    if (layoutPtr != NULL) {
+        if (labelPtr->flags & DISPLAY_TEXT) {
+#ifdef notdef
+            Blt_Svg_Format(svg, "<!-- fs=%g iw=%g ih=%g tw=%g th=%g -->\n",
+                           fs, iw, ih, tw, th);
+#endif
+            /* Scale to the font size. */
+            Blt_Svg_Format(svg,
+                           "<g transform=\"translate(%g,%g) scale(%g,%g)\">\n",
+                           xOffset, yOffset,
+                           fs, fs);
+#ifdef notdef
+        Blt_Svg_XSetBackground(svg, NULL);
+        Blt_Svg_XSetForeground(svg, attrPtr->outlineColor);
+        Blt_Svg_SetLineWidth(svg, 1);
+        Blt_Svg_Rectangle(svg, 0, 0, layoutPtr->width, layoutPtr->height);
+#endif
+    if ((iw < layoutPtr->width) || (ih < layoutPtr->height)) {
+        Blt_Svg_FormatAttribute(svg, "  clip-path=\"url(#label)\"\n");
+    }
+            Blt_Svg_XSetFont(svg, labelPtr->baseFont);
+            Blt_Svg_SetFillColor(svg, attrPtr->outlineColor);
+            TextLayoutToSvg(svg, layoutPtr, 0, 0);
+            Blt_Svg_Format(svg,
+                           "</g>\n");
+        }
+        Blt_Free(layoutPtr);
+    }
+    Blt_Svg_Format(svg,
+                   "</g>\n");
+    Blt_Svg_SetInterpResult(svg, interp);
+    Blt_Svg_Destroy(svg);
+}
 
 /*
  *---------------------------------------------------------------------------
@@ -1406,9 +1834,11 @@ DeleteProc(
     LabelItem *labelPtr = (LabelItem *)itemPtr;
 
     Tk_FreeOptions(configSpecs, (char *)labelPtr, display, 0);
-    if (labelPtr->scaledFont != NULL) {
-        Blt_Font_Free(labelPtr->scaledFont);
+
+    if (labelPtr->baseFont != NULL) {
+        Blt_Font_Free(labelPtr->baseFont);
     }
+    FreeFonts(labelPtr);
     if (labelPtr->normal.labelGC != NULL) {
         FreeLabelGC(labelPtr->display, labelPtr->normal.labelGC);
     }
@@ -1427,14 +1857,14 @@ DeleteProc(
     if (labelPtr->disabled.brush != NULL) {
         Blt_FreeBrush(labelPtr->disabled.brush);
     }
-    if (labelPtr->normal.bgColor != NULL) {
-        Tk_FreeColor(labelPtr->normal.bgColor);
+    if (labelPtr->normal.fillColor != NULL) {
+        Tk_FreeColor(labelPtr->normal.fillColor);
     }
-    if (labelPtr->active.bgColor != NULL) {
-        Tk_FreeColor(labelPtr->active.bgColor);
+    if (labelPtr->active.fillColor != NULL) {
+        Tk_FreeColor(labelPtr->active.fillColor);
     }
-    if (labelPtr->disabled.bgColor != NULL) {
-        Tk_FreeColor(labelPtr->disabled.bgColor);
+    if (labelPtr->disabled.fillColor != NULL) {
+        Tk_FreeColor(labelPtr->disabled.fillColor);
     }
 }
 
@@ -1472,8 +1902,12 @@ ConfigureProc(
     LabelGC *newLabelGC;
     XColor *colorPtr;
     StateAttributes *attrPtr;
+    Blt_Font oldFont;
+    const char *oldText;
     
     tkwin = Tk_CanvasTkwin(canvas);
+    oldFont = labelPtr->baseFont;
+    oldText = labelPtr->text;
     if (Tk_ConfigureWidget(interp, tkwin, configSpecs, argc, (const char**)argv,
                 (char *)labelPtr, flags) != TCL_OK) {
         return TCL_ERROR;
@@ -1484,8 +1918,10 @@ ConfigureProc(
     }
     if ((labelPtr->angle != 0.0) &&
         (!Blt_Font_CanRotate(labelPtr->baseFont, labelPtr->angle))) {
-        fprintf(stderr, "can't rotate font %s\n",
-                        Blt_Font_Name(labelPtr->baseFont));
+        Tcl_AppendResult(interp, "can't rotate font \"",
+                         Blt_Font_Name(labelPtr->baseFont), "\". "
+                         "Must be truetype font", (char *)NULL);
+        return TCL_ERROR;
     }
 
     /* Check if the label is a right-angle rotation.  */
@@ -1499,17 +1935,19 @@ ConfigureProc(
     } else {
         labelPtr->numBytes = strlen(labelPtr->text);
     }
-    if (labelPtr->angle != 0.0) {
-        if (!Blt_Font_CanRotate(labelPtr->baseFont, labelPtr->angle)) {
-            fprintf(stderr, "can't rotate font %s\n", 
-                    Blt_Font_Name(labelPtr->baseFont));
-        }
+
+    if ((oldFont != labelPtr->baseFont) || (oldText != labelPtr->text)) {
+        /* The user has changed the font or the text itself.  This means we
+         * can't rely on the current sizes or font scale. */
+        ComputeInitialSizes(labelPtr);
     }
     if (OptionMatches(argc, argv, "-rotate", "-*font*", 
                               "-pad*", "-width", "-text", 
                               "-height", "-anchor", "-linewidth", 
                               (char *)NULL)) { 
+#ifdef notdef
         ComputeInitialSizes(labelPtr);
+#endif
         ComputeGeometry(labelPtr);
     }
 
@@ -1525,10 +1963,10 @@ ConfigureProc(
     } else {
         colorPtr = NULL;
     }
-    if (attrPtr->bgColor != NULL) {
-        Tk_FreeColor(attrPtr->bgColor);
+    if (attrPtr->fillColor != NULL) {
+        Tk_FreeColor(attrPtr->fillColor);
     }
-    attrPtr->bgColor = colorPtr;
+    attrPtr->fillColor = colorPtr;
     return TCL_OK;
 }
 
@@ -1587,21 +2025,22 @@ CreateProc(
     memset((char *)labelPtr + sizeof(Tk_Item), 0, 
            sizeof(LabelItem) - sizeof(Tk_Item));
 
-    labelPtr->anchor = TK_ANCHOR_NW;
+    labelPtr->anchor = TK_ANCHOR_CENTER;
     labelPtr->canvas = canvas;
     labelPtr->display = Tk_Display(tkwin);
     labelPtr->flags = DISPLAY_TEXT;
     labelPtr->interp = interp;
     labelPtr->state = TK_STATE_NORMAL;
-    labelPtr->textAnchor = TK_ANCHOR_NW;
+    labelPtr->textAnchor = TK_ANCHOR_CENTER;
     labelPtr->tkwin  = tkwin;
-    labelPtr->x1 = x;
-    labelPtr->xPad.side1 = labelPtr->xPad.side2 = labelPtr->yPad.side1 = \
-        labelPtr->yPad.side2 = 2;
-    labelPtr->xScale = labelPtr->yScale = 1.0;
-    labelPtr->y1 = y;
+    labelPtr->justify = TK_JUSTIFY_CENTER;
+    labelPtr->ux1 = x;
+    labelPtr->uy1 = y;
+    labelPtr->xPad.side1 = labelPtr->xPad.side2 = 2;
+    labelPtr->yPad.side1 = labelPtr->yPad.side2 = 2;
     labelPtr->minFontSize = 1;
     labelPtr->maxFontSize = 100;
+    Blt_InitHashTable(&labelPtr->fontTable, sizeof(FontKey)/sizeof(int));
     if (ConfigureProc(interp, canvas, itemPtr, argc - 2, argv + 2, 0) 
         != TCL_OK) {
         DeleteProc(canvas, itemPtr, Tk_Display(tkwin));
@@ -1649,13 +2088,13 @@ CoordsProc(
     const char **argList;
 
     if (argc == 0) {
-        Tcl_AppendElement(interp, Blt_Dtoa(interp, labelPtr->x1));
-        Tcl_AppendElement(interp, Blt_Dtoa(interp, labelPtr->y1));
+        Tcl_AppendElement(interp, Blt_Dtoa(interp, labelPtr->ux1));
+        Tcl_AppendElement(interp, Blt_Dtoa(interp, labelPtr->uy1));
         return TCL_OK;
     }
     argList = NULL;
-    if (argc == 1) {
-        if (Tcl_SplitList(interp, argv[0], &argc, &argList) != TCL_OK) {
+    if (argc == 4) {
+        if (Tcl_SplitList(interp, argv[3], &argc, &argList) != TCL_OK) {
             goto error;
         }
         argv = (char **)argList;
@@ -1666,19 +2105,8 @@ CoordsProc(
 
         length = strlen(argv[0]);
         c = argv[0][1];
-        if ((c == 'a') && (strncmp(argv[0], "-anchor", length) == 0)) {
-            Tcl_AppendElement(interp, Blt_Dtoa(interp, labelPtr->anchorPos.x));
-            Tcl_AppendElement(interp, Blt_Dtoa(interp, labelPtr->anchorPos.y));
-            goto done;
-        } else if ((c == 'o') && (strncmp(argv[0], "-outline", length) == 0)) {
-            int i;
-
-            for (i = 0; i < 4; i++) {
-                Tcl_AppendElement(interp, Blt_Dtoa(interp, 
-                        labelPtr->anchorPos.x + labelPtr->outlinePts[i].x));
-                Tcl_AppendElement(interp, Blt_Dtoa(interp, 
-                        labelPtr->anchorPos.y + labelPtr->outlinePts[i].y));
-            }
+        if ((c == 's') && (strncmp(argv[0], "-svg", length) == 0)) {
+            LabelToSvg(interp, labelPtr);
             goto done;
         }
     }
@@ -1689,8 +2117,8 @@ CoordsProc(
             (Tk_CanvasGetCoord(interp, canvas, argv[1], &y) != TCL_OK)) {
             goto error;
         }
-        labelPtr->x1 = x;
-        labelPtr->y1 = y;
+        labelPtr->anchorPos.x = x;
+        labelPtr->anchorPos.y = y;
         ComputeInitialSizes(labelPtr);
         ComputeGeometry(labelPtr);
         goto done;
@@ -1739,8 +2167,8 @@ PointProc(
 
     /* Translate the test point from world coordinates to label
      * coordinates, where the origin is the label's upper-left corner. */
-    sample.x = pts[0] - labelPtr->anchorPos.x;
-    sample.y = pts[1] - labelPtr->anchorPos.y;
+    sample.x = pts[0] - labelPtr->x1;
+    sample.y = pts[1] - labelPtr->y1;
 
     if ((labelPtr->state == TK_STATE_DISABLED) ||
         (labelPtr->state == TK_STATE_HIDDEN)) {
@@ -1803,8 +2231,8 @@ AreaProc(
     Tk_Item *itemPtr,                   /* Label item to check. */
     double area[])                       /* Array of 4 values representing
                                          * the opposite two corners in
-                                         * world coordinates (x1, y1, x2,
-                                         * y2) of the region to test.  */
+                                         * canvas coordinates (x1, y1, x2,
+                                         * y2) of the area to test.  */
 {
     LabelItem *labelPtr = (LabelItem *)itemPtr;
 
@@ -1812,15 +2240,24 @@ AreaProc(
         (labelPtr->state == TK_STATE_HIDDEN)) {
         return -1;
     }
+    /* Min-max test of two rectangles. */
+    if ((area[2] < labelPtr->x1) || (area[0] >= (labelPtr->x2)) ||
+        (area[3] < labelPtr->y1) || (area[1] >= (labelPtr->y2))) {
+        /* Boxes do not overlap. */
+        return -1;                      /* Completely outside. */
+    }
+
+    /* If the label is rotated (and it's not orthogonal), see if the point
+     * is in the isolateral representing the area of the label. */
     if (labelPtr->angle != 0.0 && labelPtr->angle != 180.0 &&
         labelPtr->angle != 90.0 && labelPtr->angle != 270.0) {
         Region2d region;
 
-        /* Translate the test region to label coordinates. */
-        region.left =   area[0] - labelPtr->anchorPos.x;
-        region.top =    area[1] - labelPtr->anchorPos.y;
-        region.right =  area[2] - labelPtr->anchorPos.x;
-        region.bottom = area[3] - labelPtr->anchorPos.y;
+        /* Translate the test area to label's bounding box. */
+        region.left =   area[0] - labelPtr->x1;
+        region.top =    area[1] - labelPtr->y1;
+        region.right =  area[2] - labelPtr->x1;
+        region.bottom = area[3] - labelPtr->y1;
 
         /*  
          * First check if the polygon (outline of the label) overlaps the
@@ -1835,21 +2272,26 @@ AreaProc(
         return Blt_PolygonInRegion(labelPtr->outlinePts, 5, &region, FALSE);
     } 
     /* Simpler test of unrotated label. */
-    /* Min-max test of two rectangles. */
-    if ((area[2] < labelPtr->anchorPos.x) || 
-        (area[0] >= (labelPtr->anchorPos.x + labelPtr->rotWidth)) ||
-        (area[3] < labelPtr->anchorPos.y) || 
-        (area[1] >= (labelPtr->anchorPos.y + labelPtr->rotHeight))) {
-        /* Boxes do not overlap. */
-        return -1;                      /* Completely outside. */
-    }
-    if ((labelPtr->anchorPos.x >= area[0]) && 
-        ((labelPtr->anchorPos.x + labelPtr->rotWidth) < area[2]) && 
-        (labelPtr->anchorPos.y >= area[1]) &&
-        ((labelPtr->anchorPos.y + labelPtr->rotHeight) < area[3])) {
+    if ((labelPtr->x1 >= area[0]) && ((labelPtr->x2) < area[2]) && 
+        (labelPtr->y1 >= area[1]) && ((labelPtr->y2) < area[3])) {
         return 1;                       /* Completely inside. */
     }
     return 0;                           /* Overlaps. */
+}
+
+INLINE static int
+ScaleToInteger(int coord, double origin, double scale)
+{
+    double scaledCoord;
+
+    scaledCoord = origin + scale * (coord - origin);
+    return ROUND(scaledCoord);
+}
+    
+INLINE static double 
+ScaleToDouble(double coord, double origin, double scale)
+{
+    return (origin + scale * (coord - origin));
 }
 
 /*
@@ -1878,22 +2320,31 @@ ScaleProc(
     double xScale, double yScale)
 {
     LabelItem *labelPtr = (LabelItem *)itemPtr;
-
+    double scale;
+    
+    scale = xScale;
     if (xScale != yScale) {
-        Blt_Warn("Canvas label can't be scaled asymetrically. Picking X scale\n:");
-        yScale = xScale;
+        Blt_Warn("Canvas label can't be scaled asymetrically. Picking smaller scale\n:");
+        scale = MIN(xScale, yScale);
     }
-    labelPtr->xScale *= xScale;        /* Used to track overall scale */
-    labelPtr->yScale *= yScale;
-    labelPtr->x1 = xOrigin + xScale * (labelPtr->x1 - xOrigin);
-    labelPtr->y1 = yOrigin + yScale * (labelPtr->y1 - yOrigin);
-    labelPtr->x2 = xOrigin + xScale * (labelPtr->x2 - xOrigin);
-    labelPtr->y2 = yOrigin + yScale * (labelPtr->y2 - yOrigin);
 
-    labelPtr->header.x1 = xOrigin + xScale * (labelPtr->header.x1 - xOrigin);
-    labelPtr->header.y1 = yOrigin + yScale * (labelPtr->header.y1 - yOrigin);
-    labelPtr->header.x2 = xOrigin + xScale * (labelPtr->header.x2 - xOrigin);
-    labelPtr->header.y2 = yOrigin + yScale * (labelPtr->header.y2 - yOrigin);
+    /* Bounding box of the rotated label. */
+    labelPtr->x1 = ScaleToDouble(labelPtr->x1, xOrigin, scale);
+    labelPtr->y1 = ScaleToDouble(labelPtr->y1, yOrigin, scale);
+    labelPtr->x2 = ScaleToDouble(labelPtr->x2, xOrigin, scale);
+    labelPtr->y2 = ScaleToDouble(labelPtr->y2, yOrigin, scale);
+
+    /* Unrotated area of the label. Used to calculate scale of font. */
+    labelPtr->ux1 = ScaleToDouble(labelPtr->ux1, xOrigin, scale);
+    labelPtr->uy1 = ScaleToDouble(labelPtr->uy1, yOrigin, scale);
+    labelPtr->ux2 = ScaleToDouble(labelPtr->ux2, xOrigin, scale);
+    labelPtr->uy2 = ScaleToDouble(labelPtr->uy2, yOrigin, scale);
+
+    /* Visable area of the label item. */
+    labelPtr->header.x1=ScaleToInteger(labelPtr->header.x1, xOrigin, scale)-1;
+    labelPtr->header.y1=ScaleToInteger(labelPtr->header.y1, yOrigin, scale)-1;
+    labelPtr->header.x2=ScaleToInteger(labelPtr->header.x2, xOrigin, scale)+1;
+    labelPtr->header.y2=ScaleToInteger(labelPtr->header.y2, yOrigin, scale)+1;
 
     labelPtr->flags |= GEOMETRY;
 }
@@ -1924,11 +2375,15 @@ TranslateProc(
     LabelItem *labelPtr = (LabelItem *)itemPtr;
     
     /* Move the item by adjusting the translated anchor. */
-    labelPtr->anchorPos.x += dx;
-    labelPtr->anchorPos.y += dy;
-
     labelPtr->x1 += dx;
     labelPtr->y1 += dy;
+    labelPtr->x2 += dx;
+    labelPtr->y2 += dy;
+
+    labelPtr->ux1 += dx;
+    labelPtr->uy1 += dy;
+    labelPtr->ux2 += dx;
+    labelPtr->uy2 += dy;
 
     /* Translate from world coordinates to drawable coordinates. */
     labelPtr->header.x1 += dx;
@@ -1940,7 +2395,7 @@ TranslateProc(
 /*
  *---------------------------------------------------------------------------
  *
- * DisplayProc --
+ * DrawProc --
  *
  *      This procedure is invoked to draw the label item in a given
  *      drawable.
@@ -1955,7 +2410,7 @@ TranslateProc(
  *---------------------------------------------------------------------------
  */
 static void
-DisplayProc(
+DrawProc(
     Tk_Canvas canvas,                   /* Canvas that contains item. */
     Tk_Item *itemPtr,                   /* Item to be displayed. */
     Display *display,                   /* Display on which to draw item. */
@@ -1971,7 +2426,7 @@ DisplayProc(
     StateAttributes *attrPtr;
 
 #if DEBUG
-    fprintf(stderr, "Enter DisplayProc region x=%d, y=%d, w=%d h=%d\n",
+    fprintf(stderr, "Enter DrawProc region x=%d, y=%d, w=%d h=%d\n",
             rx, ry, rw, rh);
 #endif
     if (labelPtr->state == TK_STATE_HIDDEN) {
@@ -1984,23 +2439,22 @@ DisplayProc(
         ComputeGeometry(labelPtr);
     }
     /* Convert anchor from world coordinates to screen. */
-    Tk_CanvasDrawableCoords(canvas, labelPtr->anchorPos.x, 
-                            labelPtr->anchorPos.y, &x, &y);
+    Tk_CanvasDrawableCoords(canvas, labelPtr->x1, labelPtr->y1, &x, &y);
     MapLabel(canvas, labelPtr);
 
     tkwin = Tk_CanvasTkwin(canvas);
+
     attrPtr = GetStateAttributes(labelPtr);
     assert(attrPtr != NULL);    
-    if (attrPtr->brush != NULL) {       /* Fill rectangle or isolateral. */
+    if (attrPtr->brush != NULL) {       /* Filled rectangle or isolateral. */
         FillBackground(canvas, drawable, labelPtr, attrPtr);
     }
     if (attrPtr->lineWidth > 0) {      /* Outline */
         if (labelPtr->flags & ORTHOGONAL) {
             short int x2, y2;
 
-            Tk_CanvasDrawableCoords(canvas, 
-                labelPtr->anchorPos.x + labelPtr->rotWidth, 
-                labelPtr->anchorPos.y + labelPtr->rotHeight, &x2, &y2);
+            Tk_CanvasDrawableCoords(canvas, labelPtr->x2, labelPtr->y2,
+                                    &x2, &y2);
             XDrawRectangle(display, drawable, attrPtr->labelGC->gc, x, y, 
                            x2 - x, y2 - y);
         } else {
@@ -2021,8 +2475,9 @@ DisplayProc(
         }
         XSetFont(display, attrPtr->labelGC->gc, Blt_Font_Id(font));
         Blt_DrawLayout(tkwin, drawable, attrPtr->labelGC->gc, font,
-            Tk_Depth(tkwin), labelPtr->angle, x + labelPtr->xPad.side1,
-                       labelPtr->yPad.side1 + y, labelPtr->layoutPtr, -1);
+                       Tk_Depth(tkwin), labelPtr->angle,
+                       labelPtr->textX, labelPtr->textY,
+                       labelPtr->layoutPtr, -1);
         if (clipRegion != None) {
             Blt_Font_SetClipRegion(font, None);
             TkDestroyRegion(clipRegion);
@@ -2031,36 +2486,64 @@ DisplayProc(
 }
 
 static void
-TextToPostScript(
-    Blt_Ps ps,
-    Tk_Canvas canvas,                   /* Information about overall
-                                         * canvas. */
-    Blt_Font font,
-    TextLayout *layoutPtr,
-    double x, double y,
-    int xOffset, int yOffset,
-    LabelItem *labelPtr)
+GetPostScriptTextOffsets(double cw, double ch, double tw, double th,
+                         LabelItem *labelPtr, double *xOffsetPtr,
+                         double *yOffsetPtr)
 {
-    int i;
-    const char *family;
-    Tk_Window tkwin;
+    double xOffset, yOffset;
     StateAttributes *attrPtr;
+    double lw2;
+
+    attrPtr = GetStateAttributes(labelPtr);
+    lw2 = attrPtr->lineWidth * 0.5;
+    xOffset = yOffset = 0.0;
+    if (cw > tw) {
+        switch (labelPtr->textAnchor) {
+        case TK_ANCHOR_NW:
+        case TK_ANCHOR_W:
+        case TK_ANCHOR_SW:
+            xOffset = labelPtr->xPad.side1 + lw2;
+            break;
+        case TK_ANCHOR_N:
+        case TK_ANCHOR_CENTER:
+        case TK_ANCHOR_S:
+            xOffset = (cw - tw) * 0.5;
+            break;
+        case TK_ANCHOR_NE:
+        case TK_ANCHOR_E:
+        case TK_ANCHOR_SE:
+            xOffset = cw - tw - labelPtr->xPad.side2 - lw2;
+            break;
+        }
+    }
+    if (ch > th) {
+        switch (labelPtr->textAnchor) {
+        case TK_ANCHOR_NW:
+        case TK_ANCHOR_N:
+        case TK_ANCHOR_NE:
+            yOffset = ch - th - labelPtr->yPad.side2 - lw2;
+            break;
+        case TK_ANCHOR_W:
+        case TK_ANCHOR_CENTER:
+        case TK_ANCHOR_E:
+            yOffset = (ch - th) * 0.5;
+            break;
+        case TK_ANCHOR_SW:
+        case TK_ANCHOR_S:
+        case TK_ANCHOR_SE:
+            yOffset = labelPtr->yPad.side1 + lw2;
+            break;
+        }
+    }
+    *xOffsetPtr = xOffset;
+    *yOffsetPtr = yOffset;
+}
+
+static void
+SetPostScriptFont(Blt_Ps ps, Blt_Font font)
+{
+    const char *family;
     
-    Blt_Ps_Append(ps, "\n% Draw the label's text\n");
-    tkwin = Tk_CanvasTkwin(canvas);
-#ifndef notdef
-    Blt_Ps_Format(ps, "\n%% font \"%s\": size=%g, pixelsize=%g, pica=%g\n", 
-                  Blt_Font_Name(font), Blt_Font_PointSize(font), 
-                  Blt_Font_PixelSize(font), FontPica(tkwin, font));
-#endif
-#ifdef notdef
-    Blt_Ps_XSetFont(ps, font);
-#else
-    /*
-     * Check to see if it's a PostScript font. Tk_PostScriptFontName silently
-     * generates a bogus PostScript font name, so we have to check to see if
-     * this is really a PostScript font first before we call it.
-     */
     family = Blt_Afm_GetPostscriptFamily(Blt_Font_Family(font));
     if (family != NULL) {
         Tcl_DString ds;
@@ -2069,34 +2552,45 @@ TextToPostScript(
         Tcl_DStringInit(&ds);
         pointSize = (double)Blt_Font_PostscriptName(font, &ds);
         pointSize = Blt_Font_PixelSize(font);
-        Blt_Ps_Format(ps, "%g /%s SetFont\n", pointSize, 
-                      Tcl_DStringValue(&ds));
+        Blt_Ps_Format(ps, "/%s findfont %g scalefont ISOEncode setfont\n",
+                      Tcl_DStringValue(&ds), pointSize);
         Tcl_DStringFree(&ds);
     } else {
-        Blt_Ps_Format(ps, "%g /Helvetica-Bold SetFont\n", 
-                      Blt_Font_PointSize(font));
+        Blt_Ps_Format(ps,
+                      "/Helvetica findfont %g scalefont ISOEncode setfont\n",
+                      Blt_Font_PixelSize(font));
     }
+}
+
+static void
+TextLayoutToPostScript(Blt_Ps ps, TextLayout *layoutPtr, double fs)
+{
+    int i;
+
+    Blt_Ps_Format(ps, "%g %g scale\n", fs, fs);
+#ifdef notdef
+    Blt_Ps_Rectangle(ps, 0, 0, layoutPtr->width, layoutPtr->height);
+    Blt_Ps_Format(ps, "0 setlinewidth\n");
+    Blt_Ps_Format(ps, "stroke\n");
 #endif
-    attrPtr = GetStateAttributes(labelPtr);
-    Blt_Ps_XSetForeground(ps, attrPtr->fgColor);
-    for (i = 0; i < layoutPtr->numFragments; i++) {
+   for (i = 0; i < layoutPtr->numFragments; i++) {
         TextFragment *fragPtr;
         
         fragPtr = layoutPtr->fragments + i;
         if (fragPtr->numBytes > 0) {
-            Blt_Ps_Format(ps, "%g %g moveto\n",
-                          x + fragPtr->rx + xOffset, 
-                          Tk_CanvasPsY(canvas, y + fragPtr->ry + yOffset));
+            Blt_Ps_Format(ps,
+                          "%g %g moveto\n",
+                          fragPtr->x, layoutPtr->height-fragPtr->y);
             Blt_Ps_TextString(ps, fragPtr->text, fragPtr->numBytes);
             Blt_Ps_Append(ps, " show\n");
         }
     }
 }  
-    
+
 /*
  *---------------------------------------------------------------------------
  *
- * PostScriptProc --
+ * PrintProc --
  *
  *      This procedure is called to generate PostScript for label items.
  *
@@ -2106,14 +2600,19 @@ TextToPostScript(
  *      replacing whatever used to be there.  If no errors occur, then
  *      PostScript output for the item is appended to the interpreter result.
  *
- * Side effects:
- *      None.
+ * Notes:
+ *      The size of text item and and canvas label won't match in
+ *      PostScript output (although they will match on the screen). This is
+ *      because the text item uses the point size of the X11 font rather
+ *      than the pixel size. Unless you happen to be on a 72 dpi display,
+ *      the scale of text item won't match other canvas items. There's no
+ *      point in replicating the text item scaling here.
  *
  *---------------------------------------------------------------------------
  */
 
 static int
-PostScriptProc(
+PrintProc(
     Tcl_Interp *interp,                 /* Interpreter to hold generated
                                          * PostScript or reports errors back
                                          * to. */
@@ -2124,160 +2623,145 @@ PostScriptProc(
                                          * font information; 0 means final *
                                          * PostScript is being created. */
 {
-    Blt_Font font;
     Blt_Ps ps;
+    Blt_DBuffer dbuffer;
     LabelItem *labelPtr = (LabelItem *)itemPtr;
-    PageSetup setup;
+    Point2d center, p;
+    Page page;
     StateAttributes *attrPtr;
     TextLayout *layoutPtr;
-    double y, w, h, rw, rh;
-    int xOffset, yOffset;
-    Point2d anchorPos;
-    double cx, cy, x0, y0, y2;
-
-#if DEBUG
-    fprintf(stderr, "Enter PostScriptProc label=%s prepass=%d\n",  
+    double xOffset, yOffset;
+    double rw, rh, tw, th, iw, ih, xs, ys, fs;
+    
+#ifdef notdef
+    fprintf(stderr, "Enter PrintProc label=%s prepass=%d\n",  
             labelPtr->text, prepass);
 #endif
     if ((labelPtr->state == TK_STATE_DISABLED) ||
         (labelPtr->state == TK_STATE_HIDDEN)) {
         return TCL_OK;
     }
-    memset(&setup, 0, sizeof(setup));
-    ps = Blt_Ps_Create(interp, &setup);
+    attrPtr = GetStateAttributes(labelPtr);
+    memset(&page, 0, sizeof(page));
+    dbuffer = Blt_DBuffer_Create();
+    ps = Blt_Ps_Create(interp, &page, dbuffer);
 
-    /* Turn on PostScript measurements when computing the label's layout. */
-    Blt_Ps_SetPrinting(ps, TRUE);
-    font = (labelPtr->scaledFont != NULL) ?
-        labelPtr->scaledFont : labelPtr->baseFont;
+    /* Current size of item on screen. */
+    iw = labelPtr->ux2 - labelPtr->ux1;
+    ih = labelPtr->uy2 - labelPtr->uy1;
+
+    tw = iw - PADDING(labelPtr->xPad) - attrPtr->lineWidth;
+    th = ih - PADDING(labelPtr->yPad) - attrPtr->lineWidth;
+
+    /* This is the current scale of the label. */
+    xs = tw / (double)labelPtr->baseTextWidth;
+    ys = th / (double)labelPtr->baseTextHeight;
+
+    if (labelPtr->scaleToFit) {
+        fs = MIN(xs,ys);
+        if (labelPtr->maxFontSize > 0) {
+            double newFontSize;
+
+            newFontSize = labelPtr->basePointSize * fs;
+            if (newFontSize > labelPtr->maxFontSize) {
+                fs = (double)labelPtr->maxFontSize /
+                    (double)labelPtr->basePointSize;
+            }
+        }
+    } else {
+        fs = 1.0;
+    }
+
+    /* Get center of the label on the PostScript page. */
+    Blt_GetBoundingBox(iw, ih, labelPtr->angle, &rw, &rh, NULL);
+    p = Blt_AnchorPoint(labelPtr->ux1, labelPtr->uy1, rw, rh, labelPtr->anchor);
+    center.x = p.x + (rw * 0.5);
+    center.y = p.y + (rh * 0.5);
+    center.y = Tk_CanvasPsY(labelPtr->canvas, center.y);
+
+    /* Recompute the text layout (unscaled and unrotated) using AFM */
     if (labelPtr->numBytes == 0) {
-        w = labelPtr->reqWidth;
-        h = labelPtr->reqHeight;
+        tw = labelPtr->reqWidth;
+        th = labelPtr->reqHeight;
         layoutPtr = NULL;
     } else {
         TextStyle ts;
-
-        Blt_Ts_InitStyle(ts);
-        Blt_Ts_SetFont(ts, font);
-        Blt_Ts_SetJustify(ts, TK_JUSTIFY_CENTER);
-        Blt_Ts_SetPadding(ts, labelPtr->xPad.side1, labelPtr->xPad.side2,
-                          labelPtr->yPad.side1, labelPtr->yPad.side2);
-        layoutPtr = Blt_Ts_CreateLayout(labelPtr->text, labelPtr->numBytes, &ts);
-        /* Let the requested width and height override the computed size. */
-        w = (labelPtr->reqWidth > 0.0) ? labelPtr->reqWidth:layoutPtr->width;
-        h = (labelPtr->reqHeight > 0.0) ? labelPtr->reqHeight:layoutPtr->height;
-    }
-    Blt_Ps_SetPrinting(ps, FALSE);
-
-    /* Lower left corner of item on page. */
-    y = Tk_CanvasPsY(canvas, labelPtr->anchorPos.y);
-
-    w *= labelPtr->xScale;
-    h *= labelPtr->yScale;
-    Blt_GetBoundingBox(w, h, labelPtr->angle, &rw, &rh, NULL);
-    anchorPos = Blt_AnchorPoint(labelPtr->x, labelPtr->y, rw, rh, 
-                                labelPtr->anchor);
-    /* Compute the center of the rotated bounding box */
-    cx = anchorPos.x + rw * 0.5;
-    cy = anchorPos.y + rh * 0.5;
-    x0 = cx - w * 0.5;
-    y0 = cy - h * 0.5;
-    cy = Tk_CanvasPsY(canvas, cy);
+        int xdpi, ydpi;
+        Blt_FontMetrics fm;
         
-    xOffset = yOffset = 0;
-    if (layoutPtr != NULL) {
-        /* Justify the text within the bounding rectangle. */
-        switch (labelPtr->textAnchor) {
-        case TK_ANCHOR_NW:
-        case TK_ANCHOR_W:
-        case TK_ANCHOR_SW:
-            xOffset = 0;
-            break;
-        case TK_ANCHOR_N:
-        case TK_ANCHOR_CENTER:
-        case TK_ANCHOR_S:
-            xOffset = (w - layoutPtr->width) / 2;
-            break;
-        case TK_ANCHOR_NE:
-        case TK_ANCHOR_E:
-        case TK_ANCHOR_SE:
-            xOffset = w - layoutPtr->width;
-            break;
-        }
-        switch (labelPtr->textAnchor) {
-        case TK_ANCHOR_NW:
-        case TK_ANCHOR_N:
-        case TK_ANCHOR_NE:
-            yOffset = 0;
-            break;
-        case TK_ANCHOR_W:
-        case TK_ANCHOR_CENTER:
-        case TK_ANCHOR_E:
-            yOffset = (h - layoutPtr->height) / 2;
-            break;
-        case TK_ANCHOR_SW:
-        case TK_ANCHOR_S:
-        case TK_ANCHOR_SE:
-            yOffset = h - layoutPtr->height;
-            break;
-        }
+        Blt_Ts_InitStyle(ts);
+        Blt_Ts_SetFont(ts, labelPtr->baseFont);
+        Blt_Ts_SetJustify(ts, labelPtr->justify);
+        Blt_Ps_SetPrinting(ps, TRUE);
+        Blt_ScreenDPI(Tk_CanvasTkwin(labelPtr->canvas), &xdpi, &ydpi);
+        Blt_Afm_SetDotsPerInch(interp, xdpi);
+        Blt_Afm_GetMetrics(labelPtr->baseFont, &fm);
+        layoutPtr = Blt_Ts_CreateLayout(labelPtr->text, labelPtr->numBytes,
+                                        &ts);
+        Blt_Ps_SetPrinting(ps, FALSE);
+        Blt_Afm_SetDotsPerInch(interp, 300);
+        
+        tw = layoutPtr->width;
+        th = layoutPtr->height;
     }
-    Blt_Ps_Append(ps, 
-                  "/SetFont { 	\n"
-                  "  % Stack: pointSize fontName\n"
-                  "  findfont exch scalefont ISOEncode setfont\n"
-                  "} def\n");
 
-    Blt_Ps_Append(ps, "gsave % Label item\n");
-    Blt_Ps_Append(ps, "\n% Setup label transformations.\n");
-    Blt_Ps_Format(ps, "%g %g translate\n", cx, cy) ;
-    Blt_Ps_Format(ps, "%g rotate\n", labelPtr->angle);
-    Blt_Ps_Format(ps, "%g %g translate\n", -cx, -cy);
+    tw = layoutPtr->width * fs;
+    th = layoutPtr->height * fs;
 
-    y = Tk_CanvasPsY(canvas, y0);
-    y2 = y - h;
-    Blt_Ps_Append(ps, "\n% Define the rectangular bounding box for the item\n");
-    Blt_Ps_Append(ps, "newpath\n");
-    Blt_Ps_Format(ps, "  %g %g moveto\n", x0, y);
-    Blt_Ps_Format(ps, "  %g %g lineto\n", x0 + w, y);
-    Blt_Ps_Format(ps, "  %g %g lineto\n", x0 + w, y2);
-    Blt_Ps_Format(ps, "  %g %g lineto\n", x0, y2);
-    Blt_Ps_Format(ps, "  %g %g lineto\n", x0, y);
-    Blt_Ps_Append(ps, "closepath\n");
+    GetPostScriptTextOffsets(iw, ih, tw, th, labelPtr, &xOffset, &yOffset);
 
-    Blt_Ps_Append(ps, "\n% Clip against the region.\n");
-    Blt_Ps_Append(ps, "%clip\n");
+#ifdef notdef
+    SetCenterAnchor(layoutPtr);
+#endif
+    
+    Blt_Ps_Format(ps,
+                  "%% Label item\n"
+                  "%g %g translate\n"
+                  "%g rotate\n"
+                  "%g %g translate\n",
+                  center.x, center.y,
+                  labelPtr->angle,
+                  -iw*0.5, -ih*0.5);
 
-    attrPtr = GetStateAttributes(labelPtr);
-    if (attrPtr->bgColor != NULL) {
-        Blt_Ps_Append(ps, "\n% Draw the label's background\n");
-        Blt_Ps_XSetBackground(ps, attrPtr->bgColor);
+    Blt_Ps_Rectangle(ps, 0, 0, iw, ih);
+    Blt_Ps_Append(ps, "clip\n");
+
+    if (attrPtr->fillColor != NULL) {
+        Blt_Ps_XSetBackground(ps, attrPtr->fillColor);
         Blt_Ps_Append(ps, 
-                      "gsave\n"
-                      "  fill\n"
-                      "grestore\n");
+                      "gsave fill grestore\n");
     }
     if (attrPtr->lineWidth > 0) {
-        Blt_Ps_Append(ps, "\n% Draw the label's outline\n");
-        Blt_Ps_XSetForeground(ps, attrPtr->fgColor);
+        Blt_Ps_XSetForeground(ps, attrPtr->outlineColor);
         Blt_Ps_XSetLineWidth(ps, attrPtr->lineWidth);
         if (attrPtr->dashes > 0) {
-            Blt_Ps_Format(ps, "[%d] 0 setdash\n", attrPtr->dashes);
+            /* Dashes only allows 1 value. why? */
+            Blt_Ps_Format(ps,
+                          "  [%d] 0 setdash\n",
+                          attrPtr->dashes);
         }
         Blt_Ps_Append(ps, 
-                      "gsave\n"
-                      "  stroke\n"
-                      "grestore\n");
+                      "gsave stroke grestore\n");
     }
     if (layoutPtr != NULL) {
         if (labelPtr->flags & DISPLAY_TEXT) {
-            TextToPostScript(ps, canvas, font, layoutPtr, x0, y0, 
-                             xOffset, yOffset, labelPtr);
+            Blt_Ps_XSetForeground(ps, attrPtr->outlineColor);
+            SetPostScriptFont(ps, labelPtr->baseFont);
+            Blt_Ps_Format(ps,
+ "%% fs=%g tw=%g th=%g iw=%g ih=%g xoff=%g yoff=%g rw=%g rh=%g tw0=%g th0=%g\n",
+                          fs, tw, th, iw, ih, xOffset, yOffset, rw, rh,
+                           layoutPtr->width, layoutPtr->height);
+            Blt_Ps_Format(ps,
+                          "%% Label text\n"
+                          "%g %g translate\n",
+                          xOffset, yOffset);
+            TextLayoutToPostScript(ps, layoutPtr, fs);
         }
         Blt_Free(layoutPtr);
+
     }
-    Blt_Ps_Append(ps, "grestore % Label item\n");
     Tcl_AppendResult(interp, Blt_Ps_GetString(ps), (char *)NULL);
+    Blt_DBuffer_Destroy(dbuffer);
     Blt_Ps_Free(ps);
     return TCL_OK;
 }
@@ -2295,18 +2779,18 @@ static Tk_ItemType itemType = {
     ConfigureProc,      
     CoordsProc,
     DeleteProc,
-    DisplayProc,
+    DrawProc,
     0,                                  /* alwaysRedraw */
     PointProc,
     AreaProc,
-    PostScriptProc,
+    PrintProc,
     ScaleProc,
     TranslateProc,
-    (Tk_ItemIndexProc *)NULL,           /* indexProc */
-    (Tk_ItemCursorProc *)NULL,          /* icursorProc */
-    (Tk_ItemSelectionProc *)NULL,       /* selectionProc */
-    (Tk_ItemInsertProc *)NULL,          /* insertProc */
-    (Tk_ItemDCharsProc *)NULL,          /* dTextProc */
+    (Tk_ItemIndexProc *)NULL,           /* Chararcter index proc */
+    (Tk_ItemCursorProc *)NULL,          /* Set text cursor */
+    (Tk_ItemSelectionProc *)NULL,       /* Get selection */
+    (Tk_ItemInsertProc *)NULL,          /* Insert text. */
+    (Tk_ItemDCharsProc *)NULL,          /* Delete characters */
     (Tk_ItemType *)NULL                 /* nextPtr */
 };
 

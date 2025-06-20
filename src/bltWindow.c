@@ -524,6 +524,9 @@ Blt_InitXRandrConfig(Tcl_Interp *interp)
     static XRandr rr;
 
     tkwin = Tk_MainWindow(interp);
+    if (tkwin == NULL) {
+        fprintf(stderr, "can't get main window of interp=%p\n", interp);
+    }
     rr.mainWindow = tkwin;
     rr.root = Tk_RootWindow(tkwin);
     rr.display = Tk_Display(tkwin);

@@ -1,5 +1,4 @@
 
-=============
 blt::treeview
 =============
 
@@ -7,8 +6,8 @@ blt::treeview
 Create and manipulate treeview widgets.
 ----------------------------------------
 
-.. include:: man.rst
-.. include:: toc.rst
+.. include:: ./man.rst
+.. include:: ./toc.rst
 
 SYNOPSIS
 --------
@@ -18,13 +17,7 @@ SYNOPSIS
 DESCRIPTION
 -----------
 
-The *treeview* widget displays a tree of data.  It replaces both the
-**hiertable** and **hierbox** widgets.  The **treeview** is 100% syntax
-compatible with the **hiertable** widget.  The **hiertable** command is
-retained for sake of script-level compatibility.  This widget obsoletes the
-**hierbox** widget.  It does everything the old **hierbox** widget did, but
-also provides data sharing (via *tree data objects*) and the ability to
-tag nodes.
+The *treeview* widget displays a tree of data.  
 
 INTRODUCTION
 ------------
@@ -40,62 +33,10 @@ Each entry in the tree column has a label and icon.  If a node has
 children, its entry is includes with a small button to the left of the
 label.  Clicking the mouse over this button opens or closes the node.  When
 a node is *open*, its children are exposed.  When it is *closed*, the
-children and their descedants are hidden.  The button is normally a "+" or
-"-" symbol (ala Windows Explorer), but can be replaced with a pair of Tk
+children and their descendants are hidden.  The button is normally a "+" or
+"-" symbol (like Windows Explorer), but can be replaced with a pair of Tk
 images (open and closed images).
 
-Other columns (displaying tree variables) run vertically on either side.
-For each node, cells in the columns will display the variable values.
-There are several styles of cells (the default is a text box):
-
- **textbox**
-   Display a text string (may be multi-lined separated by newlines)
-   representing the tree variable value.
-   
- **checkbox**
-   Displays a checkbox and optionally a text string representing the
-   variable value.  Click on the checkbox can toggle the tree variable
-   between one of two values.
-   
- **radiobutton**
-   Displays a circular radiobutton and optionally a text string
-   representing the variable value.  Clicking on the radiobutton can toggle
-   the tree variable between one of two values.
-
- **combobox**
-   Displays a text string and button that will display a **blt::combomenu**
-   when clicked.
-
- **imagebox**
-   Displays an image.
-   
-The values of tree variables at each node can be displayed in tabular
-columns.  By default the values are styled as text boxes. You can control
-the color, font, etc. of each entry.  Any entry label or variable can be
-edited in-place.
-
-TREE DATA OBJECT
-----------------
-
-The tree is not stored inside the widget but in a tree data object (see the
-**blt::tree** command for a further explanation).  Tree data objects can be
-shared among different clients, such as a *treeview* widget or the
-**blt::tree** command.  You can walk the tree and manage its data with the
-**blt::tree** command tree, while displaying it with the *treeview* widget.
-Whenever the tree is updated, the *treeview* widget is automatically
-redrawn.
-
-By default, the *treeview* widget creates its own tree object.  The tree
-initially contains just a root node.  But you can also display trees
-created by the **blt::tree** command using the **-tree** configuration
-option.  *treeview* widgets can share the same tree object, possibly
-displaying different views of the same data.
-
-A tree object has both a TCL and C API.  You can insert or delete nodes
-using *treeview* widget or **tree** command operations, but also from C
-code.  For example, you can load the tree from your C code while still
-managing and displaying the tree from TCL. The widget is automatically
-notified whenever the tree is modified via C or TCL.
 
 SYNTAX
 ------
@@ -107,7 +48,7 @@ into a *treeview* widget.  At the time this command is invoked, there must
 not exist a window named *pathName*, but *pathName*'s parent must exist.
 Additional options may be specified on the command line or in the option
 database to configure aspects of the widget such as its colors and font.
-See the widget's **configure** operation below for the exact details about
+See the widget **configure** operation below for the exact details about
 what *option* and *value* pairs are valid.
 
 If successful, **treeview** returns the path name of the widget.  It also
@@ -121,164 +62,207 @@ Both *operation* and its arguments determine the exact behavior of
 the command.  The operations available are described in the
 `TREEVIEW OPERATIONS`_ section.
 
-REFERENCING NODES
------------------
+TREE DATAOBJECT
+---------------
 
-Tree nodes can be refererenced in the same ways the **blt::tree** command:
-by id or by tag (see the **blt::tree** manual for details). In addition the
+Data for the treeview widget is not stored inside the widget, but in a tree
+data object.  A tree dataobject is a hierarchical structure of nodes.  Each
+node can have one more variables associated with. See the **blt::tree**
+command for a further explanation.
+
+Tree data objects are shared among different clients, such as a *treeview*
+widget or the **blt::tree** command.  This means that you can manage the
+data from the tree dataobject's TCL command, at the same time view the results
+in the the *treeview* widget.  Whenever the tree dataobject is updated, the
+*treeview* widget is automatically redrawn.
+
+It you don't supply a tree object to the *treeview* widget using the
+**-tree** configuration option, it creates own of its own to use.  The
+usual method is to create the tree dataobject with the **blt::tree** command
+and pass it to the treeview widget.  Many treeview widgets can use the tree
+dataobject, all possibly displaying a different view of the tree.
+
+A tree object has both a TCL and C API.  You can insert or delete nodes
+using *treeview* widget or **tree** command operations, but also from C
+code.  For example, you can load the tree from your C code while still
+managing and displaying the tree from TCL. The widget is automatically
+notified whenever the tree is modified via C or TCL.
+
+
+ENTRIES
+-------
+
+The main tree view column contains the hierarchical view of the tree.  Each
+entry represents a node in the tree and has a label and icon.  If a node
+has children, its entry is includes with a small button to the left of the
+label.  Clicking the mouse over this button opens or closes the node.  When
+a node is *open*, its children are exposed.  When it is *closed*, the
+children and their descendants are hidden.  The button is normally a "+" or
+"-" symbol (like Windows Explorer), but can be replaced with a pair of Tk
+images (open and closed images).
+
+
+REFERENCING ENTRIES
+~~~~~~~~~~~~~~~~~~~
+
+Tree nodes can be referenced in the same ways the **blt::tree** command:
+by id or by tag (see the **blt::tree** manual for details). The
 *treeview* widget has special identifiers specific to the widget.
 
   **active**
-    This is the node where the mouse pointer is currently located.  When a
-    node is active, it is drawn using its active icon (see the
-    **-activeicon** option).  The **active** id is changes when
-    you move the mouse pointer over another node or by using the **entry
-    activate** operation. Note that there can be only one active node at a
-    time.
+    Entry where the mouse pointer is currently located.  When a entry is
+    active, it is drawn using its active colors (see the
+    **-activebackground** option).  The **active** id changes when you move
+    the mouse pointer over another entry or by using the **entry activate**
+    operation. Note that there can be only one active entry at a time.
 
   **anchor**
-    This is the node representing the fixed end of the current selection.  
-    The anchor is set by the **selection anchor** operation.  In the is
-    no selection, this returns an error.
-
-  **endview**
-    This is the last node in the treeview.  If may be different depending
-    id **-flatview** is set.
+    Entry representing the fixed end of the current selection.  The anchor
+    is set by the **selection anchor** operation.  In the is no selection,
+    this returns an error.
 
   **current**
-    The is the node where the mouse pointer is currently located.  Unlike
+    Entry where the mouse pointer is currently located.  Unlike **active**,
+    this id changes while the selection is dragged.  It is used to
+    determine the current node during button drags.
 
-  **active**, this id changes while the selection is dragged.  It is used
-    to determine the current node during button drags.
-
-  **view.down**
-    The next open node from the current focus. The **down** of the last
-    open node is the same.
+  **down**
+    Next entry down from the current entry.  
 
   **end**
-    The last open node (in depth-first order) on the tree.  
+    Last open entry (in depth-first order) in the tree.  
+
+  **first**
+    First open entry (in depth-first order) in the tree.  
 
   **focus**
-    The node that currently has focus.  When a node has focus,
-    it receives key events.  To indicate focus, the node
-    is drawn with a dotted line around its label.  You can change the 
-    focus using the **focus** operation.
+    The node that currently has focus.  When a node has focus, it receives
+    key events.  To indicate focus, the node is drawn with a dotted line
+    around its label.  You can change the focus using the **focus**
+    operation.
 
-  **mark**
-    The node representing the non-fixed end of the current selection.  
-    The mark is set by the **selection mark** operation.
+  **next**
+    Next open entry (in depth-first order) from the current focus.  But
+    unlike **down**, when the focus is on last open node, **next** wraps
+    around to the root node.
+
+  **previous**
+    Previous open entry (in depth-first order) from the current focus.  But
+    unlike **up**, when the focus is at root, **last** wraps around to the
+    last open node in the tree.
+
+  **up**
+    Next entry up from the current entry.  
 
   **view.bottom**
-    Last node that's current visible in the widget.
-
-  **view.first**
-    This is the first node in the treeview.  If may be different depending
-    id **-flatview** is set.
-
-  **view.last**
-    This is the first node in the treeview.  If may be different depending
-    id **-flatview** is set.
-
-  **view.next**
-    The next open node from the current focus.  But unlike **down**,
-    when the focus is on last open node, **next** wraps around to the 
-    root node.
-
-  **view.prev**
-    The last open node from the current focus. But unlike **up**,
-    when the focus is at root, **last** wraps around to the last
-    open node in the tree.
+    Last entry that's currently visible in the widget.
 
   **view.top**
-    First node that's current visible in the widget.
-
-  **view.up**
-    The last open node (in depth-first order) from the current focus. The
-    **up** of the root node (i.e. the root has focus) is also the root.
+    First entry that's currently visible in the widget.
 
   **@**\ *x*\ **,**\ *y*
-    Indicates the node that covers the point in the treeview window
-    specified by *x* and *y* (in pixel coordinates).  If no
-    part of the entryd covers that point, then the closest node to that
-    point is used.
+    Indicates the entry that contains *x*\ ,\ *y* the coordinate relative
+    the treeview window.  If no part of the entry covers that point, then
+    the closest entry is used.
+
+
+COLUMNS
+-------
+
+The main tree view column contains the hierarchical view of the tree.  This
+displays the entries which are nodes in the tree.  The text displayed is
+either the label of the node or the text specificed for the entry (see the
+entry's **-text** option).
+
+Nodes in the tree can have zero or more variables associated with them.
+These variables represent the data of the node.  Nodes can contain
+different variables (they aren't required to contain the same variables).
+You can optionally display these variables in the *treeview* widget in
+other columns running on either side of the hierarchical view column.  A
+node's value for the variable is drawn in the column along side its node in
+the hierarchy.  Any node that doesn't have a specific variable is left
+blank.  Columns can be interactively resized, hidden, or, moved.
+
+By default the values are styled as text boxes. You can control the color,
+font, etc. of each entry.  Any entry label or variable can be edited
+in-place.
 
 REFERENCING COLUMNS
--------------------
-FIXME
+~~~~~~~~~~~~~~~~~~~
 
-  **active**
-    This is the node where the mouse pointer is currently located.  When a
-    node is active, it is drawn using its active icon (see the
-    **-activeicon** option).  The **active** id is changes when
-    you move the mouse pointer over another node or by using the **column
-    activate** operation. Note that there can be only one active node at a
-    time.
+Columns be referred to by either their index, label, or tag.
 
-  **current**
-    The is the node where the mouse pointer is currently located.  
+  **label**
+     The label of the column.  Each column has a label.  Labels should not
+     be numbers (to distinguish them from indices).  There can be duplicate
+     column labels. The column displaying the tree hierarchy is always
+     labeled "treeView".
 
-  **slide.active**
-    This is the column that currently sliding (moving).
-
-  **treeView**
-    The is column displaying the hierarchy.  
-
-  *index*
-    The index of the column.  Columns are numbered from zero. Add,
-    deleting, and moving columns may change column indices.
-
-  *name*
-     The name of the column.
+  **tag**
+     A tag is a string associated with a column.  They are a useful for
+     referring to groups of columns. Columns can have any number of tags
+     associated with them.  Every column has the tag "all".  The last
+     column in the table has the tag "end".  A tag may refer to multiple
+     columns.
      
-REFERENCING CELLS
------------------
+  **index**
+    There are special indices for columns.  They are listed below
 
-Cells within the *treeview* widget can be specified as a TCL list of entry
+    **treeView**
+      The column containing the hierarchy.
+
+    **active**
+      The column where the mouse pointer is currently located.
+      When a column is active, it is drawn using its active colors The
+      **active** column is changes when you move the mouse pointer over
+      another node or by using the **column activate** operation. Note that
+      there can be only one active node at a time.
+
+    **current**
+      The column where the mouse pointer is currently located.  
+
+    **next**
+      The next column from the **active** column.  
+
+    **previous**
+      The previous column from the **active** column.  
+
+    **slide.active**
+      The column that currently sliding (moving).
+
+    *integer*
+      The column indexed by *integer*.
+
+CELLS
+-----
+
+Cells within the *treeview* widget can be specified as a list of entry
 and column indices or by one of the special identifiers below.
 
-  **active** This is the cell where the mouse pointer is currently located.
-    When a cell is active, it is drawn using its active colors.  The
-    **active** id is changes when you move the mouse pointer over another
-    cell or by using the **cell activate** operation. Note that there can
-    be only one active cell at a time.
+  **active**
+    Cell that is current active. When a cell is active, it is drawn using
+    its active colors.  The **active** id is changes when you move the
+    mouse pointer over another cell or by using the **cell activate**
+    operation. Note that there can be only one active cell at a time.
 
   **current**
-    This is the cell that was last active.
+    Cell that the pointer is over.
 
   **focus**
-    The cell that currently has focus.  When a cell has focus, it receives
+    Cell that currently has focus.  When a cell has focus, it receives
     key events.  You can change the focus using the **cell focus**
     operation.
 
   **@**\ *x*\ **,**\ *y*
-    Indicates the cell that covers the point in the treeview window
-    specified by *x* and *y* (in pixel coordinates).  If no
-    part of a cell covers that point, then "-1" returned as the index.
+    Cell that contains *x*\ ,\ *y* the coordinate relative to
+    treeview window. If no part of a cell covers that point, then "-1"
+    returned as the index.
 
-
-VARIABLES
----------
-
-A node in the tree can have *tree variables*.  A tree variable is a
-name-value pair, used to represent arbitrary data in the node.  Nodes can
-contain different variables (they aren't required to contain the same
-variables).  You can optionally display these variables in the *treeview*
-widget in columns running on either side of the displayed tree.  A node's
-value for the variable is drawn in the column along side its node in the
-hierarchy.  Any node that doesn't have a specific variable is left blank.
-Columns can be interactively resized, hidden, or, moved.
-
-ENTRY BINDINGS
---------------
-
-You can bind TCL commands to be invoked when events occur on nodes
-(much like Tk canvas items).  You can bind a node using its id or
-its *bindtags*.  Bindtags are simply names that associate a
-binding with one or more nodes.  There is a built-in tag "all"
-that all node entries automatically have.  
+OPERATIONS
+----------
 
 TREEVIEW OPERATIONS
--------------------
+~~~~~~~~~~~~~~~~~~~
 
 The **treeview** operations are the invoked by specifying
 the widget's pathname, the operation, and any arguments that pertain 
@@ -286,1617 +270,2778 @@ to that operation.  The general form is:
 
   *pathName* *operation* ?\ *arg* *arg* ...  ?
 
-*Operation* and the *arg*s determine the exact behavior of the
-command.  The following operation are available for *treeview* widgets:
-
-*pathName* **bbox**  *cellName* ?\ *switches ...*\ ?
-  Returns of list of four numbers describing the bounding box of the
-  *cellName*.  The numbers represent the x and y coordinates of two
-  opposite corners of the box.  *Switches* can be one of the following:
-
-  **-root**
-    Return the bounding box coordinates in root screen coordinates instead
-    of relative to the *treeview* window.
-  
-*pathName* **bind** *tagName* ?\ *sequence*\? ?\ *cmdString*\ ?
-  Associates *cmdString* with *tagName* such that whenever the event sequence
-  given by *sequence* occurs for a node with this tag, *cmdString* will be
-  invoked.  The syntax is similar to the Tk **bind** command except that it
-  operates on **treeview** entries, rather than widgets. See the **bind**
-  manual entry for complete details on *sequence* and the substitutions
-  performed on *cmdString* before invoking it.
-
-  If all arguments are specified then a new binding is created, replacing
-  any existing binding for the same *sequence* and *tagName*.  If the first
-  character of *cmdString* is "+" then *cmdString* augments an existing binding
-  rather than replacing it.  If no *cmdString* argument is provided then the
-  command currently associated with *tagName* and *sequence* (it's an error
-  occurs if there's no such binding) is returned.  If both *cmdString* and
-  *sequence* are missing then a list of all the event sequences for which
-  bindings have been defined for *tagName*.
-
-*pathName* **button activate** *entryName*
-  Designates the node given by *entryName* as active.  When a node is
-  active its entry is drawn using its active icon (see the **-activeicon**
-  option).  Note that there can be only one active entry at a time.  The
-  special id **active** indicates the currently active node.
-
-*pathName* **button bind** *tagName* ?\ *sequence*\ ? ?\ *cmdString*\ ?
-  Associates *cmdString* with *tagName* such that whenever the event sequence
-  given by *sequence* occurs for an button of a node entry with this tag,
-  *cmdString* will be invoked.  The syntax is similar to the **bind** command
-  except that it operates on **treeview** buttons, rather than widgets. See
-  the **bind** manual entry for complete details on *sequence* and the
-  substitutions performed on *cmdString* before invoking it.
-
-  If all arguments are specified then a new binding is created, replacing
-  any existing binding for the same *sequence* and *tagName*.  If the first
-  character of *cmdString* is "+" then *cmdString* augments an existing binding
-  rather than replacing it.  If no *cmdString* argument is provided then the
-  command currently associated with *tagName* and *sequence* (it's an error
-  occurs if there's no such binding) is returned.  If both *cmdString* and
-  *sequence* are missing then a list of all the event sequences for which
-  bindings have been defined for *tagName*.
-
-*pathName* **button cget** *option*
-  Returns the current value of the configuration option given by *option*.
-  *Option* may have any of the values accepted by the **configure**
-  operation described below.
-
-*pathName* **button configure** ?\ *option*\ ? ?\ *value*\ ? ?\ *option* *value* ... ?
-  Query or modify the configuration options of the widget.  If no *option*
-  is specified, returns a list describing all of the available options for
-  *pathName* (see **Tk_ConfigureInfo** for information on the format of
-  this list).  If *option* is specified with no *value*, then the command
-  returns a list describing the one named option (this list will be
-  identical to the corresponding sublist of the value returned if no
-  *option* is specified).  If one or more *option*-*value* pairs are
-  specified, then the command modifies the given widget option(s) to have
-  the given value(s); in this case the command returns an empty string.
-  *Option* and *value* are described in the section `BUTTON OPTIONS`_
-  below.
-
-  **-activebackground** *colorName*
-    Sets the background color of an active button.  A button is made active
-    when the mouse passes over it or by the **button activate** operation.
-
-  **-activeforeground** *colorName*
-    Sets the foreground color of an active button.  A button is made active
-    when the mouse passes over it or by the **button activate** operation.
-
-  **-background** *colorName*
-    Sets the background of the button.  The default is "white".
-
-  **-borderwidth** *numPixels*
-    Sets the width of the 3-D border around the button.  The **-relief**
-    option determines if a border is to be drawn.  The default is "1".
-
-  **-closerelief** *reliefName*
-    Specifies the 3-D effect for the button when closed.  *ReliefName*
-    indicates how the button should appear relative to the
-    widget. Acceptable values are **raised**, **sunken**, **flat**,
-    **ridge**, **solid**, and **groove**. For example, "raised" means the
-    button should appear to protrude.  The default is "solid".
-
-  **-foreground** *colorName* 
-    Sets the foreground color of buttons.  The default is "black".
-
-  **-images** *imageList*
-    Specifies images to be displayed for the button.  *ImageList* is a list of
-    two Tk images: the first image is displayed when the button is open,
-    the second when it is closed.  If the *imageList* is the empty string,
-    then a plus/minus gadget is drawn.  The default is "".
-
-  **-openrelief** *reliefName*
-    Specifies the 3-D effect of the button when open.  *ReliefName*
-    indicates how the button should appear relative to the
-    widget. Acceptable values are **raised**, **sunken**, **flat**,
-    **ridge**, **solid**, and **groove**. For example, "raised" means the
-    button should appear to protrude.  The default is "flat".
-
-  **-size** *numPixels*
-    Sets the requested size of the button.  The default is "0".
-
-*pathName* **cget** *option*
-  Returns the current value of a widget configuration option.  *Option* may
-  have any of the values accepted by the **configure** operation described
-  below.
-
-*pathName* **cell activate** ?\ *cellName*\ ?
-  Designates the cell given by *cellName* as active.  
-  When a cell is active its entry is drawn using its active icon 
-  (see the **-activeicon** option). 
-  Note that there can be only one active entry at a time.
-  The special id **active** indicates the currently active node.
-
-*pathName* **cell bbox** *cellName*  ?\ *switches* ... ?
-  Returns of list of four numbers describing the bounding box of the
-  *cellName*.  The numbers represent the x and y coordinates of two
-  opposite corners of the box.  *Switches* can be one of the following:
-
-  **-root**
-    Return the bounding box coordinates in root screen coordinates instead
-    of relative to the *treeview* window.
-
-*pathName* **cell cget** *cellName* *option*
-  Returns the current value of the cell configuration option given by
-  *option*.  *CellName* is the name of the cell and may not refer to more
-  than one cell. *Option* may have any of the values accepted by the **cell
-  configure** operation described below.
-
-*pathName* **cell configure** *cellName* ?\ *option*\ ? ?\ *value*\ ? ?\ *option* *value* ... ?
-  Query or modify the configuration options of the cell.  If no *option*
-  is specified, returns a list describing all of the available options for
-  *cellName* (see **Tk_ConfigureInfo** for information on the format of
-  this list).  If *option* is specified with no *value*, then the command
-  returns a list describing the one named option (this list will be
-  identical to the corresponding sublist of the value returned if no
-  *option* is specified).  If one or more *option*-*value* pairs are
-  specified, then the command modifies the given widget option(s) to have
-  the given value(s); in this case the command returns an empty string.
-  *Option* and *value* are described below.
-
-  **-state** *stateName*
-    Specifies one of three states for *cellName*: 
-
-    **normal**
-      In normal state *cellName* is displayed using the **-foreground**
-      **-background**, and **-relief**  options.
-
-    **disabled**
-      Disabled state means that *cellName* should be insensitive: the default
-      bindings will not activate or invoke the item.  In this state
-      *cellName* is displayed according to the **-disabledforeground** and
-      the **-disabledbackground** options of its style.
-
-    **posted**
-      The menu associated with *cellName* is posted.
-      *CellName* is displayed according to the **-postedforeground**,
-      the **-postedbackground**, and **-postrelief**  options.
-
-    The default is "normal".
-
-  **-style** *styleName*
-    Specifies the style of *cellName*. *StyleName* is the name of a
-    previously created style (see the **style create** operation).
-
-*pathName* **cell deactivate** 
-  Redisplays all cells using their normal colors.  This typically is used
-  by widget bindings to un-highlight cells as the pointer is moved over the
-  widget.
-
-*pathName* **cell focus** ?\ *cellName*\ ?
-  Sets or gets focus for the cell.  If no *cellName* argument is present,
-  the name of the cell that currently has focus is returned.  If no
-  cell has focus, then "" is returned.  Otherwise *cellName* is the
-  name of the cell to has focus set.
-  
-*pathName* **cell identify** *cellName* *rootX* *rootY*
-  Returns the name of the portion of the cell that the pointer is over.
-  *RootX* and *rootY* are root coordinates of the pointer.  This is for
-  cell styles that are **checkbox** or **combobox**.  It identifies if the
-  pointer is over the cell's button or its text.
-  
-*pathName* **cell index** *cellName*
-  Returns the index of *cellName*. *CellName* is the name of a cell.
-  If the cell does not exist, "-1" is returned.
-
-*pathName* **cell invoke** *cellName*
-  Selects *cellName* and invokes the TCL command associate with the cell
-  via its style (see the **-style** cell option). *CellName* is the name
-  of a cell.
-
-*pathName* **cell see** *cellName*
-  Adjusts the view of entries so that the cell given by *cellName* is
-  visible in the widget window.  
-
-*pathName* **cell style** *cellName*
-  Returns the name of the style used by *cellName*.
-  
-*pathName* **cell writable** *cellName*
-  Indicates if *cellName* can be edited according to its current style.
-  Returns "1" is the cell is writable, "0" otherwise.
-  
-*pathName* **close** *entryName* ?\ *switches*\ ?
-  Closes the entry specified by *entryName*.  *EntryName* is a tag of id,
-  and may refer to multiple entries.  In addition, if a TCL script was
-  specified by the **-closecommand** option, it is invoked.  If the entry
-  is already closed, this command has no effect.
-
- *Switches* can be one of the following:
-
-  **-maxdepth** *number*
-    Specifies the relative maximum depth to recursively descend the 
-    branch. Only has effect if **-recurse** is used.
-
-  **-recurse**
-    Recursively close each descendant. 
-  
-*pathName* **column bind** *tagName* ?\ *sequence*\ ? ?\ *cmdString*\ ?
-  Associates *cmdString* with *tagName* such that whenever the event sequence
-  given by *sequence* occurs for an button of a node entry with this tag,
-  *cmdString* will be invoked.  The syntax is similar to the **bind** command
-  except that it operates on **treeview** columns, rather than widgets. See
-  the Tk **bind** manual entry for complete details on *sequence* and the
-  substitutions performed on *cmdString* before invoking it.
-
-  If all arguments are specified then a new binding is created, replacing
-  any existing binding for the same *sequence* and *tagName*.  If the first
-  character of *cmdString* is "+" then *cmdString* augments an existing binding
-  rather than replacing it.  If no *cmdString* argument is provided then the
-  command currently associated with *tagName* and *sequence* (it's an error
-  occurs if there's no such binding) is returned.  If both *cmdString* and
-  *sequence* are missing then a list of all the event sequences for which
-  bindings have been defined for *tagName*.
-
-*pathName* **column cget** *columnName* *option*
-  Returns the current value of a column configuration option for
-  *columnName*.  *ColumnName* is the name of column in the widget that
-  corresponds to a variable in the tree.  *Option* may have any of the
-  values accepted by the **column configure** operation described below.
-
-*pathName* **column configure** *columnName* ?\ *option*\ ? ?\ *value*\ ? ?\ *option* *value* ... ?
-  Query or modify the configuration options of the column designated by
-  *columnName*. *ColumnName* is the name of the column in the widget that
-  corresponds to a variable in the tree.  If no *option* is specified,
-  returns a list describing all of the available options for *pathName*
-  (see **Tk_ConfigureInfo** for information on the format of this list).
-  If *option* is specified with no *value*, then the command returns a list
-  describing the one named option (this list will be identical to the
-  corresponding sublist of the value returned if no *option* is specified).
-  If one or more *option*-*value* pairs are specified, then the command
-  modifies the given widget option(s) to have the given value(s); in this
-  case the command returns an empty string.  *Option* and *value* are
-  described below.
-
-  **-activetitlebackground** *bgName*
-
-  **-activetitleforeground** *colorName*
-
-  **-bindtags** *tagList*
-    Specifies the binding tags *columnName*.  *TagList* is a list of binding
-    tag names.  The tags and their order will determine how events are
-    handled for columns.  Each tag in the list matching the current event
-    sequence will have its TCL command executed.  The default value is
-    "all".
-
-  **-borderwidth** *numPixels*
-    Sets the width of the 3-D border of the column.  The column's
-    **-relief** option (see below) determines if a border is to be drawn.
-    The default is "0".
-
-  **-command** *cmdPrefix*
-    Specifies a TCL procedure to be called when column's **invoke**
-    operation is executed.  This typically happens when the column title is
-    clicked.  *CmdPrefix* is called with 2 extra arguments (the pathname of
-    the widget and the name of the column) that are appended to the end.
-    
-  **-decreasingicon** *imageName*
-    Specifies an image to displayed when the column is sorted in decreasing
-    order. *ImageName* is the name of Tk image.  The default is image
-    is a red arrow.
-
-  **-formatcommand** *cmdPrefix*
-    Specifies a TCL procedure to be called to format the contents of cells
-    in *columnName*. This lets you display the variable values in a
-    readable form while retaining their original format.  *CmdPrefix* is
-    called with 2 extra arguments (the node id of the entry and the cell's
-    value) that are appended to the end.
-
-  **-hide** *boolean*
-    If *boolean* is true, the column is not displayed.  The default is "0".
-
-  **-icon** *imageName*
-    Specifies an image to displayed to the left of the column title.
-    *ImageName* is the name of Tk image.  If *imageName* is "", then
-    no icon is display. The default is "".
-
-  **-increasingicon** *imageName*
-    Specifies an image to displayed when the column is sorted in increasing
-    order. *ImageName* is the name of Tk image.  The default is image
-    is a blue arrow.
-
-  **-justify** *justify*
-    Specifies how the column value should be justified within the column.
-    This matters only when the column is wider than the variable value to be
-    display.  *Justify* must be "left", "right", or "center".  The default
-    is "left".
-
-  **-max** *reliefName*
-    FIXME
-
-  **-min** *reliefName*
-    FIXME
-    
-  **-pad** *numPixels*
-    Specifies how much padding for the left and right sides of the column.
-    *NumPixels* is a list of one or two screen distances.  If *numPixels*
-    has two elements, the left side of the column is padded by the first
-    distance and the right side by the second.  If *numPixels* has just one
-    distance, both the left and right sides are padded evenly.  The default
-    is "2".
-
-  **-relief** *reliefName*
-    Specifies the 3-D effect of the column.  *ReliefName* specifies how the
-    column should appear relative to the widget.  Acceptable values are
-    **raised**, **sunken**, **flat**, **ridge**, **solid**, and
-    **groove**. For example, "raised" means the column should appear to
-    protrude.  The default is "flat".
-
-  **-rulecolor** *colorName*
-    FIXME
-
-  **-ruledashes** *dashlist*
-    FIXME
-
-  **-rulewidth** *numPixels*
-    FIXME
-
-  **-show** *boolean*
-    FIXME
-
-  **-sortcommand** *cmdPrefix*
-    FIXME
-
-  **-sorttype** *sortType*
-    FIXME
-
-  **-state** *state*
-    Sets the state of *columnName*. If *state* is "disable" then the column
-    title can not be activated nor invoked.  The default is "normal".
-
-  **-title** *string*
-    Sets the title for *columnName*.  The default is "".
-
-  **-titlebackground** *bgName* 
-    Sets the background color of the column title.  The default is "black".
-    FIXME
-    
-  **-titleborderwidth** *numPixels*
-    Sets the width of the 3-D border around the column title.  The
-    **-titlerelief** option determines if a border is to be drawn.  The
-    default is "0".
-
-  **-titlefont** *fontName* 
-    Sets the font for a column's title. The default is "{Sans Serif} 9".
-
-  **-titleforeground** *colorName* 
-    Sets the foreground color of the column title.  The default is "black".
-
-  **-titlejustify** *justify*
-    Specifies how the column title should be justified within the column.
-    This matters only when the column is wider than the title.  *Justify*
-    must be "left", "right", or "center".  The default is "left".
-
-  **-titlerelief** *reliefName*
-    Specifies the 3-D effect of the column title.  *ReliefName* specifies
-    how the title should appear relative to the widget. Acceptable values
-    are **raised**, **sunken**, **flat**, **ridge**, **solid**, and
-    **groove**. For example, "raised" means the column title should appear
-    to protrude.  The default is "flat".
-
-  **-weight** *number*
-    FIXME
-    Sets the requested width of the column.  This overrides the computed
-    with of the column.  If *numPixels* is 0, the width is computed as from
-    the contents of the column. The default is "0".
-
-  **-width** *numPixels*
-    Sets the requested width of the column.  This overrides the computed
-    with of the column.  If *numPixels* is 0, the width is computed as from
-    the contents of the column. The default is "0".
-
-*pathName* **column delete** ?\ *columnName* ... ?
-  Deletes one of more columns designated by *columnName*.  *ColumnName* is
-  the name of a column returned by the **column create** operation. Note
-  that you can't delete the "treeView" column.  This operation only deletes
-  the column from the treeview widget. It does not delete the corresponding
-  variables in the attached tree data object.
-
-*pathName* **column identify** *columnName* *x* *y* ?\ *switches* ... ?
-  Identifies the part of *columnName* under the given screen coordinates.
-  Returns "title", "resize", or "". *ColumnName* may be an index, tag,
-  name, or label but may not reference more than one column.  *Switches*
-  may be any of the following.
-
-  **-root**
-    Indicates that *x* and *y* are root coordinates.  By default *x* and
-    *y* are relative to the upper-left corner of *pathName*.
-
-*pathName* **column insert** *insertPos* *varName* ?\ *option* *value* ... ?
-  Creates a new column named *varName*.  A column displays values with
-  the same variable name.  *VarName* is the name of the new column and a
-  variable.  The variable doesn't have to exist (all the cells will be
-  empty).  But a column named *varName* must not already exist in the
-  widget.  *InsertPos* specifies where to position the column in the list
-  of columns. *InsertPos* can be an index or "end". For example, if
-  *insertPos* is "0", the new column will be the left most column.
-
-*pathName* **column move** *srcName* *destName* 
-  Moves the column *srcName* to the destination position.  *SrcName* is the
-  name of a column.  *DestName* can be either the name of another column or
-  a screen position in the form **@**\ *x*\ **,**\ *y*.
-
-*pathName* **column names** ? *pattern* ... ?
-  Returns the names of all the columns in the widget. If one or more
-  *pattern* arguments are provided, then the name of any column matching
-  *pattern* will be returned. *Pattern* is a **glob**\-style pattern.
-  Matching is done in a fashion similar to that used by the TCL **glob**
-  command.
-
-*pathName* **column nearest**  *x* *y* ?\ *switches* ... ?
-  Returns the name of the column closest to the given screen
-  coordinate.  *x* and *y* are screen coordinates relative to the
-  treeview window unless the **-root** switch is given.
-  *Switches* can be any of the following.
-
-  **-root** 
-    Indicates that *x* and *y* are root coordinates (they 
-    are relative to the root window).  By default the coordinates
-    are relative to the treeview window.
-
-  **-title**
-    Return the name of the column only if the pointer is over the column's
-    title.
-
-*pathName* **column resize activate** *colName* 
-  Turns on the resize cursor.  *ColumnName* is the name of a column
-  returned by the **column create** operation.
-
-*pathName* **column resize anchor** *colName* ?\ *x*\ ? 
-  Indicates the column is to be possibly resized.  *ColumnName* is the name
-  of a column returned by the **column create** operation.  The window 
-  coordinate *x* is the anchor point for the resize.
-
-*pathName* **column resize bind** *tagName* ?\ *sequence*\ ? ?\
-  *cmdString*\ ?  
-  Associates *cmdString* with *tagName* such that whenever the event
-  sequence given by *sequence* occurs for a column resize region with this
-  tag, *cmdString* will be invoked.  The syntax is similar to the **bind**
-  command except that it operates on **treeview** column resize regions,
-  rather than widgets. See the Tk **bind** manual entry for complete
-  details on *sequence* and the substitutions performed on *cmdString*
-  before invoking it.
-
-  If all arguments are specified then a new binding is created, replacing
-  any existing binding for the same *sequence* and *tagName*.  If the first
-  character of *cmdString* is "+" then *cmdString* augments an existing binding
-  rather than replacing it.  If no *cmdString* argument is provided then the
-  command currently associated with *tagName* and *sequence* (it's an error
-  occurs if there's no such binding) is returned.  If both *cmdString* and
-  *sequence* are missing then a list of all the event sequences for which
-  bindings have been defined for *tagName*.
-
-*pathName* **column resize deactivate** 
-  Turns off the resize cursor.
-
-*pathName* **column resize mark** ?\ *x*\ ? 
-  Marks the amount to resize the column.  The column must be moved a minimum
-  number of pixels (10) before resizing begins.  *ColumnName* is the name
-  of a column returned by the **column create** operation.  The window 
-  coordinate *x* and the anchor point indicate the number of pixels to
-  resize the column.
-
-*pathName* **column slide continue** *x*
-  Marks the distance to move the column title.  *X* is a screen coordinate
-  relative to the widget's origin of the current pointer position.  This
-  coordinates and the one saved with a previous **column slide start**
-  operation indicate how far to move the previously selected column.  If it
-  is moved more than 2/3 into the preceding or succeeding column, it
-  exchanges position with that column.
-
-*pathName* **column slide isactive**
-  Indicates that current column is actively sliding between columns. The
-  occurs when the mouse pointer has been moved a small distance from the
-  initial slide anchor position.  This is used to distinguish a sliding
-  column from mouse clicking on a column.
-
-*pathName* **column slide isauto** *x*
-  Indicates that current column is outside of the currently viewed columns.
-  *X* is a screen coordinate relative to the widget's origin of the current
-  pointer position.  This is used to indicate that the columns should be
-  auto-scrolled.
-
-*pathName* **column slide start** *columnName x*
-  Indicates that *columnName* has possibly been selected for sliding.
-  *ColumnName* may be a column name, index, or tag, but may not represent
-  more than one column.  *X* is a screen coordinate relative to the
-  widget's origin of the current pointer position.  It represents the
-  anchor of the slide.  If *columnName* is moved more than 2/3 into the
-  preceding or succeeding column, it exchanges position with that column.
-  The x-coordinate is used with subsequent **column slide continue**
-  operations to indicate how far *columnName* has moved.
-
-*pathName* **column slide stop** 
-  Stops moving the current column.  The column is redrawn at its current 
-  location.
-
-*pathName* **column title activate** ?\ *columnName*\ ?
-  Sets or gets the active title column.  If no *columnName* argument is
-  given, this command returns the name of the currently active column.
-  Otherwise *columnName* is the name of a column in the *treeview* widget
-  to be made active. When a column is active, it's drawn using its
-  **-activetitlebackground** and **-activetitleforeground** colors. If
-  *columnName* is the "", then no column will be active.
-
-*pathName* **column title bind** *tagName* ?\ *sequence*\ ? ?\ *cmdString*\ ?
-  Associates *cmdString* with *tagName* such that whenever the event
-  sequence given by *sequence* occurs for a column title with this tag,
-  *cmdString* will be invoked.  The syntax is similar to the **bind**
-  command except that it operates on **treeview** column titles, rather
-  than widgets. See the Tk **bind** manual entry for complete details on
-  *sequence* and the substitutions performed on *cmdString* before invoking
-  it.
-
-  If all arguments are specified then a new binding is created, replacing
-  any existing binding for the same *sequence* and *tagName*.  If the first
-  character of *cmdString* is "+" then *cmdString* augments an existing binding
-  rather than replacing it.  If no *cmdString* argument is provided then the
-  command currently associated with *tagName* and *sequence* (it's an error
-  occurs if there's no such binding) is returned.  If both *cmdString* and
-  *sequence* are missing then a list of all the event sequences for which
-  bindings have been defined for *tagName*.
-
-*pathName* **column title cget** *columnName* *option*
-  Returns the current value of a column title configuration option for title of
-  *columnName*.  *ColumnName* is the name of column in the widget that
-  corresponds to a variable in the tree.  *Option* may have any of the
-  values accepted by the **column title configure** operation described
-  below.
-
-*pathName* **column title configure** *columnName* ?\ *option*\ ? ?\ *value*\ ? ?\ *option* *value* ... ?
-  Query or modify the title configuration options of the column designated by
-  *columnName*. *ColumnName* is the name of the column in the widget that
-  corresponds to a variable in the tree.  If no *option* is specified,
-  returns a list describing all of the available options for *pathName*
-  (see **Tk_ConfigureInfo** for information on the format of this list).
-  If *option* is specified with no *value*, then the command returns a list
-  describing the one named option (this list will be identical to the
-  corresponding sublist of the value returned if no *option* is specified).
-  If one or more *option*-*value* pairs are specified, then the command
-  modifies the given widget option(s) to have the given value(s); in this
-  case the command returns an empty string.  *Option* and *value* are
-  described below.
-
-  **-activebackground** *bgName*
-
-  **-activeforeground** *colorName*
-
-  **-bindtags** *tagList*
-    Specifies the binding tags *columnName*.  *TagList* is a list of binding
-    tag names.  The tags and their order will determine how events are
-    handled for columns.  Each tag in the list matching the current event
-    sequence will have its TCL command executed.  The default value is
-    "all".
-
-  **-background** *bgName* 
-    Sets the background color of the column title.  The default is "black".
-    FIXME
-    
-  **-borderwidth** *numPixels*
-    Sets the width of the 3-D border around the column title.  The
-    **-titlerelief** option determines if a border is to be drawn.  The
-    default is "0".
-
-  **-borderwidth** *numPixels*
-    Sets the width of the 3-D border of the column.  The column's
-    **-relief** option (see below) determines if a border is to be drawn.
-    The default is "0".
-
-  **-command** *cmdPrefix*
-    Specifies a TCL procedure to be called when column's **invoke**
-    operation is executed.  This typically happens when the column title is
-    clicked.  *CmdPrefix* is called with 2 extra arguments (the pathname of
-    the widget and the name of the column) that are appended to the end.
-    
-  **-font** *fontName* 
-    Sets the font for a column's title. The default is "{Sans Serif} 9".
-
-  **-foreground** *colorName* 
-    Sets the foreground color of the column title.  The default is "black".
-
-  **-justify** *justify*
-    Specifies how the column title should be justified within the column.
-    This matters only when the column is wider than the title.  *Justify*
-    must be "left", "right", or "center".  The default is "left".
-
-  **-relief** *reliefName*
-    Specifies the 3-D effect of the column title.  *ReliefName* specifies
-    how the title should appear relative to the widget. Acceptable values
-    are **raised**, **sunken**, **flat**, **ridge**, **solid**, and
-    **groove**. For example, "raised" means the column title should appear
-    to protrude.  The default is "flat".
-
-  **-text** *string*
-    Sets the title for *columnName*.  The default is "".
-
-*pathName* **column title deactivate** 
-  Redisplays all column titles using their normal colors.  This typically
-  is used by widget bindings to un-highlight columns as the pointer is moved
-  over the widget.
-
-*pathName* **column title invoke** *columnName*
-  Invokes the TCL command associated with the title of *columnName*, if
-  there is one (see the column's **-command** option).  Normally this
-  command is invoked by clicking on the column title.  This command is
-  ignored if the column's **-state** option set to "disabled".
-
-*pathName* **configure** ?\ *option*\ ? ?\ *value*\ ? ? *option value* ... ?
-  Query or modify the configuration options of the widget.  If no *option*
-  is specified, returns a list describing all of the available options for
-  *pathName* (see **Tk_ConfigureInfo** for information on the format of
-  this list).  If *option* is specified with no *value*, then the command
-  returns a list describing the one named option (this list will be
-  identical to the corresponding sublist of the value returned if no
-  *option* is specified).  If one or more *option*-*value* pairs are
-  specified, then the command modifies the given widget option(s) to have
-  the given value(s); in this case the command returns an empty string.
-  *Option* and *value* are described below.
-
-  **-activebackground** *bgName*
-    Sets the background color for active entries.  A node is active when
-    the mouse passes over its entry or using the **activate** operation.
-    FIXME
-    
-  **-activeforeground** *colorName*
-    Sets the foreground color of the active node.  A node is active when
-    the mouse passes over its entry or using the **activate** operation.
-
-  **-activeicons** *images*
-    Specifies images to be displayed for an entry's icon when it is
-    active. *Images* is a list of two Tk images: the first image is
-    displayed when the node is open, the second when it is closed.
-
-  **-autocreate** *boolean*
-    If *boolean* is true, automatically create missing ancestor nodes when
-    inserting new nodes. Otherwise flag an error.  The default is "no".
-
-  **-allowduplicates** *boolean*
-    If *boolean* is true, allow nodes with duplicate pathnames when
-    inserting new nodes.  Otherwise flag an error.  The default is "no".
-
-  **-background** *bgName*
-    Sets the background color of the widget.  The default is "white".
-    FIXME
-    
-  **-borderwidth** *numPixels*
-    Sets the width of the 3-D border around the outside edge of the widget.
-    The **-relief** option determines if the border is to be drawn.  The
-    default is "2".
-
-  **-closecommand** *string*
-    Specifies a TCL script to be invoked when a node is closed.  You can
-    overrider this for individual entries using the entry's
-    **-closecommand** option. The default is "".  Percent substitutions are
-    performed on *string* before it is executed.  The following
-    substitutions are valid:
-
-    **%W**
-      The pathname of the widget.
-
-    **%p**
-      The name of the node.
-
-    **%P**
-      The full pathname of the node.
-
-    **%#**
-      The id of the node.
-
-    **%%**
-      Translates to a single percent.
-
-  **-cursor** *cursor*
-    Specifies the widget's cursor.  The default cursor is "".
-
-  **-dashes** *number*
-    Sets the dash style of the horizontal and vertical lines drawn
-    connecting entries. *Number* is the length in numPixels of the dashes and
-    gaps in the line. If *number* is "0", solid lines will be drawn. The
-    default is "1" (dotted).
-
-  **-exportselection** *boolean* 
-    Indicates if the selection is exported.  If the widget is exporting its
-    selection then it will observe the standard X11 protocols for handling
-    the selection.  Selections are available as type **STRING**; the value
-    of the selection will be the label of the selected nodes, separated by
-    newlines.  The default is "no".
-
-  **-flat** *boolean*
-    Indicates whether to display the tree as a flattened list.  If
-    *boolean* is true, then the hierarchy will be a list of full paths for
-    the nodes.  This option also has effect on sorting.  See the **sort**
-    operation** section for more information.  The default is "no".
-
-  **-focusdashes** *dashList* 
-    Sets the dash style of the outline rectangle drawn around the entry
-    label of the node that current has focus. *Number* is the length in
-    numPixels of the dashes and gaps in the line.  If *number* is "0", a solid
-    line will be drawn. The default is "1".
-
-  **-focusforeground** *colorName* 
-    Sets the color of the focus rectangle.  The default is "black".
-
-  **-font** *fontName* 
-    Specifies the font for entry labels.  You can override this for
-    individual entries with the entry's **-font** configuration option.
-    The default is "{Sans Serif} 9"
-
-  **-foreground** *colorName* 
-    Sets the text color of entry labels.  You can override this for
-    individual entries with the entry's **-foreground** configuration
-    option.  The default is "black".
-
-  **-height** *numPixels*
-    Specifies the requested height of widget.  The default is "400".
-
-  **-hideroot** *boolean*
-    If *boolean* is true, it indicates that no entry for the root node
-    should be displayed.  The default is "0".
-
-  **-highlightbackground**  *bgName*
-    Specifies the normal color of the traversal highlight region when the
-    widget does not have the input focus.
-    FIXME
-    
-  **-highlightcolor** *bgName*
-    Specifies the color of the traversal highlight rectangle when the
-    widget has the input focus.  The default is "black".
-    FIXME
-    
-  **-highlightthickness** *numPixels*
-    Specifies the width of the highlight rectangle indicating when the
-    widget has input focus. The value may have any of the forms acceptable
-    to **Tk_GetPixels**.  If the value is zero, no focus highlight will be
-    displayed.  The default is "2".
-
-  **-icons** *imageList*
-    Specifies images for the entry's icon.  *ImageList* is a list of two Tk
-    images: the first image is displayed when the node is open, the second
-    when it is closed.
-
-  **-linecolor** *colorName*
-    Sets the color of the connecting lines drawn between entries.  The
-    default is "black".
-
-  **-linespacing** *numPixels*
-    Sets the number of pixels spacing between entries.  The default is "0".
-
-  **-linewidth** *numPixels*
-    Set the width of the lines drawn connecting entries.  If *numPixels* is
-    "0", no vertical or horizontal lines are drawn.  The default is "1".
-
-  **-newtags** *boolean* 
-    If *boolean* is true, when sharing a tree object (see the **-tree**
-    option), don't share its tags too.  The default is "0".
-
-  **-opencommand** *string*
-    Specifies a TCL script to be invoked when a node is open.  You can
-    override this for individual entries with the entry's **-opencommand**
-    configuration option.  The default is "".  Percent substitutions are
-    performed on *string* before it is executed.  The following
-    substitutions are valid:
-
-    **%W**
-      The pathname of the widget.
-
-    **%p**
-      The name of the node.
-
-    **%P**
-      The full pathname of the node.
-
-    **%#**
-      The id of the node.
-
-    **%%**
-      Translates to a single percent.
-
-  **-relief** *reliefName*
-    Specifies the 3-D effect for the widget.  *ReliefName* specifies how
-    the *treeview* widget should appear relative to widget it is packed
-    into. Acceptable values are **raised**, **sunken**, **flat**,
-    **ridge**, **solid**, and **groove**. For example, "raised" means the
-    *treeview* widget should appear to protrude.  The default is "sunken".
-
-  **-scrollmode** *scrollMode* 
-    Specifies the style of scrolling to be used.  *ScrollMode* can be any
-    of the following styles.
-
-    **listbox**
-      Like the **listbox** widget, the last entry can always be scrolled to
-      the top of the widget window.  This allows the scrollbar thumb to
-      shrink as the last entry is scrolled upward.
-
-    **hierbox**
-      The last entry can only be viewed at the bottom of the widget window.
-      The scrollbar stays a constant size.
-
-    **canvas**
-      Like the **canvas** widget, the entries are bound within the
-      scrolling area.
-
-    This is the default is "hierbox".
-
-  **-selectbackground** *bgName*
-    Sets the background color selected node entries.  The default is
-    "#ffffea".
-    FIXME
-    
-  **-selectborderwidth** *numPixels*
-    Sets the width of the raised 3-D border drawn around the labels of
-    selected entries. The default is "0".
-
-  **-selectcommand** *cmdString*
-    Specifies a TCL script to invoked when the set of selected nodes
-    changes.  The default is "".
-
-  **-selectforeground** *colorName*
-    Sets the color of the labels of selected node entries.  The default is
-    "black".
-
-  **-selectmode** *selectMode*
-    Specifies the selection mode. If *selectMode* is "single", only one
-    node can be selected at a time.  If "multiple" more than one node can
-    be selected.  The default is "single".
-
-  **-separator** *string*
-    Specifies the character sequence to use when spliting the path
-    components.  The separator may be several characters wide (such as
-    "::") Consecutive separators in a pathname are treated as one.  If
-    *string* is the empty string, the pathnames are TCL lists.  Each
-    element is a path component.  The default is "".
-
-  **-showtitles** *boolean*
-    Indicates if column titles are displayed.  The default is "1".
-
-  **-sortselection** *boolean*
-    Indicates if nodes in the selection are ordered as they are currently
-    displayed (depth-first or sorted), not in the order they were
-    selected. The default is "0".
-
-  **-takefocus** *focus* 
-    Provides information used when moving the focus from window to window
-    via keyboard traversal (e.g., Tab and Shift-Tab).  If *focus* is "0",
-    this means that this window should be skipped entirely during keyboard
-    traversal.  "1" means that the this window should always receive the
-    input focus.  An empty value means that the traversal scripts make the
-    decision whether to focus on the window.  The default is "1".
-
-  **-trim** *string*
-    Specifies a string leading characters to trim from entry pathnames
-    before parsing.  This only makes sense if the **-separator** is also
-    set.  The default is "".
-
-  **-width** *numPixels*
-    Sets the requested width of the widget.  If *numPixels* is 0, then the
-    with is computed from the contents of the *treeview* widget.  The
-    default is "200".
-
-  **-xscrollcommand** *cmdPrefix*
-    Specifies the prefix for a command used to communicate with horizontal
-    scrollbars.  Whenever the horizontal view in the widget's window
-    changes, the widget will generate a TCL command by concatenating the
-    scroll command and two numbers.  If this option is not specified, then
-    no command will be executed.
-
-  **-xscrollincrement** *numPixels*
-    Sets the horizontal scrolling distance. The default is 20 pixels.
-
-  **-yscrollcommand** *cmdPrefix*
-    Specifies the prefix for a command used to communicate with vertical
-    scrollbars.  Whenever the vertical view in the widget's window changes,
-    the widget will generate a TCL command by concatenating the scroll
-    command and two numbers.  If this option is not specified, then no
-    command will be executed.
-
-  **-yscrollincrement** *numPixels*
-    Sets the vertical scrolling distance. The default is 20 pixels.
-
-*pathName* **create** *path* ?\ *switches ...*\ ?
-  Creates a new node from the given *path*.  *Path* is a list of separated
-  string representing the location of the new node.  
-  Pathnames can be formated either as a TCL list (each
-  element is a path component) or as a string separated by a special
-  character sequence (using the **-separator** option).  Pathnames are
-  normally absolute, but the **-at** switch lets you select a relative
-  starting point.  Its value is the id of the starting node.
-
-  All ancestors of the new node must already exist, unless the
-  **-autocreate** option is set.  It is also an error if a node already
-  exists, unless the **-allowduplicates** option is set.
-
-  *Option* and *value* may have any of the values accepted by the **entry
-  *configure** operation.  This command returns a list of the ids of the
-  new entries.
-
-*pathName* **curselection**
-  Returns a list containing the ids of all of the entries that are
-  currently selected.  If there are no entries are selected, then the empty
-  string is returned.
-
-*pathName* **delete** ?\ *entryName* ... ?
-  Deletes one or more entries given by *entryName* and its children.
-
-*pathName* **entry activate** *entryName*
-  Sets the active entry to *entryName*.  When an entry is active it is
-  drawn using its active icon (see the **-activeicon** option).  Note that
-  there can be only one active node at a time.  The special id of the
-  currently active node is **active**.
-
-*pathName* **entry cget** *option*
-  Returns the current value of the configuration option given by *option*.
-  *Option* may have any of the values accepted by the **configure**
-  operation described below.
-
-*pathName* **entry children** *entryName*  ?\ *firstPos*\ ? ?\ *lastPos*\ ?
-  Returns a list of ids for the given range of children of *entryName*.
-  *EntryName* is the id or tag of the node to be examined.  If only a
-  *firstPos* argument is present, then the id of the that child at that
-  numeric position is returned.  If both *firstPos* and *lastPos* arguments
-  are given, then the ids of all the children in that range are returned.
-  Otherwise the ids of all children are returned.
-
-*pathName* **entry configure** *entryName* ?\ *option*\ ? ?\ *value*\? ?\ *option* *value* ... ?
-  Query or modify the configuration options of the *treeview* entry.  If no
-  *option* is specified, returns a list describing all of the available
-  options for *entryName* (see **Tk_ConfigureInfo** for information on the
-  format of this list).  If *option* is specified with no *value*, then the
-  command returns a list describing the one named option (this list will be
-  identical to the corresponding sublist of the value returned if no
-  *option* is specified). *EntryName* is a tag of id, but may not refer to
-  more than one entry.
-
-  If one or more *option*-*value* pairs are specified, then the command
-  modifies the given entry option(s) to have the given value(s); in this
-  case the command returns an empty string.  In this case, *entryName* may
-  refer to more than one entry.  *Option* and *value* are described below:
-
-  **-bindtags** *tagList*
-    Specifies the binding tags for *entryName*.  *TagList* is a list of
-    binding tag names.  The tags and their order will determine how events
-    are handled for entries.  Each tag in the list matching the current
-    event sequence will have its TCL command executed.  The default value
-    is "all".
-
-  **-button** *how*
-    Indicates whether a button should be displayed on the left side of the
-    node entry.  *How* can be "yes", "no", or "auto".  If "auto", then a
-    button is automatically displayed if the node has children.  This is
-    the default.
-
-  **-closecommand** *cmdString*
-    Specifies a TCL script to be invoked when the node is closed.  This
-    overrides the global **-closecommand** option for this entry.  The
-    default is "".  Percent substitutions are performed on *cmdString*
-    before it is executed.  The following substitutions are valid:
-
-    **%W**
-      The pathname of the widget.
-
-    **%p**
-      The name of the node.
-
-    **%P**
-      The full pathname of the node.
-
-    **%#**
-      The id of the node.
-
-    **%%**
-      Translates to a single percent.
-
-  **-command** *cmdString*
-
-  **-data** *dataList*
-    Sets variables for the node.  *DataList* is a list of name-value pairs
-    of variables to be set. The default is "".
-
-  **-font** *fontName* 
-    Sets the font for entry labels.  This overrides the widget's **-font**
-    option for this node.  The default is "{Sans Serif} 9".
-
-  **-foreground** *colorName* 
-    Sets the text color of the entry label.  This overrides the widget's
-    **-foreground** configuration option.  The default is "".
-
-  **-icons** *imageList*
-    Specifies images to be displayed for the entry's icon.  This overrides
-    the global **-icons** configuration option.  *ImageList* is a list of
-    two Tk images: the first image is displayed when the node is open, the
-    second when it is closed.
-
-  **-label** *labelString*
-    Sets the text for the entry's label.  If not set, this defaults to the
-    name of the node. The default is "".
-
-  **-opencommand** *cmdString*
-    Specifies a TCL script to be invoked when the entry is opened.  This
-    overrides the widget's **-opencommand** option for this node.  The
-    default is "".  Percent substitutions are performed on *cmdString*
-    before it is executed.  The following substitutions are valid:
-
-    **%W**
-      The pathname of the widget.
-
-    **%p**
-      The name of the node.
-
-    **%P**
-      The full pathname of the node.
-
-    **%#**
-      The id of the node.
-
-    **%%**
-      Translates to a single percent.
-
-  **-rulecolor** *colorName*
-
-  **-ruleheight** *numPixels*
-
-  **-styles** *styleList*
-
-*pathName* **entry delete** *entryName* ?\ *firstPos* *lastPos*\ ?
-  Deletes the one or more children nodes of the parent *tagOrId*.  If
-  *firstPos* and *lastPos* arguments are present, they are positions
-  designating a range of children nodes to be deleted.
-
-*pathName* **entry isbefore** *entryName1* *entryName2*
-  Returns 1 if *entryName1* is before *entryName2* and 0 otherwise.
-
-*pathName* **entry ishidden** *entryName*
-  Returns 1 if the node is currently hidden and 0 otherwise.  A node is
-  also hidden if any of its ancestor nodes are closed or hidden.
-
-*pathName* **entry isopen** *entryName*
-  Returns 1 if the node is currently open and 0 otherwise.
-
-*pathName* **entry size** **-recurse** *entryName*
-  Returns the number of children for parent node *entryName*.  If the
-  **-recurse** flag is set, the number of all its descendants is returned.
-  The node itself is not counted.
-
-*pathName* **find** ?\ *switches* ... ? *first* *last*
-  Finds for all entries matching the criteria given by *flags*.  A list of
-  ids for all matching nodes is returned. *First* and *last* are ids
-  designating the range of the search in depth-first order. If *last* is
-  before *first*, then nodes are searched in reverse order.  *Switches*
-  can be any of the following.
-
-  **-addtag** *tag*
-    Add the tag *tag* to all the selected nodes.
-
-  **-count** *numMatches*
-    Stop after selecting *numMatches* nodes.
-
-  **-exact**
-    Patterns must match exactly.  The is the default.
-
-  **-exec** *string*
-    Specifies a TCL script to be invoked for each selected node.
-    Percent substitutions are performed on *string* before 
-    it is executed.  The following substitutions are valid:
-
-    **%W**
-     The pathname of the widget.
-
-    **%p**
-      The name of the node.
-
-    **%P**
-      The full pathname of the node.
-
-    **%#**
-      The id of the node.
-
-    **%%**
-      Translates to a single percent.
-
-    **-count** *number*
-     Stop searching after *number* matches.
-
-    **--**
-     Indicates the end of flags.
-
-  **-full** *pattern*
-    Match *pattern* against the full node pathnames.
-
-  **-glob**
-    Use global pattern matching.  Matching is done in a fashion similar to
-    that used by the C-shell.  For the two strings to match, their contents
-    must be identical except that the following special sequences may
-    appear in pattern:
-
-  **-name** *pattern*
-    Match pattern node names.
-
-  **-nonmatching**
-    Select entries that don't match.  
-
-  **-regexp**
-    Use regular expression pattern matching (i.e. the same as implemented
-    by the **regexp** command).  
-
-  **-tag** *tag*
-    Match nodes with the tag *tag*.
-
-  **-**\ *option* *pattern*
-    Specifies pattern to match against the node entry's configuration option.
-
-    ** * **
-      Matches  any  sequence  of  characters in
-      string, including a null string.
-
-    **?**
-      Matches any single character in string.
-
-    **[**\ *chars*\ **]**
-      Matches any character in the set given by *chars*. If a sequence of
-      the form *x*-*y* appears in *chars*, then any character between *x*
-      and *y*, inclusive, will match.
-
-    *x*
-      Matches the single character *x*.  This provides a way of avoiding
-      the special interpretation of the characters "\*?[]\\" the pattern.
-
-*pathName* **focus** *tagOrId*
-  Sets the focus to the node given by *tagOrId*.  When a node has focus, it
-  can receive keyboard events.  The special id **focus** designates the
-  node that currently has focus.
-
-*pathName* **get** ?\ *switches* ... *tagOrId* ... 
-  Translates one or more ids to their node entry names.  It returns a list of 
-  names for all the ids specified. *Switches* can be any of the following.
-
-  **-full**
-     Full pathnames are returned..  
-
-  Note: If the widget's **-separator** option is the empty string (the
-  default), the result is always a list of lists, even if there is only one
-  node specified.
- 
-*pathName* **hide** ?\ *switches* ... ? *tagOrId* ...
-  Hides all nodes matching the criteria given by *flags*.  The
-  search is performed recursively for each node given by *tagOrId*.
-  *Switches* can be any of the following.
-
-  **-name** *pattern*
-    Specifies pattern to match against node names.
-
-  **-full** *pattern*
-    Specifies pattern to match against node pathnames.
-
-  **-**\ *option* *pattern*
-    Specifies pattern to match against the node entry's configuration option.
-
-  **-exact**
-   Match patterns exactly.  The is the default.
-
-  **-glob**
-    Use global pattern matching.  Matching is done in a fashion
-    similar to that used by the C-shell.  For  the  two
-    strings  to match, their contents must be identical
-    except that the  following  special  sequences  may
-    appear in pattern:
-
-    ** * **
-      Matches  any  sequence  of  characters in
-      string, including a null string.
-
-    **?**
-      Matches any single character in string.
-
-    **[**\ *chars*\ **]**
-      Matches any character in the set given by *chars*. If a sequence of
-      the form *x*-*y* appears in *chars*, then any character between *x*
-      and *y*, inclusive, will match.
-
-    *x*
-      Matches the single character *x*.  This provides a way of avoiding
-      the special interpretation of the characters "\*?[]\\" the pattern.
-
-  **-regexp**
-    Use regular expression pattern matching (i.e. the same as implemented
-    by the **regexp** command).  
-
-  **-nonmatching**
-    Hide nodes that don't match.  
-
-  **--**
-    Indicates the end of flags.
-
-*pathName* **index** ?\ **-at**\ ?\ **-path**\ ? *tagOrId*? *string* 
-  Returns the id of the node specified by *string*.  *String* may be a tag
-  or node id.  Some special ids are normally relative to the node that has
-  focus.  The **-at** flag lets you select another node.
-
-*pathName* **insert** ?\ **-at** *tagOrId*\ ? *position* *parent* ?\ *option* value* ...? ?\ *path*\ ? ?\ *options *value* ... ? 
-  FIXME: This needs to be updated
-  Inserts a new node at *position*.  *Position* is the location (number or
-  "end") where the new nodes are added to the parent node.  *Parent* is tag
-  or id of the parent for the new node.
-
-  All ancestors of the new node must already exist, unless the
-  **-autocreate** option is set.  It is also an error if a node already
-  exists, unless the **-allowduplicates** option is set.
-
-  *Option* and *value* may have any of the values accepted by the **entry
-  *configure** operation.  This command returns a list of the ids of the
-  new entries.
-
-*pathName* **move** *tagOrId* *how* *destId*
-  Moves the node given by *tagOrId* to the destination node.  The
-  node can not be an ancestor of the destination.  *DestId* is
-  the id of the destination node and can not be the root of the
-  tree.  In conjunction with *how*, it describes how the move is
-  performed.
-
-  **before**
-    Moves the node before the destination node.
-
-  **after**
-    Moves the node after the destination node.
-
-  **into**
-    Moves the node to the end of the destination's list of children.
-
-*pathName* **nearest** *x* *y* ?\ *varName*\ ?
-  Returns the id of the node entry closest to the given X-Y screen
-  coordinate.  If the coordinate is not directly over any node, then the
-  empty string is returned.  If the argument *varName* is present, this is
-  a TCL variable that is set to either "button", "label", "label", or ""
-  depending what part of the entry the coordinate lies.
-
-*pathName* **open** *entryName* ?\ *switches ...*\ ?
-  Opens the one or more nodes specified by *entryName*.  *EntryName* is a
-  tag of id, and may refer to multiple entries.  If a node is not
-  already open, the TCL script specified by the **-opencommand** option is
-  invoked. 
-
- *Switches* can be one of the following:
-
-  **-maxdepth** *number*
-    Specifies the relative maximum depth to recursively descend the 
-    branch. Only has effect if **-recurse** is used.
-
-  **-recurse**
-    Recursively open each descendant. 
-  
-*pathName* **range** ?\ **-open**\ ? *first* *last*
-  Returns the ids in depth-first order of the nodes between the *first* and
-  *last* ids.  If the **-open** flag is present, it indicates to consider
-  only open nodes.  If *last* is before *first*, then the ids are returned
-  in reverse order.
-
-*pathName* **scan mark** *x* *y*
-  Records *x* and *y* and the current view in the treeview window; used in
-  conjunction with later **scan dragto** commands.  Typically this command
-  is associated with a mouse button press in the widget.  It returns an
-  empty string.
-
-*pathName* **scan dragto** *x* *y*.
-  Computes the difference between its *x* and *y* arguments and the *x* and
-  *y* arguments to the last **scan mark** command for the widget.  It then
-  adjusts the view by 10 times the difference in coordinates.  This command
-  is typically associated with mouse motion events in the widget, to
-  produce the effect of dragging the list at high speed through the window.
-  The return value is an empty string.
-
-*pathName* **see** ?\ **-anchor** *anchorName*\ ? *tagOrId*
-  Adjusts the view of entries so that the node given by *tagOrId* is
-  visible in the widget window.  It is an error if **tagOrId** is a
-  tag that refers to more than one node.  By default the node's entry
-  is displayed in the middle of the window.  This can changed using the
-  **-anchor** flag.  Its value is a Tk anchor position.
-
-*pathName* **selection anchor** *tagOrId*
-  Sets the selection anchor to the node given by *tagOrId*.  If *tagOrId*
-  refers to a non-existent node, then the closest node is used.  The
-  selection anchor is the end of the selection that is fixed while dragging
-  out a selection with the mouse.  The special id **anchor** may be used to
-  refer to the anchor node.
-
-*pathName* **selection cancel**
-  Clears the temporary selection of entries back to the current anchor.
-  Temporary selections are created by the **selection mark** operation.
-
-*pathName* **selection clear** *first* ?\ *last*\ ?
-  Removes the entries between *first* and *last* (inclusive) from the
-  selection.  Both *first* and *last* are ids representing a range of
-  entries.  If *last* isn't given, then only *first* is deselected.
-  Entries outside the selection are not affected.
-
-*pathName* **selection clearall**
-  Clears the entire selection.  
-
-*pathName* **selection mark** *tagOrId*
-  Sets the selection mark to the node given by *tagOrId*.  This causes the
-  range of entries between the anchor and the mark to be temporarily added
-  to the selection.  The selection mark is the end of the selection that is
-  fixed while dragging out a selection with the mouse.  The special id
-  **mark** may be used to refer to the current mark node.  If *tagOrId*
-  refers to a non-existent node, then the mark is ignored.  Resetting the
-  mark will unselect the previous range.  Setting the anchor finalizes the
-  range.
-
-*pathName* **selection includes** *tagOrId*
-  Returns 1 if the node given by *tagOrId* is currently
-  selected, 0 if it isn't.
-
-*pathName* **selection present**
-  Returns 1 if any nodes are currently selected and 0 otherwise.
-
-*pathName* **selection set** *first* ?\ *last*\ ?
-  Selects all of the nodes in the range between *first* and *last*,
-  inclusive, without affecting the selection state of nodes outside that
-  range.
-
-*pathName* **selection toggle** *first* ?\ *last*\ ?
-  Selects/deselects nodes in the range between *first* and *last*,
-  inclusive, from the selection.  If a node is currently selected, it
-  becomes deselected, and visa versa.
-
- 
-*pathName* **show** ?\ *switches* ... ? *tagOrId* ...
-  Exposes all nodes matching the criteria given by *flags*.  This
-  is the inverse of the **hide** operation.  The search is performed
-  recursively for each node given by *tagOrId*.  The valid flags are
-  described below:
-
-  **-name** *pattern**
-   Specifies pattern to match against node names.
-
-  **-full** *pattern**
-   Specifies pattern to match against node pathnames.
-
-  **-**\ *option* *pattern*
-   Specifies pattern to match against the entry's configuration option.
-
-  **-exact**
-   Match patterns exactly.  The is the default.
-
-  **-glob**
-    Use global pattern matching.  Matching is done in a fashion similar to
-    that used by the C-shell.  For the two strings to match, their contents
-    must be identical except that the following special sequences may appear
-    in pattern:
-
-    ** * **
-      Matches any sequence of characters in string, including a null string.
-
-    **?**
-      Matches any single character in string.
-
-    **[**\ *chars*\ **]**
-      Matches any character in the set given by *chars*. If a sequence of the
-      form *x*-*y* appears in *chars*, then any character between 
-      *x* and *y*, inclusive, will match.
-
-    **\\**\ *x*
-      Matches the single character *x*.  This provides a way of avoiding the
-      special interpretation of the characters "\*?[]\\" in the pattern.
-
-  **-regexp**
-    Use regular expression pattern matching (i.e. the same as implemented
-    by the **regexp** command).  
-
-  **-nonmatching**
-    Expose nodes that don't match.  
-
-  **--**
-    Indicates the end of flags.
-
-*pathName* **sort auto** ?\ *boolean*\ ?
-  Turns on/off automatic sorting of node entries.  If *boolean* is
-  true, entries will be automatically sorted as they are opened,
-  closed, inserted, or deleted.  If no *boolean* argument is
-  provided, the current state is returned.
-
-*pathName* **sort cget** *option*
-  Returns the current value of the configuration option given by *option*.
-  *Option* may have any of the values accepted by the **sort configure**
-  operation described below.
-
-*pathName* **sort configure** ?\ *option*\ ? ?\ *value*\ ? ?\ *option* *value* ... ?
-  Query or modify the sorting configuration options of the widget.  If no
-  *option* is specified, returns a list describing all of the available
-  options for *pathName* (see **Tk_ConfigureInfo** for information on the
-  format of this list).  If *option* is specified with no *value*, then the
-  command returns a list describing the one named option (this list will be
-  identical to the corresponding sublist of the value returned if no
-  *option* is specified).  If one or more *option*-*value* pairs are
-  specified, then the command modifies the given sorting option(s) to have
-  the given value(s); in this case the command returns an empty string.
-  *Option* and *value* are described below:
-
-  **-column** *string*
-  Specifies the column to sort. Entries in the widget are rearranged
-  according to this column.  If *column* is "" then no sort is performed.
-
-  **-command** *string*
-  Specifies a TCL procedure to be called when sorting nodes.  The procedure
-  is called with three arguments: the pathname of the widget and the
-  tree variable values of two entries.  The procedure returns 1 if the first
-  node is greater than the second, -1 is the second is greater, and 0 if
-  equal.
-
-  **-decreasing** *boolean*
-  Indicates to sort in ascending/descending order.  If *boolean* 
-  is true, then the entries as in descending order. The default is 
-  "no".
-
-  **-mode** *string*
-  Specifies how to compare entries when sorting. *String*
-  may be one of the following:
-
-  **ascii**
-    Use string comparison based upon the ASCII collation order.
-  **dictionary**
-    Use dictionary-style comparison.  This is the same as "ascii"
-    except (a) case is ignored except as a tie-breaker and (b) if two
-    strings contain embedded numbers, the numbers compare as integers, not
-    characters.  For example, "bigBoy" sorts between "bigbang" and
-    "bigboy", and "x10y" sorts between "x9y" and "x11y".
-
-  **integer**
-    Compares tree variable values as integers.
-  **real**
-    Compares tree variable values as floating point numbers.
-  *command*
-    Use the TCL proc specified by the **-command** option to compare
-    entries when sorting.  If no command is specified, the sort reverts to
-    "ascii" sorting.
-
-*pathName* **sort once** ?\ *flags*\ ? *tagOrId* ...
-  Sorts the children for each entries specified by *tagOrId*.  By default,
-  entries are sorted by name, but you can specify a TCL proc to do your own
-  comparisons.
-
-  **-recurse**
-    Recursively sort the entire branch, not just the children.
-
-*pathName* **entry tag add** *string* *id*...
-  Adds the tag *string* to one of more entries.
-
-*pathName* **entry tag delete** *string* *id*...
-  Deletes the tag *string* from one or more entries.  
-
-*pathName* **entry tag forget** *string*
-  Removes the tag *string* from all entries.  It's not an error if no
-  entries are tagged as *string*.
-
-*pathName* **entry tag names** ?\ *id*\ ?
-  Returns a list of tags used.  If an *id* argument
-  is present, only those tags used by the node designated by *id* 
-  are returned.
-
-*pathName* **entry tag nodes** *string*
-  Returns a list of ids that have the tag *string*.  If no node
-  is tagged as *string*, then an empty string is returned.
-
-*pathName* **toggle** *tagOrId*
-  Opens or closes the node given by *tagOrId*.  If the corresponding 
-  **-opencommand** or **-closecommand** option is set, then that
-  command is also invoked. 
-
-*pathName* **xview**
-  Returns a list containing two elements.  Each element is a real fraction
-  between 0 and 1; together they describe the horizontal span that is
-  visible in the window.  For example, if the first element is .2 and the
-  second element is .6, 20% of the *treeview* widget's text is off-screen
-  to the left, the middle 40% is visible in the window, and 40% of the text
-  is off-screen to the right.  These are the same values passed to
-  scrollbars via the **-xscrollcommand** option.
-
-*pathName* **xview** *tagOrId*
-  Adjusts the view in the window so that the character position given by
-  *tagOrId* is displayed at the left edge of the window.
-  Character positions are defined by the width of the character **0**.
-
-*pathName* **xview moveto** *fraction**
-  Adjusts the view in the window so that *fraction* of the
-  total width of the *treeview* widget's text is off-screen to the left.
-  *fraction* must be a fraction between 0 and 1.
-
-*pathName* **xview scroll** *number* *what*
-  This command shifts the view in the window left or right according to
-  *number* and *what*.  *Number* must be an integer.  *What* must be either
-  **units** or **pages** or an abbreviation of one of these.  If *what* is
-  **units**, the view adjusts left or right by *number* character units
-  (the width of the **0** character) on the display; if it is **pages**
-  then the view adjusts by *number* screenfuls.  If *number* is negative
-  then characters farther to the left become visible; if it is positive
-  then characters farther to the right become visible.
-
-*pathName* **yview**
-  Returns a list containing two elements, both of which are real fractions
-  between 0 and 1.  The first element gives the position of the node at the
-  top of the window, relative to the widget as a whole (0.5 means it is
-  halfway through the treeview window, for example).  The second element
-  gives the position of the node just after the last one in the window,
-  relative to the widget as a whole.  These are the same values passed to
-  scrollbars via the **-yscrollcommand** option.
-
-*pathName* **yview** *tagOrId*
-  Adjusts the view in the window so that the node given by *tagOrId* is
-  displayed at the top of the window.
-
-*pathName* **yview moveto** *fraction*
-  Adjusts the view in the window so that the node given by *fraction*
-  appears at the top of the window.  *Fraction* is a fraction between 0 and
-  1; 0 indicates the first node, 0.33 indicates the node one-third the way
-  through the *treeview* widget, and so on.
-
-*pathName* **yview scroll** *number* what*
-  This command adjusts the view in the window up or down according to
-  *number* and *what*.  *Number* must be an integer.  *What* must be either
-  **units** or **pages**.  If *what* is **units**, the view adjusts up or
-  down by *number* lines; if it is **pages** then the view adjusts by
-  *number* screenfuls.  If *number* is negative then earlier nodes become
-  visible; if it is positive then later nodes become visible.
-
-
-TREEVIEW OPTIONS
-----------------
-
-In addition to the **configure** operation, widget configuration
-options may also be set by the Tk **option** command.  The class
-resource name is "TreeView".
-
-  ::
-
-    option add *TreeView.Foreground white
-    option add *TreeView.Background blue
-
-The following widget options are available:
-
-ENTRY OPTIONS
--------------
-
-Many widget configuration options have counterparts in entries.  For
-example, there is a **-closecommand** configuration option for both
-widget itself and for individual entries.  Options set at the widget
-level are global for all entries.  If the entry configuration option
-is set, then it overrides the widget option.  This is done to avoid
-wasting memory by replicated options.  Most entries will have
-redundant options.
-
-There is no resource class or name for entries.
-
-
-BUTTON OPTIONS
---------------
-
-Button configuration options may also be set by the **option** command.
-The resource subclass is "Button".  The resource name is always "button".
-
-  ::
-
-    option add *TreeView.Button.Foreground white
-    option add *TreeView.button.Background blue
-
-The following are the configuration options available for buttons.
-
-
-COLUMN OPTIONS
---------------
-
-Column configuration options may also be set by the **option** command.
-The resource subclass is "Column".   The resource name is the 
-name of the column.
-
-  ::
-
-    option add *TreeView.Column.Foreground white
-    option add *TreeView.treeView.Background blue
-
-The following configuration options are available for columns.
+*Operation* and *arg* determine the exact behavior of the command.  The
+following operation are available for *treeview* widgets:
+
+  *pathName* **activate**  *cellName* 
+    Selects the cell as being active.  The cell is redrawn with its active
+    style.
+
+  *pathName* **bbox**  *entryName*  ?\ *switches ...*\ ?
+    Returns of list of four numbers describing the bounding box of the
+    *entryName*.  The numbers represent the x and y coordinates of two
+    opposite corners of the box.  *Switches* can be any of the following:
+
+      **-root**
+	Return the bounding box coordinates in relative to the root window
+	instead of relative to the *treeview* window.a
+
+  *pathName* **bind** *tagName* ?\ *eventSequence*\? ?\ *cmdString*\ ?
+    Associates *cmdString* with *tagName* such that whenever the event
+    sequence given by *eventSequence* occurs for a node with this tag,
+    *cmdString* will be invoked.  The syntax is similar to the Tk **bind**
+    command except that it operates on **treeview** entries, rather than
+    widgets. See the **bind** manual entry for complete details on
+    *eventSequence* and the substitutions performed on *cmdString* before
+    invoking it.
+
+    If all arguments are specified then a new binding is created, replacing
+    any existing binding for the same *eventSequence* and *tagName*.  If
+    the first character of *cmdString* is "+" then *cmdString* augments an
+    existing binding rather than replacing it.  If no *cmdString* argument
+    is provided then the command currently associated with *tagName* and
+    *eventSequence* (it's an error occurs if there's no such binding) is
+    returned.  If both *cmdString* and *eventSequence* are missing then a
+    list of all the event sequences for which bindings have been defined
+    for *tagName*.
+
+  *pathName* **button** *operation*  *args*\ ...
+     See the `BUTTON OPERATIONS`_ section below.
+
+  *pathName* **cell** *operation*  *args*\ ...
+     See the `CELL OPERATIONS`_ section below.
+
+  *pathName* **cget** *option*
+    Returns the current value of a widget configuration option.  *Option* may
+    have any of the options accepted by the **configure** operation described
+    below.
+
+  *pathName* **chroot** ?\ *entryName*\ ?
+    Queries or modifies the root of the tree.  If an *entryName* argument is
+    present, the root of the tree is set to *entryName*.  *EntryName* is a
+    tag or id, but may not refer to more than one entry.  The ID of the
+    root entry is returned.
+
+  *pathName* **close** *entryName* ?\ *switches*\ ?
+    Closes the entry specified by *entryName*.  *EntryName* is a tag or id,
+    and may refer to multiple entries.  If a TCL script was specified with
+    the **-closecommand** option, it will be invoked.  If the entry was
+    already closed, this command has no effect.
+    *Switches* can be any of the following:
+
+      **-maxdepth** *number*
+	Specifies the relative maximum depth to recursively descend the 
+	branch. Only has effect if **-recurse** is used.
+
+      **-recurse**
+	Recursively close each descendant. 
+
+  *pathName* **column** *operation*  *args*\ ...
+    See the `COLUMN OPERATIONS`_ section below.
+
+  *pathName* **configure** ?\ *option*\ ? ?\ *value*\ ? ?\ *option value* ...\ ? 
+    Query or modify the configuration options of the widget.  If no *option*
+    is specified, returns a list describing all of the available options for
+    *pathName* (see **Tk_ConfigureInfo** for information on the format of
+    this list).  If *option* is specified with no *value*, then the command
+    returns a list describing the one named option (this list will be
+    identical to the corresponding sub-list of the value returned if no
+    *option* is specified).  If one or more *option*-*value* pairs are
+    specified, then the command modifies the given widget option(s) to have
+    the given value(s); in this case the command returns an empty string.
+
+    Many widget configuration options have counterparts in entries.  For
+    example, there are **-closecommand** configuration options for both
+    treeview widget and entries.  Options set at the widget level are global
+    for all entries.  If the entry configuration option is set, then it
+    overrides the widget option.  
+
+    *Option* and *value* are as follows.
+
+      **-activebackground** *bgName*
+	Sets the background color for active entries.  A node is active when
+	the mouse passes over its entry or using the **activate** operation.
+	*BgName* may be a color name or the name of a background object
+	created by the **blt::background** command. 
+
+      **-alternatebackground** *bgName* 
+	Specifies the background color  of the entries located on an
+	alternate row.  *BgName* may be a color name or the name
+	of a background object created by the **blt::background** command. 
+	The default is "grey97".
+
+      **-background** *bgName*
+	Sets the background color of the widget.  
+	*BgName* may be a color name or the name of a background object
+	created by the **blt::background** command. The default is "white".
+
+      **-borderwidth** *numPixels*
+	Sets the width of the 3-D border around the outside edge of the widget.
+	*NumPixels* may be specified in any of the forms acceptable to
+	**Tk_GetPixels**, such as “2.0c” or “1i”.  The **-relief** option
+	determines if the border is to be drawn.  The default is "2".
+
+      **-button** *how*
+	Specifies whether to display the plus/minus button in the entry.
+	*How* can be either a boolean or "auto".  If *how* is "auto", this
+	means to display a button when the node has children.  The
+	default is "auto"
+
+      **-closecommand** *cmdString*
+	Specifies a TCL script to be invoked when an entry is closed.
+	Percent substitutions are performed on *cmdString* before it is
+	executed.  The following substitutions are performed.
+
+	  **%W**
+	    The pathname of the widget.
+
+	  **%p**
+	    The name of the node.
+
+	  **%P**
+	    The full pathname of the node.
+
+	  **%#**
+	    The id of the node.
+
+	  **%%**
+	    Translates to a single percent.
+
+	If *cmdString* is "", then no command is invoked.  The default is "".
+
+      **-columncommand** *cmdString*
+	Specifies a TCL script to be invoked when the **command title
+	invoke** operation is called. This is typically done when the column
+	title is clicked on.  The name of the widget and the column are
+	appended to *cmdString* before it is executed. If *cmdString* is "",
+	then no command is invoked.  The default is "".
+
+      **-cursor** *cursor*
+	Specifies the widget's cursor.  The default cursor is "".
+
+      **-dashes** *number*
+	Sets the dash style of the horizontal and vertical lines drawn
+	connecting entries. *Number* is the length in pixels of the dashes and
+	gaps in the line. If *number* is "0", solid lines will be drawn. The
+	default is "1" (dotted).
+
+      **-disabledbackground** *bgName*
+	Sets the background color for disabled entries.  A node is disabled
+	when its state is "disabled". *BgName* may be a color name or the
+	name of a background object created by the **blt::background**
+	command.  The default is "grey97"
+
+      **-exportselection** *boolean* 
+	Indicates if the selection is exported.  If the widget is exporting its
+	selection then it will observe the standard X11 protocols for handling
+	the selection.  Selections are available as type **STRING**; the value
+	of the selection will be the label of the selected nodes, separated by
+	newlines.  The default is "no".
+
+      **-flat** *boolean*
+	Indicates whether to display the tree as a flattened list.  If
+	*boolean* is true, then the hierarchy will be a list of full paths for
+	the nodes.  This option also has effect on sorting.  See the **sort**
+	operation** section for more information.  The default is "no".
+
+      **-focusdashes** *dashList* 
+	Sets the dash style of the outline rectangle drawn around the entry
+	label of the node that current has focus. *Number* is the length in
+	pixels of the dashes and gaps in the line.  If *number* is "0", a solid
+	line will be drawn. The default is "1".
+
+      **-focusforeground** *colorName* 
+	Sets the color of the focus rectangle.  The default is "black".
+
+      **-font** *fontName* 
+	Specifies the font for entries.  You can override this for
+	individual entries with the entry's **-font** configuration option.
+	The default is "{Sans Serif} 9"
+
+      **-foreground** *colorName* 
+	Sets the text color of entry labels.  You can override this for
+	individual entries with the entry's **-foreground** configuration
+	option.  The default is "black".
+
+      **-height** *numPixels*
+	Specifies the requested height of widget.   *NumPixels* may be
+	specified in any of the forms acceptable to **Tk_GetPixels**, such as
+	“2.0c” or “1i”.  The default is "400".
+
+      **-hideleaves** *boolean*
+	If *boolean* is true, it indicates that not display entries that is
+	leaves. The default is "0".
+
+      **-hideroot** *boolean*
+	If *boolean* is true, it indicates that no entry for the root node
+	should be displayed.  The default is "0".
+
+      **-highlightbackground**  *bgName*
+	Specifies the normal color of the traversal highlight region when the
+	widget does not have the input focus.
+	*BgName* may be a color name or the name of a background object
+	created by the **blt::background** command. 
+
+      **-highlightcolor** *colorName*
+	Specifies the color of the traversal highlight rectangle when the
+	widget has the input focus.  The default is "black".
+
+      **-highlightthickness** *numPixels*
+	Specifies the width of the highlight rectangle indicating when the
+	widget has input focus.  *NumPixels* may be specified in any of the
+	forms acceptable to **Tk_GetPixels**, such as “2.0c” or “1i”.  If
+	*numPixels* is zero, no focus highlight will be displayed.  The default
+	is "2".
+
+      **-iconvariable** *varName*
+	Specifies a variable *varName* to be set with the name of the image
+	of the the entry's icon when the entry is selected.  *VarName* the
+	name of a TCL variable. If *varName* is "", no variable is set. The
+	default is "".
+
+      **-icons** *imageList*
+	Specifies images for the entry's icon.  *ImageList* is a list of up to
+	two Tk images: the first image is displayed when the node is open, the
+	second when it is closed.  If only one image is listed, it is used
+	when the entry is both open or closed.  If *imageList* is "",
+	then no icon is displayed.
+
+      **-linecolor** *colorName*
+	Sets the color of the connecting lines drawn between entries.  The
+	default is "black".
+
+      **-linespacing** *numPixels*
+	Sets the number of pixels spacing between entries.  *NumPixels* may be
+	specified in any of the forms acceptable to **Tk_GetPixels**, such as
+	“2.0c” or “1i”.  The default is "0".
+
+      **-linewidth** *numPixels*
+	Set the width of the lines drawn connecting entries.  *NumPixels* may
+	be specified in any of the forms acceptable to **Tk_GetPixels**, such as
+	“2.0c” or “1i”.  If *numPixels* is "0", no vertical or horizontal lines
+	are drawn.  The default is "1".
+
+      **-newtags** *boolean* 
+	If *boolean* is true, when sharing a tree object (see the **-tree**
+	option), don't share its tags too.  The default is "0".
+
+      **-opencommand** *string*
+	Specifies a TCL script to be invoked when a node is open.  You can
+	override this for individual entries with the entry's **-opencommand**
+	configuration option.  The default is "".  Percent substitutions are
+	performed on *string* before it is executed.  The following
+	substitutions are valid:
+
+	  **%W**
+	    The pathname of the widget.
+
+	  **%p**
+	    The name of the node.
+
+	  **%P**
+	    The full pathname of the node.
+
+	  **%#**
+	    The id of the node.
+
+	  **%%**
+	    Translates to a single percent.
+
+      **-relief** *reliefName*
+	Specifies the 3-D effect for the widget.  *ReliefName* specifies how
+	the *treeview* widget should appear relative to widget it is packed
+	into. Acceptable values are **raised**, **sunken**, **flat**,
+	**ridge**, **solid**, and **groove**. For example, "raised" means the
+	*treeview* widget should appear to protrude.  The default is "sunken".
+
+      **-resizecursor** *cursorName*
+	 Sets the cursor to *cursorName* when the pointer is over the resize
+	 area of the column title.
+
+      **-scrollmode** *scrollMode* 
+	Specifies the style of scrolling to be used.  *ScrollMode* can be any
+	of the following styles.
+
+	  **listbox**
+	    Like the **listbox** widget, the last entry can always be scrolled to
+	    the top of the widget window.  This allows the scrollbar thumb to
+	    shrink as the last entry is scrolled upward.
+
+	  **hierbox**
+	    The last entry can only be viewed at the bottom of the widget window.
+	    The scrollbar stays a constant size.
+
+	  **canvas**
+	    Like the **canvas** widget, the entries are bound within the
+	    scrolling area.
+
+	This is the default is "hierbox".
+
+      **-selectbackground** *bgName*
+	Sets the background color selected node entries.  
+	*BgName* may be a color name or the name of a background object
+	created by the **blt::background** command.  The default is
+	"#ffffea".
+
+      **-selectborderwidth** *numPixels*
+	Sets the width of the raised 3-D border drawn around the labels of
+	selected entries.  *NumPixels* may be specified in any of the forms
+	acceptable to **Tk_GetPixels**, such as “2.0c” or “1i”. The default
+	is "0".
+
+      **-selectcommand** *cmdString*
+	Specifies a TCL script to invoked when the set of selected nodes
+	changes.  The default is "".
+
+      **-selectforeground** *colorName*
+	Sets the color of the labels of selected node entries.  The default is
+	"black".
+
+      **-selectmode** *selectMode*
+	Specifies the selection mode. If *selectMode* is "single", only one
+	node can be selected at a time.  If "multiple" more than one node can
+	be selected.  The default is "single".
+
+      **-separator** *charString*
+	Specifies the character sequence to use when splitting the path
+	components.  The separator may be more than 1 character (such as "::").
+	Consecutive separators in a pathname are treated as a single separator.
+	If *charString* is the empty string, the pathnames will be TCL lists,
+	where each element is a path component.  The default is "".
+
+      **-showtitles** *boolean*
+	Indicates if column titles are displayed.  If *boolean* is true, then
+	column titles are displayed.  The default is "1".
+
+      **-slidetitles** *boolean*
+	Indicates if columns can be moved.  If *boolean* is true, then
+	column titles are movable.  The default is "1".
+
+      **-sortselection** *boolean*
+	Determines how nodes are ordered in the selection. If *boolean* is 
+	true, the nodes are ordered as they are currently displayed (depth-
+	first or sorted). If false, the order in which they were selected
+	is used. The default is "0".
+
+      **-takefocus** *boolean* 
+	Indicates whether the widget should take focus when moving the focus
+	from window to window via keyboard traversal (e.g., Tab and Shift-Tab).
+	If *boolean* is false, this means that this window should be skipped
+	during keyboard traversal.  If true, this means that the this window
+	should receive the input focus.  An empty value means that the
+	traversal scripts make the decision whether to focus on the window.
+	The default is "1".
+
+      **-textvariable** *varName* 
+	Specifies a variable *varName* to be set with the name of the entry
+	when the entry is selected.  *VarName* the name of a TCL variable. If
+	*varName* is "", no variable is set. The default is "".
+
+      **-tree** *treeName* 
+	Specifies a tree dataobject to be displayed. *TreeName* is the name
+	of a tree dataobject created by the **blt::tree** command.
+	The default is "".
+
+      **-trim** *string*
+	Specifies a string leading characters to trim from entry pathnames
+	before parsing.  This only makes sense if the **-separator** is also
+	set.  The default is "".
+
+      **-width** *numPixels*
+	Sets the requested width of the widget.  *NumPixels* may be specified
+	in any of the forms acceptable to **Tk_GetPixels**, such as “2.0c” or
+	“1i”. If *numPixels* is 0, then the width is computed from the
+	contents of the *treeview* widget.  The default is "200".
+
+      **-xscrollcommand** *cmdPrefix*
+	Specifies the prefix for a command used to communicate with horizontal
+	scrollbars.  Whenever the horizontal view in the widget's window
+	changes, the widget will generate a TCL command by concatenating the
+	scroll command and two numbers.  If this option is not specified, then
+	no command will be executed.
+
+      **-xscrollincrement** *numPixels*
+	Sets the horizontal scrolling distance.  *NumPixels* may be specified in
+	any of the forms acceptable to **Tk_GetPixels**, such as “2.0c” or
+	“1i”. The default is 20 pixels.
+
+      **-yscrollcommand** *cmdPrefix*
+	Specifies the prefix for a command used to communicate with vertical
+	scrollbars.  Whenever the vertical view in the widget's window changes,
+	the widget will generate a TCL command by concatenating the scroll
+	command and two numbers.  If this option is not specified, then no
+	command will be executed.
+
+      **-yscrollincrement** *numPixels*
+	Sets the vertical scrolling distance.  *NumPixels* may be specified in
+	any of the forms acceptable to **Tk_GetPixels**, such as “2.0c” or
+	“1i”. The default is 20 pixels.
+
+    Widget configuration options may also be set by the Tk **option**
+    command.  The class resource name is "BltTreeView".
+
+     ::
+
+       option add *BltTreeView.Foreground white
+       option add *BltTreeView.Background blue
+
+  *pathName* **create** *path* ?\ *switches ...*\ ?
+    Creates a new entry from the given *path*.  *Path* is either a list of
+    the path components (nodes in the tree) or is a string of the path
+    separated by the separator specified (a special character sequence (using
+    the widget's **-separator** option).  The label of the new node is last
+    component in *path*.  The command return the node ID of the new node.
+
+    *Option* and *value* may have any of the values accepted by the **entry
+    *configure** operation.  
+
+      **-after** *entryName*
+	Insert the new entry after *entryName*. *EntryName* is a tag or
+	id and may not refer to more than one entry.  
+
+      **-before** *entryName*
+	Insert the new entry before *entryName*. *EntryName* is a tag or
+	id and may not refer to more than one entry.  
+
+      **-nodups** 
+	Do no create entries with duplicate labels.
+
+      **-parents** 
+	Indicates to create parent nodes as needed.
+
+      **-root** *entryName*
+	Specifies the root of the path.  *EntryName* is a tag or
+	id and may not refer to more than one entry.  If *entryName*
+	is "", the root of the tree is used.  The default is "".
+
+  *pathName* **curselection**
+    Returns a list containing the ids of all of the entries that are
+    currently selected.  If there are no entries are selected, then the empty
+    string is returned.
+
+  *pathName* **delete** ?\ *entryName* ... ?
+    Deletes one or more entries given by *entryName* and its descendants.
+
+  *pathName* **entry** *operation*  *args*\ ...
+     See the `ENTRY OPERATIONS`_ section below.
+
+  *pathName* **find** ?\ *switches* ... ? *first* *last*
+    Finds for all entries matching the criteria given by *flags*.  A list of
+    node ids for all matching entries is returned. *First* and *last* are entries
+    designating the range of the search in depth-first order. If *last* is
+    before *first*, then nodes are searched in reverse order.  *Switches*
+    can be any of the following.
+
+      **-addtag** *tag*
+	Add the tag *tag* to all the selected nodes.
+
+      **-count** *numMatches*
+	Stop after selecting *numMatches* nodes.
+
+      **-exact**
+	Patterns must match exactly.  The is the default.
+
+      **-exec** *string*
+	Specifies a TCL script to be invoked for each selected node.
+	Percent substitutions are performed on *string* before 
+	it is executed.  The following substitutions are valid:
+
+	**%W**
+	  The pathname of the widget.
+
+	**%p**
+	  The name of the node.
+
+	**%P**
+	  The full pathname of the node.
+
+	**%#**
+	  The id of the node.
+
+	**%%**
+	  Translates to a single percent.
+
+	**-count** *number*
+	 Stop searching after *number* matches.
+
+	**--**
+	 Indicates the end of flags.
+
+      **-full**  *pattern*
+	Match *pattern* against the full node pathnames.
+
+      **-glob**
+	Use global pattern matching.  Matching is done in a fashion similar to
+	that used by the TCL **glob** command.
+
+      **-name** *pattern*
+	Match pattern node names.
+
+      **-nonmatching**
+	Select entries that don't match.  
+
+      **-regexp**
+	Use regular expression pattern matching (i.e. the same as implemented
+	by the **regexp** command).  
+
+      **-tag** *tag*
+	Match nodes with the tag *tag*.
+
+  *pathName* **focus** ?\ *entryName*\ ?
+    Queries or sets the entry that has focus. If an *entryName* argument is
+    present, the focus is set to *entryName*.  When an entry has focus, it
+    can receive keyboard events.  *EntryName* is a tag or id, but may not
+    refer to more than one entry.  If *entryName* is "", then no entry will
+    have focus.  The entry with focus is returned.
+
+  *pathName* **get** ?\ *switches* ...\ ?  *entryName* ... 
+    Translates one or more ids to their node entry names.  It returns a list of 
+    names for all the entries specified. *Switches* can be any of the following.
+
+      **-full**
+	 Full pathnames are returned..  
+
+    Note: If the widget's **-separator** option is the empty string (the
+    default), the result is always a list of lists, even if there is only one
+    node specified.
+
+  *pathName* **hide** ?\ *switches* ... ? *entryName* ...
+    Hides all nodes matching the criteria given by *flags*.  The search is
+    performed recursively for each node given by *entryName*.  *Switches* can
+    be any of the following.
+
+      **-name**  *pattern*
+	Specifies pattern to match against node names.
+
+      **-full**  *pattern*
+	Specifies pattern to match against node pathnames.
+
+      **-**\ *option* *pattern*
+	Specifies pattern to match against the node entry's configuration option.
+
+      **-exact**
+       Match patterns exactly.  The is the default.
+
+      **-glob**
+	Use global pattern matching.  Matching is done in a fashion similar to
+	that used by the TCL **glob** command.
+
+      **-regexp**
+	Use regular expression pattern matching (i.e. the same as implemented
+	by the **regexp** command).  
+
+      **-nonmatching**
+	Hide nodes that don't match.  
+
+      **--**
+	Indicates the end of flags.
+
+  *pathName* **identify** *x*  *y*
+    Identifies the type of item at the given coordinate. Both *x* and *y*
+    are coordinates relative to the root window.  The possible types are
+    are follows:
+
+      **resize**
+	Coordinate is over the resizing controls in a column title.
+
+      **title**
+	Coordinate is over a column title.
+
+      **entry**
+	Coordinate is over the an entry.
+
+      **button**
+	Coordinate is over a button in an entry.
+
+      **cell**
+	Coordinate is over a cell.
+
+  *pathName* **index** *entryName*  ?\ *switches ...*\ ?
+    Returns the id of the node specified by *entryName*.  *EntryName* is a
+    tag or id, but may not refer to more than one entry.
+
+      **-at** *focusEntry*
+	Some special ids are normally relative to the node that has
+	focus.  The **-at** flag lets you select another node.
+
+  *pathName* **insert**  *parentEntry*  ?\ *switches ...*\ ?
+    Inserts a new node as a child of *parentEntry*. *ParentEntry* is a tag or
+    id, but may not refer to more than one entry.  
+    The following switches are available. 
+
+      **-after** *entryName*
+	Insert the new entry after *entryName*. *EntryName* is a tag or
+	id and may not refer to more than one entry.  
+
+      **-before** *entryName*
+	Insert the new entry before *entryName*. *EntryName* is a tag or
+	id and may not refer to more than one entry.  
+
+      **-label** *string*
+	Labels the new node *string*. *String* may not be a number.
+
+  *pathName* **invoke**  *entryName* 
+    Invokes the TCL command associated with *entryName*.  *EntryName* is a
+    tag or id and may not refer to more than one entry.  The command is
+    specified by either the widget's **-command** option or the entry's
+    **-command** option.
+
+  *pathName* **move** *entryName* *how* *destName*
+    Moves the node given by *entryName* to the destination *destName*.  The
+    node can not be an ancestor of the destination.  *DestName* is the id of
+    the destination node and can not be the root of the tree.  In conjunction
+    with *how*, it describes how the move is performed.
+
+      **before**
+	Moves the node before the destination node.
+
+      **after**
+	Moves the node after the destination node.
+
+      **into**
+	Moves the node to the end of the destination's list of children.
+
+  *pathName* **nearest** *x* *y* ?\ *switches*\ ?
+    Returns the ID of the node entry closest to the given X-Y coordinate.
+    *X* and *y* are screen coordinates relative to the treeview window unless
+    the **-root** switch is given.  *Switches* can be any of the following.
+
+      **-exact**
+	If the coordinate is not directly over any node, then the
+	empty string is returned.
+
+      **-root** 
+	Indicates that *x* and *y* are root coordinates (they 
+	are relative to the root window).  By default the coordinates
+	are relative to the treeview window.
+
+      **-where** *varName*
+	Specifies the name of a TCL variable that is set to either "button",
+	"label", "label", or "" depending what part of the entry the coordinate
+	lies.
+
+  *pathName* **open** *entryName* ?\ *switches ...*\ ?
+    Opens the one or more nodes specified by *entryName*.  *EntryName* is a
+    tag or id, and may refer to multiple entries.  If a node is not
+    already open, the TCL script specified by the **-opencommand** option is
+    invoked.  *Switches* can be one of the following:
+
+      **-maxdepth** *number*
+	Specifies the relative maximum depth to recursively descend the 
+	branch. Only has effect if **-recurse** is used.
+
+      **-recurse**
+	Recursively open each descendant. 
+
+  *pathName* **range** ?\ **-open**\ ? *first* *last*
+    Returns the ids in depth-first order of the entries between the *first* and
+    *last* ids.  If the **-open** flag is present, it indicates to consider
+    only open nodes.  If *last* is before *first*, then the ids are returned
+    in reverse order.
+
+  *pathName* **scan mark** *x* *y*
+    Records *x* and *y* and the current view in the treeview window; used in
+    conjunction with later **scan dragto** commands.  Typically this command
+    is associated with a mouse button press in the widget.  It returns an
+    empty string.
+
+  *pathName* **scan dragto** *x* *y*.
+    Computes the difference between its *x* and *y* arguments and the *x* and
+    *y* arguments to the last **scan mark** command for the widget.  It then
+    adjusts the view by 10 times the difference in coordinates.  This command
+    is typically associated with mouse motion events in the widget, to
+    produce the effect of dragging the list at high speed through the window.
+    The return value is an empty string.
+
+  *pathName* **see** ?\ **-anchor** *anchorName*\ ? *entryName*
+    Adjusts the view of entries so that the node given by *entryName* is
+    visible in the widget window.  It is an error if *entryName* is a
+    tag that refers to more than one node.  By default the node's entry
+    is displayed in the middle of the window.  This can changed using the
+    **-anchor** flag.  Its value is a Tk anchor position.
+
+  *pathName* **selection** *operation*  *args*\ ...
+    See the `SELECTION OPERATIONS`_ section below.
+
+  *pathName* **show** ?\ *switches* ... ? *entryName* ...
+    Exposes all nodes matching the criteria given by *flags*.  This
+    is the inverse of the **hide** operation.  The search is performed
+    recursively for each node given by *entryName*.  The valid flags are
+    described below:
+
+      **-name**  *pattern*
+	Specifies pattern to match against node names.
+
+      **-full**  *pattern*
+	Specifies pattern to match against node pathnames.
+
+      **-**\ *optionName* *pattern*
+	Specifies pattern to match against the entry's configuration option.
+
+      **-exact**
+	Match patterns exactly.  The is the default.
+
+      **-glob**
+	Use global pattern matching.  Matching is done in a fashion similar to
+	that used by the TCL **glob** command.
+
+      **-regexp**
+	Use regular expression pattern matching (i.e. the same as implemented
+	by the **regexp** command).  
+
+      **-nonmatching**
+	Expose nodes that don't match.  
+
+      **--**
+	Indicates the end of flags.
+
+  *pathName* **sort** *operation*  *args*\ ...
+    See the `SORT OPERATIONS`_ section below.
+
+  *pathName* **style** *operation*  *args*\ ...
+    See the `STYLE OPERATIONS`_ section below.
+
+  *pathName* **toggle** *entryName*
+    Opens or closes the node given by *entryName*.  If the corresponding
+    **-opencommand** or **-closecommand** option is set, then that command is
+    also invoked.  *EntryName* is a tag or id and may refer to more than one
+    entry.
+
+  *pathName* **type** *cellName*
+    Returns the type of cell.  This is the cell style.  This is the same as
+    the **style type** operation.
+
+  *pathName* **updates** ?\ *boolean*\ ?
+    Turns on/off redrawing of the widget.
+
+  *pathName* **writable** *cellName*
+    Returns 1 if the cell *cellName* is editable and 0 otherwise.
+
+  *pathName* **xview**
+    Returns a list containing two elements.  Each element is a real fraction
+    between 0 and 1; together they describe the horizontal span that is
+    visible in the window.  For example, if the first element is .2 and the
+    second element is .6, 20% of the *treeview* widget's text is off-screen
+    to the left, the middle 40% is visible in the window, and 40% of the text
+    is off-screen to the right.  These are the same values passed to
+    scrollbars via the **-xscrollcommand** option.
+
+  *pathName* **xview moveto** *fraction**
+    Adjusts the view in the window so that *fraction* of the
+    total width of the *treeview* widget's text is off-screen to the left.
+    *fraction* must be a fraction between 0 and 1.
+
+  *pathName* **xview scroll** *number* *what*
+    This command shifts the view in the window left or right according to
+    *number* and *what*.  *Number* must be an integer.  *What* must be either
+    **units** or **pages** or an abbreviation of one of these.  If *what* is
+    **units**, the view adjusts left or right by *number* character units
+    (the width of the **0** character) on the display; if it is **pages**
+    then the view adjusts by *number* screen full.  If *number* is negative
+    then characters farther to the left become visible; if it is positive
+    then characters farther to the right become visible.
+
+  *pathName* **yview**
+    Returns a list containing two elements, both of which are real fractions
+    between 0 and 1.  The first element gives the position of the node at the
+    top of the window, relative to the widget as a whole (0.5 means it is
+    halfway through the treeview window, for example).  The second element
+    gives the position of the node just after the last one in the window,
+    relative to the widget as a whole.  These are the same values passed to
+    scrollbars via the **-yscrollcommand** option.
+
+  *pathName* **yview moveto** *fraction*
+    Adjusts the view in the window so that the node given by *fraction*
+    appears at the top of the window.  *Fraction* is a fraction between 0 and
+    1; 0 indicates the first node, 0.33 indicates the node one-third the way
+    through the *treeview* widget, and so on.
+
+  *pathName* **yview scroll** *number* what*
+    This command adjusts the view in the window up or down according to
+    *number* and *what*.  *Number* must be an integer.  *What* must be either
+    **units** or **pages**.  If *what* is **units**, the view adjusts up or
+    down by *number* lines; if it is **pages** then the view adjusts by
+    *number* screen full.  If *number* is negative then earlier nodes become
+    visible; if it is positive then later nodes become visible.
+
+
+ENTRY OPERATIONS
+~~~~~~~~~~~~~~~~
+
+  *pathName* **entry activate** *entryName*
+    Sets the active entry to *entryName*.  When an entry is active it is
+    drawn using its active colors (see the **-activebackground** option).
+    Note that there can be only one active node at a time.  The special id of
+    the currently active node is **active**.  *EntryName* is a tag or id, but
+    may not refer to more than one entry. If *entryName* is hidden or
+    disabled, this command is ignored.
+
+  *pathName* **entry bind** *tagName* ?\ *eventSequence*\? ?\ *cmdString*\ ?
+    Associates *cmdString* with *tagName* such that whenever the event
+    sequence given by *eventSequence* occurs for an entry with this tag,
+    *cmdString* will be invoked.  The syntax is similar to Tk's **bind**
+    command except that it operates on **treeview** entries, rather than
+    widgets. See the **bind** manual entry for complete details on
+    *eventSequence* and the substitutions performed on *cmdString* before
+    invoking it.
+
+    If all arguments are specified then a new binding is created, replacing
+    any existing binding for the same *eventSequence* and *tagName*.  If the
+    first character of *cmdString* is "+" then *cmdString* augments an
+    existing binding rather than replacing it.  If no *cmdString* argument is
+    provided then the command currently associated with *tagName* and
+    *eventSequence* (it's an error occurs if there's no such binding) is
+    returned.  If both *cmdString* and *eventSequence* are missing then a
+    list of all the event sequences for which bindings have been defined for
+    *tagName*.
+
+  *pathName* **entry cget** *option*
+    Returns the current value of the configuration option given by *option*.
+    *Option* may have any of the values accepted by the **configure**
+    operation described below.
+
+  *pathName* **entry children** *entryName*  ?\ *switches*\... ? 
+    Returns a list of ids for the given range of children of *entryName*.
+    *EntryName* is a tag or id, but may not refer to more than one entry.
+    The following *switches* are available.
+
+      **-open** 
+	Return ids of only those children that are open.
+      **-showing** 
+	Return ids of only those children that are exposed.
+      **-nocomplain** 
+	Do not generate an error if *entryName* does not exist.
+
+  *pathName* **entry configure** *entryName* ?\ *option*\ ? ?\ *value*\? ?\ *option* *value* ... ?
+    Query or modify the configuration options of the *treeview* entry.  If no
+    *option* is specified, returns a list describing all of the available
+    options for *entryName* (see **Tk_ConfigureInfo** for information on the
+    format of this list).  If *option* is specified with no *value*, then the
+    command returns a list describing the one named option (this list will be
+    identical to the corresponding sub-list of the value returned if no
+    *option* is specified). *EntryName* is a tag or id, but may not refer to
+    more than one entry.
+
+    If one or more *option*-*value* pairs are specified, then the command
+    modifies the given entry option(s) to have the given value(s); in this
+    case the command returns an empty string.  In this case, *entryName* may
+    refer to more than one entry.  *Option* and *value* are described below:
+
+      **-bindtags** *tagList*
+	Specifies the binding tags for *entryName*.  *TagList* is a list of
+	binding tag names.  The tags and their order will determine how events
+	are handled for entries.  Each tag in the list matching the current
+	event sequence will have its TCL command executed.  The default value
+	is "all".
+
+      **-button** *how*
+	Indicates whether a button should be displayed on the left side of the
+	node entry.  *How* can be "yes", "no", or "auto".  If "auto", then a
+	button is automatically displayed if the node has children.  This is
+	the default.
+
+      **-closecommand** *cmdString*
+	Specifies a TCL script to be invoked when the node is closed.  This
+	overrides the global **-closecommand** option for this entry.  The
+	default is "".  Percent substitutions are performed on *cmdString*
+	before it is executed.  The following substitutions are valid:
+
+	  **%W**
+	    The pathname of the widget.
+
+	  **%p**
+	    The name of the node.
+
+	  **%P**
+	    The full pathname of the node.
+
+	  **%#**
+	    The id of the node.
+
+	  **%%**
+	    Translates to a single percent.
+
+      **-command** *cmdString*
+	Specifies a TCL script to be invoked when the entry is invoked.  This
+	overrides the widget's **-command** option for this entry.  The
+	default is "".  Percent substitutions are performed on *cmdString*
+	before it is executed.  The following substitutions are valid:
+
+	  **%W**
+	    The pathname of the widget.
+
+	  **%p**
+	    The name of the node.
+
+	  **%P**
+	    The full pathname of the node.
+
+	  **%#**
+	    The id of the node.
+
+	  **%%**
+	    Translates to a single percent.
+
+      **-data** *dataList*
+	Sets variables for the node.  *DataList* is a list of name-value pairs
+	of variables to be set. The default is "".
+
+      **-font** *fontName* 
+	Sets the font for entry labels.  This overrides the widget's **-font**
+	option for this node.  The default is "{Sans Serif} 9".
+
+      **-foreground** *colorName* 
+	Sets the text color of the entry label.  This overrides the widget's
+	**-foreground** configuration option.  The default is "".
+
+      **-icons** *imageList*
+	Specifies images to be displayed for the entry's icon.  This overrides
+	the global **-icons** configuration option.  *ImageList* is a list of
+	two Tk images: the first image is displayed when the node is open, the
+	second when it is closed.
+
+      **-label** *labelString*
+	Sets the text for the entry's label.  If not set, this defaults to the
+	name of the node. The default is "".
+
+      **-opencommand** *cmdString*
+	Specifies a TCL script to be invoked when the entry is opened.  This
+	overrides the widget's **-opencommand** option for this node.  The
+	default is "".  Percent substitutions are performed on *cmdString*
+	before it is executed.  The following substitutions are valid:
+
+	  **%W**
+	    The pathname of the widget.
+
+	  **%p**
+	    The name of the node.
+
+	  **%P**
+	    The full pathname of the node.
+
+	  **%#**
+	    The id of the node.
+
+	  **%%**
+	    Translates to a single percent.
+
+	**-rulecolor** *colorName*
+	  Specifies the color of the horizontal rule used when resizing entries.
+	  The default is "black".
+
+	**-ruleheight** *numPixels*
+	  Specifies the thickness of the hortizontal rule displayed when resizing
+	  entries. *NumPixels* may be specified in any of the forms acceptable to
+	  **Tk_GetPixels**, such as “2.0c” or “1i”.  If *numPixels* is "0",
+	  no horizontal rule is displayed.
+
+	**-styles** *styleList*
+	  Specifies styles for selected columns for the entry. *StyleList* is
+	  a list of column name / style name pairs.
+
+  *pathName* **entry degree** *entryName*
+    Returns the number of children for
+    *entryName*.  *EntryName* is a tag or id, but may not refer to more than
+    one entry.
+
+  *pathName* **entry delete** *entryName* ?\ *firstPos* *lastPos*\ ?
+    Deletes the one or more children of the parent *entryName*.  *EntryName*
+    is a tag or id, but may not refer to more than one entry.  If *firstPos*
+    and *lastPos* arguments are present, they are positions designating a
+    range of children entries to be deleted.
+
+  *pathName* **entry highlight** *entryName* 
+    This is the same as **entry activate**. 
+
+  *pathName* **entry index** *entryName* ?\ *switches* ...\ ?
+    Returns the node id of *entryName*.   *EntryName*
+    is a tag or id, but may not refer to more than one entry.
+    *Switches* can be any of the following.
+
+      **-path**
+	Indicates that *entryName* is a path, either a list of path
+	components or a string separated by widget's **-separator**
+	characters.
+
+      **-from** *fromEntry*
+	Specifies the root of the path if the **-path** switch is used.
+
+  *pathName* **entry invoke** *entryName*
+    Invokes the command associated with *entryName* (see the widget and entry
+    **-command** option).  *EntryName* is a tag or id and may not refer to
+    more than one entry.  
+
+  *pathName* **entry isbefore** *entryName1* *entryName2*
+    Returns 1 if *entryName1* is before *entryName2* and 0 otherwise.
+    Both *entryName1* and *entryName2* may be a tag or id and may not refer to
+    more than one entry.  
+
+  *pathName* **entry isexposed** *entryName*
+    Returns 1 if the node is currently exposed and 0 otherwise.  A node is
+    also hidden if any of its ancestor nodes are closed or hidden.
+    *EntryName* is a tag or id, but may not refer to more than one entry.
+
+  *pathName* **entry ishidden** *entryName*
+    Returns 1 if the node is currently hidden and 0 otherwise.  A node is
+    also hidden if any of its ancestor nodes are closed or hidden.
+    *EntryName* is a tag or id, but may not refer to more than one entry.
+
+  *pathName* **entry isopen** *entryName*
+    Returns 1 if the node is currently open displaying it children and 0
+    otherwise.
+    *EntryName* is a tag or id, but may not refer to more than one entry.
+
+  *pathName* **entry size** *entryName*   ?\ *switches ...*\ ?
+    The number of all the descendants of *entryName* is returned.
+    *EntryName* is a tag or id, but may not refer to more than one entry.
+    The entry itself is not counted.  *Switches* can be any of the following:
+
+      **-depth** *number*
+	Specifies the relative maximum depth to recursively descend the 
+	branch. Only has effect if **-recurse** is used.
+
+      **-recurse**
+	Recursively close each descendant. 
+
+  *pathName* **entry tag add** *tagName* *entryName*\ ...
+    Adds the tag *tagName* to one of more entries. *TagName* is an arbitrary
+    string that may not be a number of the reserved tag "root" or any of the
+    special ids for the treeview widget.  *EntryName* is a tag or id and
+    may refer to more than one entry.
+
+  *pathName* **entry tag delete** *tagName* ?\ *entryName*\ ...?
+    Deletes the tag *tagName* from zero or more entries.  *EntryName* is a
+    tag or id and may refer to more than one entry.
+
+  *pathName* **entry tag forget** *tagName*
+    Removes the tag *tagName* from all entries.  It's not an error if no
+    entries are tagged as *tagName*.
+
+  *pathName* **entry tag names** ?\ *entryName*\ ...?
+    Returns a list of tags used.  If an *entryName* argument
+    is present, only those tags used by the node designated by *entryName* 
+    are returned.
+
+  *pathName* **entry tag nodes** *tagName* ?tagName...?
+    Returns a list of ids of entries that have the tag *tagName*.  If no
+    entry is tagged as *tagName*, then an empty string is returned.
+
+
+BUTTON OPERATIONS
+~~~~~~~~~~~~~~~~~
+
+  *pathName* **button activate** *entryName*
+    Designates the button on the entry given by *entryName* as active.  When
+    a button is active it drawn using its active colors (see the button's
+    **-activebackground** option).  Note that there can be only one active
+    entry at a time.  The special id **active** indicates the currently
+    active node.
+
+  *pathName* **button bind** *tagName* ?\ *eventSequence*\ ? ?\ *cmdString*\ ?
+    Associates *cmdString* with *tagName* such that whenever the event sequence
+    given by *eventSequence* occurs for an button of an entry with this tag,
+    *cmdString* will be invoked.  The syntax is similar to the **bind** command
+    except that it operates on **treeview** buttons, rather than widgets. See
+    the **bind** manual entry for complete details on *eventSequence* and the
+    substitutions performed on *cmdString* before invoking it.
+
+    If all arguments are specified then a new binding is created, replacing
+    any existing binding for the same *eventSequence* and *tagName*.  If the first
+    character of *cmdString* is "+" then *cmdString* augments an existing binding
+    rather than replacing it.  If no *cmdString* argument is provided then the
+    command currently associated with *tagName* and *eventSequence* (it's an error
+    occurs if there's no such binding) is returned.  If both *cmdString* and
+    *eventSequence* are missing then a list of all the event sequences for which
+    bindings have been defined for *tagName*.
+
+  *pathName* **button cget** *option*
+    Returns the current value of the configuration option given by *option*.
+    *Option* may have any of the values accepted by the **configure**
+    operation described below.
+
+  *pathName* **button configure** ?\ *option*\ ? ?\ *value*\ ? ?\ *option* *value* ... ?
+    Query or modify the configuration options of the widget.  If no *option*
+    is specified, returns a list describing all of the available options for
+    *pathName* (see **Tk_ConfigureInfo** for information on the format of
+    this list).  If *option* is specified with no *value*, then the command
+    returns a list describing the one named option (this list will be
+    identical to the corresponding sub-list of the value returned if no
+    *option* is specified).  If one or more *option*-*value* pairs are
+    specified, then the command modifies the given widget option(s) to have
+    the given value(s); in this case the command returns an empty string.
+    *Option* and *value* are described below.
+
+      **-activebackground** *bgName*
+	Sets the background color of an active button.  A button is made
+	active when the mouse passes over it or by the **button activate**
+	operation.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command.
+
+      **-activeforeground** *colorName*
+	Sets the foreground color of an active button.  A button is made active
+	when the mouse passes over it or by the **button activate** operation.
+
+      **-background** *bgName*
+	Sets the background of the button.  *BgName* may be a color name or
+	the name of a background object created by the **blt::background**
+	command.  The default is "white".
+
+      **-borderwidth** *numPixels*
+	Sets the width of the 3-D border around the button.  *NumPixels* may be
+	specified in any of the forms acceptable to **Tk_GetPixels**, such as
+	“2.0c” or “1i”.  The **-relief** option determines if a border is to be
+	drawn.  The default is "1".
+
+      **-closerelief** *reliefName*
+	Specifies the 3-D effect for the button when closed.  *ReliefName*
+	indicates how the button should appear relative to the
+	widget. Acceptable values are **raised**, **sunken**, **flat**,
+	**ridge**, **solid**, and **groove**. For example, "raised" means the
+	button should appear to protrude.  The default is "solid".
+
+      **-foreground** *colorName* 
+	Sets the foreground color of buttons.  The default is "black".
+
+      **-images** *imageList*
+	Specifies images to be displayed for the button.  *ImageList* is a list of
+	two Tk images: the first image is displayed when the button is open,
+	the second when it is closed.  If the *imageList* is the empty string,
+	then a plus/minus gadget is drawn.  The default is "".
+
+      **-openrelief** *reliefName*
+	Specifies the 3-D effect of the button when open.  *ReliefName*
+	indicates how the button should appear relative to the
+	widget. Acceptable values are **raised**, **sunken**, **flat**,
+	**ridge**, **solid**, and **groove**. For example, "raised" means the
+	button should appear to protrude.  The default is "flat".
+
+      **-size** *numPixels*
+	Sets the requested size of the button.  *NumPixels* may be specified
+	in any of the forms acceptable to **Tk_GetPixels**, such as “2.0c” or
+	“1i”. If *numPixels* is "0", then size of the button is proportional
+	to the font used for the entry. The default is "0".
+
+    Button configuration options may also be set by the **option** command.
+    The resource subclass is "Button".  The resource name is always "button".
+
+    ::
+
+      option add *BltTreeView.Button.Foreground white
+      option add *BltTreeView.button.Background blue
+
+
+  *pathName* **button contains** *x* *y*
+    Returns the index of the entry whose button is under the give x-y
+    coordinates.  If no entry button is at the point, then -1 is
+    returned. *X* and *y* are screen coordinates relative to the origin of
+    the treeview window.
+
+  *pathName* **button highlight** *entryName* Same as **button activate**
+     operation.
+
+COLUMN OPERATIONS
+~~~~~~~~~~~~~~~~~
+
+  *pathName* **column bind** *tagName* ?\ *eventSequence*\ ? ?\ *cmdString*\ ?
+    Associates *cmdString* with *tagName* such that whenever the event sequence
+    given by *eventSequence* occurs in a column with this tag,
+    *cmdString* will be invoked.  The syntax is similar to the **bind** command
+    except that it operates on **treeview** columns, rather than widgets. See
+    the Tk **bind** manual entry for complete details on *eventSequence* and the
+    substitutions performed on *cmdString* before invoking it.
+
+    If all arguments are specified then a new binding is created, replacing
+    any existing binding for the same *eventSequence* and *tagName*.  If the
+    first character of *cmdString* is "+" then *cmdString* augments an
+    existing binding rather than replacing it.  If no *cmdString* argument is
+    provided then the command currently associated with *tagName* and
+    *eventSequence* (it's an error occurs if there's no such binding) is
+    returned.  If both *cmdString* and *eventSequence* are missing then a
+    list of all the event sequences for which bindings have been defined for
+    *tagName*.
+
+  *pathName* **column cget** *columnName* *option*
+    Returns the value of a column configuration option for *columnName*.
+    *ColumnName* is the name of column in the widget that corresponds to a
+    variable in the tree.  *Option* may have any of the values accepted by
+    the **column configure** operation described below.
+
+  *pathName* **column configure** *columnName* ?\ *option*\ ? ?\ *value*\ ? ?\ *option* *value* ... ?
+    Query or modify the configuration options of the column designated by
+    *columnName*. *ColumnName* is the name of the column in the widget that
+    corresponds to a variable in the tree.  If no *option* is specified,
+    returns a list describing all of the available options for *pathName*
+    (see **Tk_ConfigureInfo** for information on the format of this list).
+    If *option* is specified with no *value*, then the command returns a list
+    describing the one named option (this list will be identical to the
+    corresponding sub-list of the value returned if no *option* is specified).
+    If one or more *option*-*value* pairs are specified, then the command
+    modifies the given widget option(s) to have the given value(s); in this
+    case the command returns an empty string.  *Option* and *value* are
+    described below.
+
+      **-activetitlebackground** *bgName*
+	Specifies the background color of the column title when the column title
+	is active.  A column title is made active when the mouse passes over
+	it or by the **column title activate** operation.
+	*BgName* may be a color name or the name of a background object
+	created by the **blt::background** command. 
+
+      **-activetitleforeground** *colorName*
+	Specifies the text color of the column title when the column title
+	is active.  A column title is made active when the mouse passes over
+	it or by the **column title activate** operation.
+
+      **-bindtags** *tagList*
+	Specifies the binding tags *columnName*.  *TagList* is a list of binding
+	tag names.  The tags and their order will determine how events are
+	handled for columns.  Each tag in the list matching the current event
+	sequence will have its TCL command executed.  The default value is
+	"all".
+
+      **-borderwidth** *numPixels*
+	Sets the width of the 3-D border of the column.  *NumPixels* may be
+	specified in any of the forms acceptable to **Tk_GetPixels**, such as
+	“2.0c” or “1i”. The column's **-relief** option (see below) determines
+	if a border is to be drawn.  The default is "0".
+
+      **-command** *cmdPrefix*
+	Specifies a TCL procedure to be called when column's **invoke**
+	operation is executed.  This typically happens when the column title is
+	clicked.  *CmdPrefix* is called with 2 extra arguments (the pathname of
+	the widget and the name of the column) that are appended to the end.
+
+      **-decreasingicon** *imageName*
+	Specifies an image to displayed when the column is sorted in decreasing
+	order. *ImageName* is the name of Tk image.  The default is image
+	is a red arrow.
+
+      **-formatcommand** *cmdPrefix*
+	Specifies a TCL procedure to be called to format the contents of cells
+	in *columnName*. This lets you display the variable values in a
+	readable form while retaining their original format.  *CmdPrefix* is
+	called with 2 extra arguments (the node id of the entry and the cell's
+	value) that are appended to the end.
+
+      **-hide** *boolean*
+	If *boolean* is true, the column is not displayed.  The default is "0".
+
+      **-icon** *imageName*
+	Specifies an image to displayed to the left of the column title.
+	*ImageName* is the name of Tk image.  If *imageName* is "", then
+	no icon is display. The default is "".
+
+      **-increasingicon** *imageName*
+	Specifies an image to displayed when the column is sorted in increasing
+	order. *ImageName* is the name of Tk image.  The default is image
+	is a blue arrow.
+
+      **-justify** *justify*
+	Specifies how the column value should be justified within the column.
+	This matters only when the column is wider than the variable value to be
+	display.  *Justify* must be "left", "right", or "center".  The default
+	is "left".
+
+      **-max** *numPixels*
+	Specifies the maximum width the column may be resized to.  *NumPixels*
+	may be specified in any of the forms acceptable to **Tk_GetPixels**, such
+	as “2.0c” or “1i”.
+
+      **-min** *numPixels*
+	Specifies the minimum width the column may be resized to.  *NumPixels*
+	may be specified in any of the forms acceptable to **Tk_GetPixels**, such
+	as “2.0c” or “1i”.
+
+      **-pad** *numPixels*
+	Specifies how much padding for the left and right sides of the column.
+	*NumPixels* is a list of one or two screen distances.  If *numPixels*
+	has two elements, the left side of the column is padded by the first
+	distance and the right side by the second.  If *numPixels* has just one
+	distance, both the left and right sides are padded evenly.  The default
+	is "2".
+
+      **-relief** *reliefName*
+	Specifies the 3-D effect of the column.  *ReliefName* specifies how the
+	column should appear relative to the widget.  Acceptable values are
+	**raised**, **sunken**, **flat**, **ridge**, **solid**, and
+	**groove**. For example, "raised" means the column should appear to
+	protrude.  The default is "flat".
+
+      **-rulecolor** *colorName*
+	Specifies the color of the rule line drawn when moving.
+
+      **-ruledashes** *dashlist*
+	Sets the dash style of the vertical rule line.  *Dashlist* is a 
+	list of representing the length in pixels of the dashes and gaps in the
+	line. If *dashLst* is "0", solid lines will be drawn. The default is "1"
+	(dotted).  
+
+      **-rulewidth** *numPixels*
+	Sets the line width of the vertical rule line.  *NumPixels* may be
+	specified in any of the forms acceptable to **Tk_GetPixels**, such as
+	“2.0c” or “1i”.
+
+      **-show** *boolean*
+	 If true, indicates to display the column. This option is also linked
+	 to the **-hide** option.
+
+      **-sortcommand** *cmdPrefix*
+	Specifies the start of a TCL command that will be executed whenever the
+	column is to be sorted. Data is appended to the command as an extra
+	argument before it is executed.
+
+      **-sorttype** *sortType*
+	Specifies the how to interpreter the data in the column when sorting.
+	*SortType* can be any of the following:
+
+	**ascii**
+	  Use string comparison with Unicode code-point collation order (the name
+	  is for backward-compatibility reasons.)  The string representation of
+	  the values are compared.   
+
+	**dictionary**
+	  Use dictionary-style comparison. This is the same as *ascii*
+	  except (a) case is ignored except as a tie-breaker and (b) if two
+	  strings contain embedded numbers, the numbers compare as integers,
+	  not characters.  For example, in -dictionary mode, "bigBoy" sorts
+	  between "bigbang" and "bigboy", and "x10y" sorts between "x9y" and
+	  "x11y".  
+
+	**integer**
+	  Compare the items as integers.  
+
+	**real**
+	  Compare the items as floating point numbers.  
+
+	*command* 
+	  Use the command specified by **-command** option to compare items.
+
+      **-state** *state*
+	Sets the state of *columnName*. If *state* is "disable" then the column
+	title can not be activated nor invoked.  The default is "normal".
+
+      **-title** *string*
+	Sets the title for *columnName*.  The default is "".
+
+      **-titlebackground** *bgName*
+	Sets the background color of the column title.  *BgName* may be a color
+	name or the name of a background object created by the
+	**blt::background** command.  The default is "#ffffea".
+
+      **-titleborderwidth** *numPixels*
+	Sets the width of the 3-D border around the column title.  *NumPixels*
+	may be specified in any of the forms acceptable to **Tk_GetPixels**, such
+	as “2.0c” or “1i”.  The **-titlerelief** option determines if a border
+	is to be drawn.  The default is "0".
+
+      **-titlefont** *fontName* 
+	Sets the font for a column's title. The default is "{Sans Serif} 9".
+
+      **-titleforeground** *colorName* 
+	Sets the foreground color of the column title.  The default is "black".
+
+      **-titlejustify** *justify*
+	Specifies how the column title should be justified within the column.
+	This matters only when the column is wider than the title.  *Justify*
+	must be "left", "right", or "center".  The default is "left".
+
+      **-titlerelief** *reliefName*
+	Specifies the 3-D effect of the column title.  *ReliefName* specifies
+	how the title should appear relative to the widget. Acceptable values
+	are **raised**, **sunken**, **flat**, **ridge**, **solid**, and
+	**groove**. For example, "raised" means the column title should appear
+	to protrude.  The default is "flat".
+
+      **-weight** *number*
+	Sets the relative portion given to the column when resizing. *Number*
+	is a real number representing the relative portion to given the the
+	column when resizing.  This overrides the computed width. If *number*
+	is "0:, the width is computed as from the contents of the column. The
+	default is "0".
+
+      **-width** *numPixels*
+	Sets the requested width of the column.  This overrides the computed
+	with of the column.  *NumPixels* may be specified in any of the forms
+	acceptable to **Tk_GetPixels**, such as “2.0c” or “1i”. If *numPixels* is
+	0, the width is computed as from the contents of the column. The
+	default is "0".
+
+    Column configuration options may also be set by the **option** command.
+    The resource subclass is "Column".   The resource name is the 
+    name of the column.
+
+    ::
+
+      option add *BltTreeView.Column.Foreground white
+      option add *BltTreeView.treeView.Background blue
+
+  *pathName* **column current** 
+    Returns the column user the pointer.
+
+  *pathName* **column delete** ?\ *columnName* ... ?
+    Deletes one of more columns designated by *columnName*.  *ColumnName* is
+    the name of a column returned by the **column create** operation. Note
+    that you can't delete the "treeView" column.  This operation only deletes
+    the column from the treeview widget. It does not delete the corresponding
+    variables in the attached tree data object.
+
+  *pathName* **column exists**  ?\ *columnName*\ ?
+    Returns 1 is the column *columnName* exists, 0 otherwise. *ColumnName* is
+    the name of a column name, tag or index, but may refer to only one
+    column.
+
+  *pathName* **column expose** ?\ *columnName*\ ?
+    Exposes the column *columnName*. *ColumnName* is the name of a column
+    name, tag or index and may refer to multiple columns.
+
+  *pathName* **column hide**  ?\ *columnName*\ ?
+    Hides the column *columnName*. *ColumnName* is the name of a column
+    name, tag or index and may refer to multiple columns.
+
+  *pathName* **column identify** *columnName* *x* *y* ?\ *switches* ... ?
+    Identifies the part of *columnName* under the given screen coordinates.
+    Returns "title", "resize", or "". *ColumnName* may be an index, tag,
+    name, or label but may not reference more than one column.  *Switches*
+    may be any of the following.
+
+      **-root**
+	Indicates that *x* and *y* are root coordinates.  By default *x* and
+	*y* are relative to the upper-left corner of *pathName*.
+
+  *pathName* **column index** *columnName*
+    Returns the index of the column *columnName*.  *ColumnName* is the name
+    of a column name, tag or index, but may refer to only one column.
+
+  *pathName* **column insert** *insertPos* *varName* ?\ *option* *value* ... ?
+    Creates a new column named *varName*.  A column displays values with
+    the same variable name.  *VarName* is the name of the new column and a
+    variable.  The variable doesn't have to exist (all the cells will be
+    empty).  But a column named *varName* must not already exist in the
+    widget.  *InsertPos* specifies where to position the column in the list
+    of columns. *InsertPos* can be an index or "end". For example, if
+    *insertPos* is "0", the new column will be the left most column.
+
+  *pathName* **column move** *srcName* *destName* 
+    Moves the column *srcName* to the destination position.  *SrcName* is the
+    name of a column.  *DestName* can be either the name of another column or
+    a screen position in the form **@**\ *x*\ **,**\ *y*.
+
+  *pathName* **column names** ? *pattern* ... ?
+    Returns the names of all the columns in the widget. If one or more
+    *pattern* arguments are provided, then the name of any column matching
+    *pattern* will be returned. *Pattern* is a **glob**\-style pattern.
+    Matching is done in a fashion similar to that used by the TCL **glob**
+    command.
+
+  *pathName* **column nearest**  *x* *y* ?\ *switches* ... ?
+    Returns the name of the column closest to the given screen coordinate.
+    *X* and *y* are screen coordinates relative to the treeview window unless
+    the **-root** switch is given.  *Switches* can be any of the following.
+
+      **-root** 
+	Indicates that *x* and *y* are root coordinates (they 
+	are relative to the root window).  By default the coordinates
+	are relative to the treeview window.
+
+      **-title**
+	Return the name of the column only if the pointer is over the column's
+	title.
+
+  *pathName* **column resize activate** *columnName* 
+    Turns on the resize cursor.  *ColumnName* is the name of a column name,
+    tag or index and but may only refer to one column.
+
+  *pathName* **column resize anchor** *columnName* ?\ *x*\ ? 
+    Indicates the column is to be possibly resized.  *ColumnName* is the name
+    of a column name, tag or index and but may only refer to one column.  The
+    window coordinate *x* is the anchor point for the resize.
+
+  *pathName* **column resize bind** *tagName* ?\ *eventSequence*\ ? ?\
+    *cmdString*\ ?  
+    Associates *cmdString* with *tagName* such that whenever the event
+    sequence given by *eventSequence* occurs for a column resize region with this
+    tag, *cmdString* will be invoked.  The syntax is similar to the **bind**
+    command except that it operates on **treeview** column resize regions,
+    rather than widgets. See the Tk **bind** manual entry for complete
+    details on *eventSequence* and the substitutions performed on *cmdString*
+    before invoking it.
+
+    If all arguments are specified then a new binding is created, replacing
+    any existing binding for the same *eventSequence* and *tagName*.  If the first
+    character of *cmdString* is "+" then *cmdString* augments an existing binding
+    rather than replacing it.  If no *cmdString* argument is provided then the
+    command currently associated with *tagName* and *eventSequence* (it's an error
+    occurs if there's no such binding) is returned.  If both *cmdString* and
+    *eventSequence* are missing then a list of all the event sequences for which
+    bindings have been defined for *tagName*.
+
+  *pathName* **column resize deactivate** 
+    Turns off the resize cursor.
+
+  *pathName* **column resize mark** ?\ *x*\ ? 
+    Marks the amount to resize the column.  The column must be moved a minimum
+    number of pixels (10) before resizing begins.  *ColumnName* is the name
+    of a column returned by the **column create** operation.  The window 
+    coordinate *x* and the anchor point indicate the number of pixels to
+    resize the column.
+
+  *pathName* **column see**  *columnName*
+    Horizontally scrolls the treeview widget so that the column *columnName*
+    is in view.  *ColumnName* is the name of a column name, tag or index and
+    but may only refer to one column.
+
+  *pathName* **column show**  ?\ *columnName*\ ?
+    Exposes the column *columnName*. *ColumnName* is the name of a column
+    name, tag or index and may refer to multiple columns.  Same as the
+    **column expose** operation.
+
+  *pathName* **column slide continue** *x*
+    Marks the distance to move the column title.  *X* is a screen coordinate
+    relative to the widget's origin of the current pointer position.  This
+    coordinates and the one saved with a previous **column slide start**
+    operation indicate how far to move the previously selected column.  If it
+    is moved more than 2/3 into the preceding or succeeding column, it
+    exchanges position with that column.
+
+  *pathName* **column slide isactive**
+    Indicates that current column is actively sliding between columns. The
+    occurs when the mouse pointer has been moved a small distance from the
+    initial slide anchor position.  This is used to distinguish a sliding
+    column from mouse clicking on a column.
+
+  *pathName* **column slide isauto** *x*
+    Indicates that current column is outside of the currently viewed columns.
+    *X* is a screen coordinate relative to the widget's origin of the current
+    pointer position.  This is used to indicate that the columns should be
+    auto-scrolled.
+
+  *pathName* **column slide start** *columnName x*
+    Indicates that *columnName* has possibly been selected for sliding.
+    *ColumnName* may be a column name, index, or tag, but may not represent
+    more than one column.  *X* is a screen coordinate relative to the
+    widget's origin of the current pointer position.  It represents the
+    anchor of the slide.  If *columnName* is moved more than 2/3 into the
+    preceding or succeeding column, it exchanges position with that column.
+    The x-coordinate is used with subsequent **column slide continue**
+    operations to indicate how far *columnName* has moved.
+
+  *pathName* **column slide stop** 
+    Stops moving the current column.  The column is redrawn at its current 
+    location.
+
+  *pathName* **column tag add** *tagName*  ?\ *columnName*\ ...\ ?
+    Adds the tag *tagName* to one of more columns. *TagName* an arbitrary
+    string representing a tag for a column, but can't be a number.
+    *ColumnName* can be the name of column in or "all" (add the tag to all
+    columns).  If no *columnName* argument is present, then the tag *tagName*
+    is created if it doesn't already exist.
+
+  *pathName* **column tag delete** *tagName* *entryName*\ ...
+    Deletes the tag *tagName* from the named entries.  *TagName* an arbitrary
+    string representing a tag for a column, but can't be a number.  *EntryName*
+    is a serial Id or tag representing an entry.
+
+  *pathName* **column tag exists** *columnName* ?\ *tagName*\ ...\ ?
+    Returns 1 if any of the tags given are found in *columnName* and 0
+    otherwise.  *ColumnName* can be a column name or tag and may refer to
+    more than one column. *TagName* is the string representing a tag for a
+    column.
+
+  *pathName* **column tag forget** *tagName*
+    Removes the tag *tagName* from all columns.  It's not an error if no
+    entries are tagged as *tagName*.
+
+  *pathName* **column tag get** *columnName* ?\ *pattern*\ ...\ ?
+    Returns a list of the tags associated with
+    *columnName*. *ColumnName* can be a column name or tag and may refer to
+    more than one column.  If one or more *pattern* arguments are provided,
+    only the tags matching those patterns are returned.  *Pattern* is a
+    **glob**\-style pattern.  Matching is done in a fashion similar to that
+    used by the TCL **glob** command.
+
+  *pathName* **column tag names** ?\ *pattern*\ ...\ ?
+    Returns a list of the all column tags. If one or more *pattern* arguments
+    are provided, only the tags matching those patterns are returned.
+    *Pattern* is a **glob**\-style pattern.  Matching is done in a fashion
+    similar to that used by the TCL **glob** command.  Returns a list of tags
+    used.
+
+  *pathName* **column tag set** *columnName* ?\ *tagName*\ ...\ ?
+    Sets zero or more tags on *columnName*.  *ColumnName* can be a column
+    name or tag and may refer to more than one column.  *TagName* an
+    arbitrary string representing a tag for a column, but can't be a number.
+
+  *pathName* **column tag unset** *columnName* ?\ *tagName*\ ...\ ?  Remove
+    zero or more tags from *columnName*.  *ColumnName* can be a column name
+    or tag and may refer to more than one column.  *TagName* string
+    representing a column tag.
+
+  *pathName* **column title activate** ?\ *columnName*\ ?
+    Sets or gets the active title column.  If no *columnName* argument is
+    given, this command returns the name of the currently active column.
+    Otherwise *columnName* is the name of a column in the *treeview* widget
+    to be made active. When a column is active, it's drawn using its
+    **-activetitlebackground** and **-activetitleforeground** colors. If
+    *columnName* is the "", then no column will be active.
+
+  *pathName* **column title bind** *tagName* ?\ *eventSequence*\ ? ?\ *cmdString*\ ?
+    Associates *cmdString* with *tagName* such that whenever the event
+    sequence given by *eventSequence* occurs for a column title with this
+    tag, *cmdString* will be invoked.  The syntax is similar to the **bind**
+    command except that it operates on **treeview** column titles, rather
+    than widgets. See the Tk **bind** manual entry for complete details on
+    *eventSequence* and the substitutions performed on *cmdString* before
+    invoking it.
+
+    If all arguments are specified then a new binding is created, replacing
+    any existing binding for the same *eventSequence* and *tagName*.  If the
+    first character of *cmdString* is "+" then *cmdString* augments an
+    existing binding rather than replacing it.  If no *cmdString* argument is
+    provided then the command currently associated with *tagName* and
+    *eventSequence* (it's an error occurs if there's no such binding) is
+    returned.  If both *cmdString* and *eventSequence* are missing then a
+    list of all the event sequences for which bindings have been defined for
+    *tagName*.
+
+  *pathName* **column title cget** *columnName* *option*
+    Returns the current value of a column title configuration option for title of
+    *columnName*.  *ColumnName* is the name of column in the widget that
+    corresponds to a variable in the tree.  *Option* may have any of the
+    values accepted by the **column title configure** operation described
+    below.
+
+  *pathName* **column title configure** *columnName* ?\ *option*\ ? ?\ *value*\ ? ?\ *option* *value* ... ?
+    Query or modify the title configuration options of the column designated
+    by *columnName*. *ColumnName* is the name of the column in the widget
+    that corresponds to a variable in the tree.  If no *option* is specified,
+    returns a list describing all of the available options for *pathName*
+    (see **Tk_ConfigureInfo** for information on the format of this list).
+    If *option* is specified with no *value*, then the command returns a list
+    describing the one named option (this list will be identical to the
+    corresponding sub-list of the value returned if no *option* is specified).
+    If one or more *option*-*value* pairs are specified, then the command
+    modifies the given widget option(s) to have the given value(s); in this
+    case the command returns an empty string.  *Option* and *value* are
+    described below.
+
+      **-activebackground** *bgName*
+	Sets the background color for active column titles.  A column title
+	is active when the mouse passes over the title or by invoking the
+	**column title activate** operation.  *BgName* may be a color name or
+	the name of a background object created by the **blt::background**
+	command.
+
+      **-activeforeground** *colorName*
+	Sets the color of the text in an active column title.  A column title
+	is made active when the mouse passes over the title or by invoking
+	the **column title activate** operation.
+
+      **-bindtags** *tagList*
+	Specifies the binding tags *columnName*.  *TagList* is a list of
+	binding tag names.  The tags and their order will determine how
+	events are handled for columns.  Each tag in the list matching the
+	current event sequence will have its TCL command executed.  The
+	default value is "all".
+
+      **-background** *bgName* 
+	Sets the background color of the column title.  *BgName* may be a color
+	name or the name of a background object created by the
+	**blt::background** command.  The default is "#ffffea".
+
+      **-borderwidth** *numPixels*
+	Sets the width of the 3-D border around the column title.
+	*NumPixels* may be specified in any of the forms acceptable to
+	**Tk_GetPixels**, such as “2.0c” or “1i”. The **-titlerelief** option
+	determines if a border is to be drawn.  The default is "0".
+
+      **-borderwidth** *numPixels*
+	Sets the width of the 3-D border of the column.  *NumPixels* may be
+	specified in any of the forms acceptable to **Tk_GetPixels**, such as
+	“2.0c” or “1i”. The column's **-relief** option (see below)
+	determines if a border is to be drawn.  The default is "0".
+
+      **-command** *cmdPrefix*
+	Specifies a TCL procedure to be called when column's **invoke**
+	operation is executed.  This typically happens when the column title
+	is clicked.  *CmdPrefix* is called with 2 extra arguments (the
+	pathname of the widget and the name of the column) that are appended
+	to the end.
+
+      **-font** *fontName* 
+	Sets the font for a column's title. The default is "{Sans Serif} 9".
+
+      **-foreground** *colorName* 
+	Sets the foreground color of the column title.  The default is "black".
+
+      **-justify** *justify*
+	Specifies how the column title should be justified within the column.
+	This matters only when the column is wider than the title.  *Justify*
+	must be "left", "right", or "center".  The default is "left".
+
+      **-relief** *reliefName*
+	Specifies the 3-D effect of the column title.  *ReliefName* specifies
+	how the title should appear relative to the widget. Acceptable values
+	are **raised**, **sunken**, **flat**, **ridge**, **solid**, and
+	**groove**. For example, "raised" means the column title should appear
+	to protrude.  The default is "flat".
+
+      **-text** *titleString*
+	Sets the title for *columnName*.  The default is "".
+
+  *pathName* **column title deactivate** 
+    Displays all column titles using their normal colors.  This typically
+    is used by widget bindings to un-highlight columns as the pointer is
+    moved over the widget.
+
+  *pathName* **column title invoke** *columnName*
+    Invokes the TCL command associated with the title of *columnName*, if
+    there is one (see the column's **-command** option).  Normally this
+    command is invoked by clicking on the column title.  This command is
+    ignored if the column's **-state** option set to "disabled".
+
+CELL OPERATIONS
+~~~~~~~~~~~~~~~
+
+  *pathName* **cell activate** ?\ *cellName*\ ?
+    Designates the cell given by *cellName* as active.  When a cell is active
+    its entry is drawn using its active icon (see the **-activeicon**
+    option).  Note that there can be only one active entry at a time.  The
+    special id **active** indicates the currently active node.
+
+  *pathName* **cell bbox** *cellName*  ?\ *switches* ... ?
+    Returns of list of four numbers describing the bounding box of the
+    *cellName*.  The numbers represent the x and y coordinates of two
+    opposite corners of the box.  *Switches* can be one of the following:
+
+    **-root**
+      Return the bounding box coordinates in root screen coordinates instead
+      of relative to the *treeview* window.
+
+  *pathName* **cell bind** *tagName* *eventSequence command*
+    Associates *cmdString* with *tagName* such that whenever the event
+    sequence given by *eventSequence* occurs for cell node with this tag,
+    *cmdString* will be invoked.  The syntax is similar to the Tk **bind**
+    command except that it operates on cells, rather than widgets. See the
+    **bind** manual entry for complete details on *eventSequence* and the
+    substitutions performed on *cmdString* before invoking it.
+
+    If all arguments are specified then a new binding is created, replacing
+    any existing binding for the same *eventSequence* and *tagName*.  If the first
+    character of *cmdString* is "+" then *cmdString* augments an existing binding
+    rather than replacing it.  If no *cmdString* argument is provided then the
+    command currently associated with *tagName* and *eventSequence* (it's an error
+    occurs if there's no such binding) is returned.  If both *cmdString* and
+    *eventSequence* are missing then a list of all the event sequences for which
+    bindings have been defined for *tagName*.
+
+  *pathName* **cell cget** *cellName* *option*
+    Returns the current value of the cell configuration option given by
+    *option*.  *CellName* is the name of the cell and may not refer to more
+    than one cell. *Option* may have any of the values accepted by the **cell
+    configure** operation described below.
+
+  *pathName* **cell configure** *cellName* ?\ *option*\ ? ?\ *value*\ ? ?\ *option* *value* ... ?
+    Query or modify the configuration options of the cell.  If no *option*
+    is specified, returns a list describing all of the available options for
+    *cellName* (see **Tk_ConfigureInfo** for information on the format of
+    this list).  If *option* is specified with no *value*, then the command
+    returns a list describing the one named option (this list will be
+    identical to the corresponding sub-list of the value returned if no
+    *option* is specified).  If one or more *option*-*value* pairs are
+    specified, then the command modifies the given widget option(s) to have
+    the given value(s); in this case the command returns an empty string.
+    *Option* and *value* are described below.
+
+      **-state** *stateName*
+	Specifies one of three states for *cellName*: 
+
+	**normal**
+	  In normal state *cellName* is displayed using the **-foreground**
+	  **-background**, and **-relief**  options.
+
+	**disabled**
+	  Disabled state means that *cellName* should be insensitive: the default
+	  bindings will not activate or invoke the item.  In this state
+	  *cellName* is displayed according to the **-disabledforeground** and
+	  the **-disabledbackground** options of its style.
+
+	**posted**
+	  The menu associated with *cellName* is posted.
+	  *CellName* is displayed according to the **-postedforeground**,
+	  the **-postedbackground**, and **-postrelief**  options.
+
+	The default is "normal".
+
+      **-style** *styleName*
+	Specifies the style of *cellName*. *StyleName* is the name of a
+	previously created style (see the **style create** operation).
+
+  *pathName* **cell deactivate** 
+    Displays all cells using their normal colors.  This typically is used
+    by widget bindings to un-highlight cells as the pointer is moved over the
+    widget.
+
+  *pathName* **cell focus** ?\ *cellName*\ ?
+    Sets or gets focus for the cell.  If no *cellName* argument is present,
+    the name of the cell that currently has focus is returned.  If no
+    cell has focus, then "" is returned.  Otherwise *cellName* is the
+    name of the cell to has focus set.
+
+  *pathName* **cell identify** *cellName* *rootX* *rootY*
+    Returns the name of the portion of the cell that the pointer is over.
+    *RootX* and *rootY* are root coordinates of the pointer.  This is for
+    cell styles that are **checkbox** or **combobox**.  It identifies if the
+    pointer is over the cell's button or its text.
+
+  *pathName* **cell index** *cellName*
+    Returns the index of *cellName*. *CellName* is the name of a cell.
+    If the cell does not exist, "-1" is returned.
+
+  *pathName* **cell invoke** *cellName*
+    Selects *cellName* and invokes the TCL command associate with the cell
+    via its style (see the **-style** cell option). *CellName* is the name
+    of a cell.
+
+  *pathName* **cell see** *cellName*
+    Adjusts the view of entries so that the cell given by *cellName* is
+    visible in the widget window.  
+
+  *pathName* **cell style** *cellName*
+    Returns the name of the style used by *cellName*.
+
+  *pathName* **cell writable** *cellName*
+    Indicates if *cellName* can be edited according to its current style.
+    Returns "1" is the cell is writable, "0" otherwise.
+
+SELECTION OPERATIONS
+~~~~~~~~~~~~~~~~~~~~
+
+  *pathName* **selection anchor** *entryName*
+    Sets the selection anchor to the node given by *entryName*.  If *entryName*
+    refers to a non-existent node, then the closest node is used.  The
+    selection anchor is the end of the selection that is fixed while dragging
+    out a selection with the mouse.  The special id **anchor** may be used to
+    refer to the anchor node.
+
+  *pathName* **selection clear** *first* ?\ *last*\ ?
+    Removes the entries between *first* and *last* (inclusive) from the
+    selection.  Both *first* and *last* are ids representing a range of
+    entries.  If *last* isn't given, then only *first* is deselected.
+    Entries outside the selection are not affected.
+
+  *pathName* **selection clearall**
+    Clears the entire selection.  
+
+  *pathName* **selection includes** *entryName*
+    Returns 1 if the node given by *entryName* is currently selected, 0 if it
+    isn't.
+
+  *pathName* **selection mark** *entryName*
+    Sets the selection mark to the entry given by *entryName*.  This causes
+    the range of entries between the anchor and the mark to be temporarily
+    added to the selection.  The selection mark is the end of the selection
+    that is fixed while dragging out a selection with the mouse.  The special
+    id **mark** may be used to refer to the current mark node.  If
+    *entryName* refers to a non-existent node, then the mark is ignored.
+    Resetting the mark will unselect the previous range.  Setting the anchor
+    finalizes the range.
+
+  *pathName* **selection present**
+    Returns 1 if any entries are currently selected and 0 otherwise.
+
+  *pathName* **selection set** *first* ?\ *last*\ ?
+    Selects all of the entries in the range between *first* and *last*,
+    inclusive, without affecting the selection state of entries outside that
+    range.
+
+  *pathName* **selection toggle** *first* ?\ *last*\ ?
+    Selects/deselects entries in the range between *first* and *last*,
+    inclusive, from the selection.  If an entry is currently selected, it
+    becomes deselected, and visa versa.
+
+SORT OPERATIONS
+~~~~~~~~~~~~~~~
+
+  *pathName* **sort auto** ?\ *boolean*\ ?
+    Turns on/off automatic sorting of entries.  If *boolean* is true, entries
+    will be automatically sorted as they are opened, closed, inserted, or
+    deleted.  If no *boolean* argument is provided, the current state is
+    returned.
+
+  *pathName* **sort cget** *option*
+    Returns the current value of the configuration option given by *option*.
+    *Option* may have any of the values accepted by the **sort configure**
+    operation described below.
+
+  *pathName* **sort children** *entryName* ...
+    Sorts and reorders the children of names entries.  *EntryName* is a tag
+    or id and may refer to multiple entries.
+
+  *pathName* **sort configure** ?\ *option*\ ? ?\ *value*\ ? ?\ *option* *value* ... ?
+    Query or modify the sorting configuration options of the widget.  If no
+    *option* is specified, returns a list describing all of the available
+    options for *pathName* (see **Tk_ConfigureInfo** for information on the
+    format of this list).  If *option* is specified with no *value*, then the
+    command returns a list describing the one named option (this list will be
+    identical to the corresponding sub-list of the value returned if no
+    *option* is specified).  If one or more *option*-*value* pairs are
+    specified, then the command modifies the given sorting option(s) to have
+    the given value(s); in this case the command returns an empty string.
+    *Option* and *value* are described below:
+
+      **-columns** *columnList*
+	Specifies the order of the columns to compare when sorting entries.
+	*ColumnList* is list of column names.  If *columnList* is "" then no
+	sort is performed.
+
+      **-command** *string*
+	Specifies a TCL procedure to be called when sorting nodes.  The
+	procedure is called with three arguments: the pathname of the widget
+	and the tree variable values of two entries.  The procedure returns 1
+	if the first node is greater than the second, -1 is the second is
+	greater, and 0 if equal.
+
+      **-decreasing** *boolean*
+	Indicates to sort in decreasing or increasing order.  If *boolean* is
+	true, then the entries as in descending order. The default is "no".
+
+      **-mark** *columnName*
+	When sorting compares mulitple columns, this specifies that
+	column to get the sort direction arrow.
+
+  *pathName* **sort list** *entryName*
+    Returns the list of node ids for the sorted children of *entryName*.
+    This command does not change the order of the children.
+
+  *pathName* **sort once** ?\ *flags*\ ? *entryName* ...
+    Sorts the children for each entries specified by *entryName*.  By default,
+    entries are sorted by name, but you can specify a TCL proc to do your own
+    comparisons.
+
+      **-recurse**
+	Recursively sort the entire branch, not just the children.
+
+STYLE OPERATIONS
+~~~~~~~~~~~~~~~~
+
+Styles specify how a cell data is interpreted and displayed.  Styles are
+set on columns and apply to every cell in the column.  The following
+cell styles are available.
+
+   **textbox**
+     Displays a text string (may be multi-lined separated by
+     newlines) representing the tree variable value.
+
+   **checkbox**
+     Displays a checkbox and optionally a text string representing the
+     variable value.  Clicking on the checkbox will toggle the cell's tree
+     variable between the style's off and on values.
+
+   **combobox**
+     Displays a dropdown **blt::combomenu** menu which changes the value
+     of the tree variable by selecting a menu item.  
+
+   **imagebox**
+     Displays an image based upon the cell's tree variable.
+
+   **pushbutton**
+     Displays an image as a button and optionally a text string representing
+     the variable value.  Clicking on the button will toggle the cell's
+     tree variable between the style's off and on values.
+
+   **radiobutton**
+     Displays a circular radiobutton and optionally a text string
+     representing the variable value.  The TCL variable associated with
+     the style is set when a radiobutton is selected.
+     
+The following operations are available to create and manage styles.
+
+  *pathName* **style activate** *entryName* *columnName*
+    Designates the cell given by *entryName* and *columnName* as active.
+    When a cell is active the cell is drawn using its active colors.  Note
+    that there can be only one active cell at a time.  The special id
+    **active** indicates the currently active node.
+
+  *pathName* **style cells** *styleName* 
+    Returns a list of the cells that that using *styleName*.  It is an
+    error if a style *styleName* doesn't exist.
+
+  *pathName* **style cget** *styleName* *option*
+    Returns the current value of the style configuration option given by
+    *option* for *styleName*.  *StyleName* is the name of a style created by
+    the **style create** operation.  *Option* may be any option described
+    below for the **style configure** operation.
+
+  *pathName* **style configure** *styleName* ?\ *option* *value* ... ?
+    Queries or modifies the configuration options for the style *styleName*.
+    *StyleName* is the name of a style created by the **style create**
+    operation.  If no *option* argument is specified, this command returns a
+    list describing all the available options for *pathName* (see
+    **Tk_ConfigureInfo** for information on the format of this list).  If
+    *option* is specified with no *value*, then the command returns a list
+    describing the one named option (this list will be identical to the
+    corresponding sub-list of the value returned if no *option* is specified).
+    If one or more *option-value* pairs are specified, then this command
+    modifies the given widget option(s) to have the given value(s); in this
+    case the command returns an empty string.  *Option* and *value* are
+    specific to the style created.
+
+  *pathName* **style checkbox** *styleName* ?\ *option* *value* ... ?
+    Creates a new checkbox style named *styleName*.  *StyleName* can be an
+    arbitrary name, but a style of that name can not already exist. If one or
+    more *option*-*value* pairs are specified, they specify options valid for
+    the checkbox style. *Option* and *value* are listed below.
+
+      **-activebackground** *bgName* 
+	Specifies how to draw the background of the checkbox when the cell is
+	active.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey90".
+
+      **-activeforeground** *colorName* 
+	Specifies how to draw the text of the checkbox when the cell is
+	active.  The default is "black".
+
+      **-activerelief** *reliefName* 
+	Specifies how to draw the relief of checkbox when the cell is active.
+	This determines the 3-D effect for the cell.  *ReliefName* indicates
+	how the cell should appear relative to the treeview window.
+	Acceptable values are **raised**, **sunken**, **flat**, **ridge**,
+	**solid**, and **groove**. For example, "raised" means the cell
+	should appear to protrude.  The default is "flat".
+
+      **-alternatebackground** *bgName* 
+	Specifies how to draw the background of the checkbox when the cell is
+	located on an alternate row.  *BgName* may be a color name or the
+	name of a background object created by the **blt::background**
+	command. If *bgName* is "", the treeview widget's alternate
+	background color is used.  The default is "".
+
+      **-background** *bgName* 
+	Specifies the background of the checkbox cell.  *BgName* may be a
+	color name or the name of a background object created by the
+	**blt::background** command.  If *bgName* is "", the treeview
+	widget's background color is used.  The default is "".
+
+      **-borderwidth** *numPixels* 
+	Specifies the borderwidth of the checkbox.  *NumPixels* is a
+	non-negative value indicating the width of the 3-D border drawn
+	around the cell. *NumPixels* may have any of the forms accept able to
+	**Tk_GetPixels**.  The default is "1".
+
+      **-command** *cmdPrefix*
+	Specifies the prefix for a TCL command used to when the **cell
+	invoke** operation is called. When the checkbox for a cell is
+	clicked, the widget will generate a TCL command by concatenating the
+	*cmdPrefix* and the cell's index.
+
+      **-cursor** *cursorName*
+	Specifies the cursor when the checkbox is entered.  If *cursorName*
+	is "", the widget's cursor is used. The default cursor is "".
+
+      **-disabledbackground** *bgName* 
+	Specifies how to draw the background of the checkbox when the cell is
+	disabled.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey97".
+
+      **-disabledforeground** *colorName* 
+	Specifies how to draw the text of the checkbox when the cell is
+	disabled.  The default is "grey85".
+
+      **-edit** *boolean*
+	Indicates if the value of the cell can be changed.
+
+      **-fillcolor** *colorName*
+	Specifies the color to fill the box containing the check.  The
+	default is "white".
+
+      **-font** *fontName*
+	Specifies the font of the text of the checkbox.  If *fontName* is "",
+	the treeview widget's font is used. The default is "".
+
+      **-foreground** *colorName* 
+	Specifies the color of the text of the checkbox.  The default is
+	"black".
+
+      **-gap** *numPixels*
+	Specifies the distance between the check and text in the checkbox.
+	*NumPixels* may be specified in any of the forms acceptable to
+	**Tk_GetPixels**, such as “2.0c” or “1i”.  The default is "2".
+
+      **-highlightbackground**  *bgName*
+	Specifies the background of the checkbox when the state of the
+	checkbox is "highlight".  *BgName* may be a color name or the name of
+	a background object created by the **blt::background** command.
+
+      **-highlightforeground** *colorName*
+	Specifies the foreground of the checkbox when the state of the
+	checkbox is "highlight".  
+
+      **-icon** *imageName*
+	Specifies an image to displayed to the left of the text.
+	*ImageName* is the name of Tk image.  If *imageName* is "", then
+	no icon is display. The default is "".
+
+      **-justify** *justifyName*
+	Specifies how should be justified within the cell.  This matters only
+	when the text is wider than the cell.  *Justify* must be "left",
+	"right", or "center".  The default is "left".
+
+      **-linewidth** *numPixels*
+	Specifies the width of the box's outline drawn around the check.
+	*NumPixels* may be specified in any of the forms acceptable to
+	**Tk_GetPixels**, such as “2.0c” or “1i”.  If *numPixels* is "0",
+	then no box is drawn.  The default is "2".
+
+      **-offvalue** *string*
+	Specifies value to store in the checkbutton's cell whenever
+	this checkbutton is deselected.  Defaults to “0”.
+
+      **-onvalue** *string*
+	Specifies value to store in the checkbutton's cell whenever
+	this checkbutton is selected.  Defaults to “1”.
+
+      **-relief** *reliefName*
+	Specifies the 3-D effect for the checkbox.  *ReliefName* specifies
+	how the checkbox cell should appear relative to treeview
+	widget. Acceptable values are **raised**, **sunken**, **flat**,
+	**ridge**, **solid**, and **groove**. For example, "raised" means the
+	checkbox should appear to protrude.  The default is "flat".
+
+      **-selectbackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	selected.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey97".
+
+      **-selectforeground** *colorName* 
+	Specifies how to draw the text of the cell when the cell is
+	selected.  The default is "grey85".
+
+      **-showvalue** *boolean*
+	Indicates to display the cell's text in addition to the the check.
+
+      **-underlineactive** *boolean*
+	Indicates to draw a line under the cell when the cell is active.
+	The default is "1".
+
+  *pathName* **style combobox** *styleName* ?\ *option* *value* ... ?
+    Creates a new combobox style named *styleName*.  *StyleName* can be an
+    arbitrary name, but a style of that name can not already exist. If one or
+    more *option*-*value* pairs are specified, they specify options valid for
+    the checkbox style. *Option* and *value* are listed below.
+
+      **-activearrowbackground** *bgName* 
+	Specifies how to draw the background of the arrow when the cell is
+	active.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey90".
+
+      **-activebackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	active.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey90".
+
+      **-activeforeground** *colorName* 
+	Specifies how to draw the text of the cell when the cell is
+	active.  The default is "black".
+
+      **-activerelief** *reliefName* 
+	Specifies how to draw the relief of cell when the cell is active.  This
+	determines the 3-D effect for the cell.  *ReliefName* indicates how the
+	cell should appear relative to the treeview window.  Acceptable values
+	are **raised**, **sunken**, **flat**, **ridge**, **solid**, and
+	**groove**. For example, "raised" means the cell should appear to
+	protrude.  The default is "flat".
+
+      **-alternatebackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	located on an alternate row.  *BgName* may be a color name or the name
+	of a background object created by the **blt::background** command. If
+	*bgName* is "", the treeview widget's alternate background color is used.
+	The default is "".
+
+      **-arrowbackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	active.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey90".
+
+      **-arrowborderwidth** *numPixels* 
+	Specifies the borderwidth of the cell.  *NumPixels* is a
+	non-negative value indicating the width of the 3-D border drawn around
+	the cell. *NumPixels* may have any of the forms accept able to
+	**Tk_GetPixels**.  The default is "1".
+
+      **-arrowrelief** *reliefName* 
+	Specifies how to draw the relief of cell when the cell is active.  This
+	determines the 3-D effect for the cell.  *ReliefName* indicates how the
+	cell should appear relative to the treeview window.  Acceptable values
+	are **raised**, **sunken**, **flat**, **ridge**, **solid**, and
+	**groove**. For example, "raised" means the cell should appear to
+	protrude.  The default is "flat".
+
+      **-background** *bgName* 
+	Specifies the background of the menu item.  *BgName* may be a color
+	name or the name of a background object created by the
+	**blt::background** command.  If *bgName* is "", the treeview widget's
+	background color is used.  The default is "".
+
+      **-borderwidth** *numPixels* 
+	Specifies the borderwidth of the cell.  *NumPixels* is a
+	non-negative value indicating the width of the 3-D border drawn around
+	the cell. *NumPixels* may have any of the forms accept able to
+	**Tk_GetPixels**.  The default is "1".
+
+      **-cursor** *cursorName*
+	Specifies the cursor when the combobox is entered.  If *cursorName*
+	is "", the widget's cursor is used. The default cursor is "".
+
+      **-disabledbackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	disabled.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey97".
+
+      **-disabledforeground** *colorName* 
+	Specifies how to draw the text of the cell when the cell is
+	disabled.  The default is "grey85".
+
+      **-edit** *boolean*
+	Indicates if the value of the cell can be changed.
+
+      **-font** *fontName*
+	Specifies the font of the text of the combobox.  If *fontName* is "",
+	the treeview widget's font is used. The default is "".
+
+      **-foreground** *colorName* 
+	Specifies how to draw the text of the cell.  The default is "black".
+
+      **-gap** *numPixels*
+	Specifies the distance between the icon and text in the combobox.
+	*NumPixels* may be specified in any of the forms acceptable to
+	**Tk_GetPixels**, such as “2.0c” or “1i”.  The default is "2".
+
+      **-highlightbackground**  *bgName*
+	Specifies the background of the combobox when the style' state
+	is "highlight".  *BgName* may be a color name or the name of
+	a background object created by the **blt::background** command.
+
+      **-highlightforeground** *colorName*
+	Specifies the foreground of the combobox when the style's state
+	is "highlight".  
+
+      **-icon** *imageName*
+	Specifies an image to displayed to the left of the text.
+	*ImageName* is the name of Tk image.  If *imageName* is "", then
+	no icon is display. The default is "".
+
+      **-justify** *justifyName*
+	Specifies how should be justified within the cell.  This matters only
+	when the text is wider than the cell.  *Justify* must be "left",
+	"right", or "center".  The default is "left".
+
+      **-menu** *menuName*
+
+      **-postcommand** *cmdPrefix*
+
+      **-postedrelief** *reliefName*
+
+      **-relief** *reliefName*
+	Specifies the 3-D effect for the combobox.  *ReliefName* specifies
+	how the checkbox cell should appear relative to treeview
+	widget. Acceptable values are **raised**, **sunken**, **flat**,
+	**ridge**, **solid**, and **groove**. For example, "raised" means the
+	combobox should appear to protrude.  The default is "flat".
+
+      **-selectbackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	selected.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey97".
+
+      **-selectforeground** *colorName* 
+	Specifies how to draw the text of the cell when the cell is
+	selected.  The default is "grey85".
+
+      **-state** *stateName*
+	Sets the state of the combobox cell. If *stateName* is "disabled" then
+	the cell can not be activated or invoked.  The default is "normal".
+
+      **-text** *string*
+
+      **-textvariable** *varName*
+
+      **-underlineactive** *boolean*
+	Indicates to draw a line under the cell when the cell is active.
+	The default is "1".
+
+
+  *pathName* **style create** *styleType* *styleName* ?\ *option* *value* ... ?
+    Creates a new style of type *styleType* named *styleName*. *StyleType*
+    is the name of a cell style.
+
+      **textbox**
+	Displays a text string (may be multi-lined separated by
+	newlines) representing the tree variable value.
+
+      **checkbox**
+	Displays a checkbox and optionally a text string representing the
+	variable value.  Click on the checkbox can toggle the tree variable
+	between one of two values.
+
+      **radiobutton**
+	Displays a circular radiobutton and optionally a text string
+	representing the variable value.  Clicking on the radiobutton can toggle
+	the tree variable between one of two values.
+
+      **combobox**
+	Displays a text string and button that will display a **blt::combomenu**
+	when clicked.
+
+      **imagebox**
+	Displays an image.
+
+    *StyleName* can be an arbitrary name, but a style of that name can not
+    already exist. If one or more
+    *option*-*value* pairs are specified, they specify options valid for the
+    **style** *styleType* operation.  The name of the style is returned.
+
+  *pathName* **style deactivate** 
+    Display all the cells using their normal colors.
+
+  *pathName* **style delete** ?\ *styleName* ... ?
+    Deletes the given styles.  *StyleName* is the name of a style created
+    by the **style create** operation.  Styles are reference counted.  The
+    resources used by *styleName* are not freed until no cell is using it.
+
+  *pathName* **style exists** *styleName*
+    Indicates if the style *styleName* exists in the widget. Returns "1" if
+    it exists, "0" otherwise.
+
+  *pathName* **style get** *cellName* 
+    Returns the name of the style used by *cellName*.
+
+  *pathName* **style highlight** *styleName*  *boolean*
+    Specifies if the cells using the style *styleName* should be highlighted.
+    When a cell is highlighted the cell is drawn using its highlight colors.
+    Note that there can be many highlighted cells at a time.  *StyleName* is
+    the name of a style created by the **style create** operation.
+
+  *pathName* **style imagebox** *styleName* ?\ *option* *value* ... ?
+    Creates a new imagebox style named *styleName*.  *StyleName* can be an
+    arbitrary name, but a style of that name can not already exist. If one or
+    more *option*-*value* pairs are specified, they specify options valid for
+    the checkbox style. *Option* and *value* are listed below.
+
+      **-activebackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	active.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey90".
+
+      **-activeforeground** *colorName* 
+	Specifies how to draw the text of the cell when the cell is
+	active.  The default is "black".
+
+      **-activerelief** *reliefName* 
+	Specifies how to draw the relief of cell when the cell is active.  This
+	determines the 3-D effect for the cell.  *ReliefName* indicates how the
+	cell should appear relative to the treeview window.  Acceptable values
+	are **raised**, **sunken**, **flat**, **ridge**, **solid**, and
+	**groove**. For example, "raised" means the cell should appear to
+	protrude.  The default is "flat".
+
+      **-alternatebackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	located on an alternate row.  *BgName* may be a color name or the name
+	of a background object created by the **blt::background** command. If
+	*bgName* is "", the treeview widget's alternate background color is used.
+	The default is "".
+
+      **-background** *bgName* 
+	Specifies the background of the menu item.  *BgName* may be a color
+	name or the name of a background object created by the
+	**blt::background** command.  If *bgName* is "", the treeview widget's
+	background color is used.  The default is "".
+
+      **-borderwidth** *numPixels* 
+	Specifies the borderwidth of the cell.  *NumPixels* is a
+	non-negative value indicating the width of the 3-D border drawn around
+	the cell. *NumPixels* may have any of the forms accept able to
+	**Tk_GetPixels**.  The default is "1".
+
+      **-command** *cmdPrefix*
+	Specifies the prefix for a TCL command used to when the **cell
+	invoke** operation is called. The widget will generate a TCL command
+	by concatenating the *cmdPrefix* and the cell's index.
+
+      **-cursor** *cursorName*
+	Specifies the cursor when the imagebox is entered.  If *cursorName*
+	is "", the widget's cursor is used. The default cursor is "".
+
+      **-disabledbackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	disabled.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey97".
+
+      **-disabledforeground** *colorName* 
+	Specifies how to draw the text of the cell when the cell is
+	disabled.  The default is "grey85".
+
+      **-edit** *boolean*
+	Indicates if the value of the cell can be changed.
+
+      **-font** *fontName*
+	Specifies the font of the text of the imagebox.  If *fontName* is "",
+	the treeview widget's font is used. The default is "".
+
+      **-foreground** *colorName* 
+	Specifies how to draw the text of the cell.  The default is "black".
+
+      **-gap** *numPixels*
+	Specifies the distance between the icon and text in the imagebox.
+	*NumPixels* may be specified in any of the forms acceptable to
+	**Tk_GetPixels**, such as “2.0c” or “1i”.  The default is "2".
+
+      **-highlightbackground**  *bgName*
+	Specifies the background of the checkbox when the state of the
+	checkbox is "highlight".  *BgName* may be a color name or the name of
+	a background object created by the **blt::background** command.
+
+      **-highlightforeground** *colorName*
+	Specifies the foreground of the imagebox when the style's state
+	is "highlight".  
+
+      **-icon** *imageName*
+	Specifies an image to displayed to the left of the text.
+	*ImageName* is the name of Tk image.  If *imageName* is "", then
+	no icon is display. The default is "".
+
+      **-justify** *justifyName*
+	Specifies how should be justified within the cell.  This matters only
+	when the text is wider than the cell.  *Justify* must be "left",
+	"right", or "center".  The default is "left".
+
+      **-relief** *reliefName*
+	Specifies the 3-D effect for the imagebox.  *ReliefName* specifies
+	how the checkbox cell should appear relative to treeview
+	widget. Acceptable values are **raised**, **sunken**, **flat**,
+	**ridge**, **solid**, and **groove**. For example, "raised" means the
+	imagebox should appear to protrude.  The default is "flat".
+
+      **-selectbackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	selected.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey97".
+
+      **-selectforeground** *colorName* 
+	Specifies how to draw the text of the cell when the cell is
+	selected.  The default is "grey85".
+
+      **-showtext** *boolean*
+	Indicates to display the cell's text in addition to the the
+	image.
+
+      **-side** *sideName*
+
+      **-underlineactive** *boolean*
+	Indicates to draw a line under the cell when the cell is active.
+	The default is "1".
+
+  *pathName* **style names** ?\ *pattern* ... ?
+    Returns the names of all the styles in the widget.  If one or more
+    *pattern* arguments are provided, then the names of any style matching
+    *pattern* will be returned. *Pattern* is a **glob**\-style pattern.
+    Matching is done in a fashion similar to that used by the TCL **glob**
+    command.
+
+  *pathName* **style radiobutton** *styleName* ?\ *option* *value* ... ?
+    Creates a new radiobutton cell style named *styleName*.  *StyleName* can be an
+    arbitrary name, but a style of that name can not already exist. If one or
+    more *option*-*value* pairs are specified, they specify options valid for
+    the checkbox style. *Option* and *value* are listed below.
+
+      **-activebackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	active.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey90".
+
+      **-activeforeground** *colorName* 
+	Specifies how to draw the text of the cell when the cell is
+	active.  The default is "black".
+
+      **-activerelief** *reliefName* 
+	Specifies how to draw the relief of cell when the cell is active.  This
+	determines the 3-D effect for the cell.  *ReliefName* indicates how the
+	cell should appear relative to the treeview window.  Acceptable values
+	are **raised**, **sunken**, **flat**, **ridge**, **solid**, and
+	**groove**. For example, "raised" means the cell should appear to
+	protrude.  The default is "flat".
+
+      **-alternatebackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	located on an alternate row.  *BgName* may be a color name or the name
+	of a background object created by the **blt::background** command. If
+	*bgName* is "", the treeview widget's alternate background color is used.
+	The default is "".
+
+      **-background** *bgName* 
+	Specifies the background of the menu item.  *BgName* may be a color
+	name or the name of a background object created by the
+	**blt::background** command.  If *bgName* is "", the treeview widget's
+	background color is used.  The default is "".
+
+      **-borderwidth** *numPixels* 
+	Specifies the borderwidth of the cell.  *NumPixels* is a
+	non-negative value indicating the width of the 3-D border drawn around
+	the cell. *NumPixels* may have any of the forms accept able to
+	**Tk_GetPixels**.  The default is "1".
+
+      **-command** *cmdPrefix*
+	Specifies the prefix for a TCL command used to when the **cell
+	invoke** operation is called. The widget will generate a TCL command
+	by concatenating the *cmdPrefix* and the cell's index.
+
+      **-cursor** *cursorName*
+	Specifies the cursor when the radionbutton is entered.  If *cursorName*
+	is "", the widget's cursor is used. The default cursor is "".
+
+      **-disabledbackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	disabled.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey97".
+
+      **-disabledforeground** *colorName* 
+	Specifies how to draw the text of the cell when the cell is
+	disabled.  The default is "grey85".
+
+      **-edit** *boolean*
+	Indicates if the value of the cell can be changed.
+
+      **-fillcolor** *colorName*
+	Specifies the color to fill the outer circle of the radiobutton.  The
+	default is "white".
+
+      **-font** *fontName*
+	Specifies the font of the text of the radiobutton.  If *fontName* is "",
+	the treeview widget's font is used. The default is "".
+
+      **-foreground** *colorName* 
+	Specifies how to draw the text of the cell.  The default is "black".
+
+      **-gap** *numPixels*
+	Specifies the distance between the circle and text in the radionbutton.
+	*NumPixels* may be specified in any of the forms acceptable to
+	**Tk_GetPixels**, such as “2.0c” or “1i”.  The default is "2".
+
+      **-highlightbackground**  *bgName*
+	Specifies the background of the radionbutton when the style's state
+	is "highlight".  *BgName* may be a color name or the name of a
+	background object created by the **blt::background** command.
+
+      **-highlightforeground** *colorName*
+	Specifies the foreground of the radiobutton when the style's state is
+	"highlight".
+
+      **-icon** *imageName*
+	Specifies an image to displayed to the left of the text.
+	*ImageName* is the name of Tk image.  If *imageName* is "", then
+	no icon is display. The default is "".
+
+      **-justify** *justifyName*
+	Specifies how should be justified within the cell.  This matters only
+	when the text is wider than the cell.  *Justify* must be "left",
+	"right", or "center".  The default is "left".
+
+      **-linewidth** *numPixels*
+	Specifies the width of the circle drawn around the radiobutton indicator.
+	*NumPixels* may be specified in any of the forms acceptable to
+	**Tk_GetPixels**, such as “2.0c” or “1i”.  If *numPixels* is "0",
+	then no circle is drawn.  The default is "2".
+
+      **-onvalue** *string*
+	Specifies value to store in the radiobutton's cell whenever this
+	radiobutton cell is selected.  Defaults to “1”.
+
+      **-relief** *reliefName*
+	Specifies the 3-D effect for the radiobutton.  *ReliefName* specifies
+	how the checkbox cell should appear relative to treeview
+	widget. Acceptable values are **raised**, **sunken**, **flat**,
+	**ridge**, **solid**, and **groove**. For example, "raised" means the
+	radiobutton should appear to protrude.  The default is "flat".
+
+      **-selectbackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	selected.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey97".
+
+      **-selectforeground** *colorName* 
+	Specifies how to draw the text of the cell when the cell is
+	selected.  The default is "grey85".
+
+      **-showvalue** *boolean*
+	Indicates to display the cell's text in addition to the the
+	radiobutton indicator.
+
+      **-underlineactive** *boolean*
+	Indicates to draw a line under the cell when the cell is active.
+	The default is "1".
+
+  *pathName* **style set**  *styleName* *columnName* ?*entryName* ...?
+    Sets the style for the cells in *columnName*. *ColumnName* is the name of
+    a column.  By default the style of all the cells in *columnName* are
+    changed.  If one or more *entryName* arguments are given, only the cells
+    in those rows are changed.
+
+  *pathName* **style textbox** *styleName* ?\ *option* *value* ... ?
+    Creates a new text cell style named *styleName*.  *StyleName* can
+    be an arbitrary name, but a style of that name can not already exist. If
+    one or more *option*-*value* pairs are specified, they specify options
+    valid for the checkbox style. *Option* and *value* are listed below.
+
+      **-activebackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	active.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey90".
+
+      **-activeforeground** *colorName* 
+	Specifies how to draw the text of the cell when the cell is
+	active.  The default is "black".
+
+      **-activerelief** *reliefName* 
+	Specifies how to draw the relief of cell when the cell is active.  This
+	determines the 3-D effect for the cell.  *ReliefName* indicates how the
+	cell should appear relative to the treeview window.  Acceptable values
+	are **raised**, **sunken**, **flat**, **ridge**, **solid**, and
+	**groove**. For example, "raised" means the cell should appear to
+	protrude.  The default is "flat".
+
+      **-alternatebackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	located on an alternate row.  *BgName* may be a color name or the name
+	of a background object created by the **blt::background** command. If
+	*bgName* is "", the treeview widget's alternate background color is used.
+	The default is "".
+
+      **-background** *bgName* 
+	Specifies the background of the menu item.  *BgName* may be a color
+	name or the name of a background object created by the
+	**blt::background** command.  If *bgName* is "", the treeview widget's
+	background color is used.  The default is "".
+
+      **-borderwidth** *numPixels* 
+	Specifies the borderwidth of the cell.  *NumPixels* is a
+	non-negative value indicating the width of the 3-D border drawn around
+	the cell. *NumPixels* may have any of the forms accept able to
+	**Tk_GetPixels**.  The default is "1".
+
+      **-command** *cmdPrefix*
+	Specifies the prefix for a TCL command used to when the **cell
+	invoke** operation is called. The widget will generate a TCL command
+	by concatenating the *cmdPrefix* and the cell's index.
+
+      **-cursor** *cursorName*
+	Specifies the cursor when the textbox is entered.  If *cursorName*
+	is "", the widget's cursor is used. The default cursor is "".
+
+      **-disabledbackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	disabled.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey97".
+
+      **-disabledforeground** *colorName* 
+	Specifies how to draw the text of the cell when the cell is
+	disabled.  The default is "grey85".
+
+      **-edit** *boolean*
+	Indicates if the value of the cell can be changed.
+
+      **-font** *fontName*
+	Specifies the font of the text of the textbox.  If *fontName* is "",
+	the treeview widget's font is used. The default is "".
+
+      **-foreground** *colorName* 
+	Specifies how to draw the text of the cell.  The default is "black".
+
+      **-gap** *numPixels*
+	Specifies the distance between the icon and text in the textbox.
+	*NumPixels* may be specified in any of the forms acceptable to
+	**Tk_GetPixels**, such as “2.0c” or “1i”.  The default is "2".
+
+      **-highlightbackground**  *bgName*
+	Specifies the background of the textbox when the style's state is
+	"highlight".  *BgName* may be a color name or the name of a
+	background object created by the **blt::background** command.
+
+      **-highlightforeground** *colorName*
+	Specifies the foreground of the textbox when the style's state is
+	"highlight".
+
+      **-icon** *imageName*
+	Specifies an image to displayed to the left of the text.
+	*ImageName* is the name of Tk image.  If *imageName* is "", then
+	no icon is display. The default is "".
+
+      **-justify** *justifyName*
+	Specifies how should be justified within the cell.  This matters only
+	when the text is wider than the cell.  *Justify* must be "left",
+	"right", or "center".  The default is "left".
+
+      **-relief** *reliefName*
+	Specifies the 3-D effect for the textbox.  *ReliefName* specifies
+	how the checkbox cell should appear relative to treeview
+	widget. Acceptable values are **raised**, **sunken**, **flat**,
+	**ridge**, **solid**, and **groove**. For example, "raised" means the
+	textbox should appear to protrude.  The default is "flat".
+
+      **-selectbackground** *bgName* 
+	Specifies how to draw the background of the cell when the cell is
+	selected.  *BgName* may be a color name or the name of a background
+	object created by the **blt::background** command. The default is
+	"grey97".
+
+      **-selectforeground** *colorName* 
+	Specifies how to draw the text of the cell when the cell is
+	selected.  The default is "grey85".
+
+      **-underlineactive** *boolean*
+	Indicates to draw a line under the cell when the cell is active.
+	The default is "1".
+
+  *pathName* **style type** *styleName* 
+    Returns name of the type of *styleName*.  *StyleName* is the name of a
+    style created by the **style create** operation.
+
+  *pathName* **style unset** *styleName*  *columnName* ?\ *entryName*\  ...?
+    Unsets the style for the cells in *columnName*. *ColumnName* is the name of
+    a column.  The style of the cell will revert to the default textbox.
+    If no *entryName* arguments are given, the style of all the cells in
+    *columnName* are unset.  Otherwise only the cells in the rows specified
+    by *entryName* are unset.  
 
 BINDINGS
 --------
 
-Tk automatically creates class bindings for treeviews that give them
+ENTRY BINDINGS
+~~~~~~~~~~~~~~
+
+You can bind TCL commands to be invoked when events occur on nodes
+(much like Tk canvas items).  You can bind a node using its id or
+its *bindtags*.  Bindtags are simply names that associate a
+binding with one or more nodes.  There is a built-in tag "all"
+that all node entries automatically have.  
+
+Tk automatically creates class bindings for treeview widgets that give them
 Motif-like behavior.  Much of the behavior of a *treeview* widget is
 determined by its **-selectmode** option, which selects one of two ways of
 dealing with the selection.
@@ -1906,7 +3051,7 @@ time.  Clicking button 1 on an node selects it and deselects any other
 selected item.
 
 If the selection mode is **multiple**, any number of entries may be
-selected at once, including discontiguous ranges.  Clicking
+selected at once, including discontinuous ranges.  Clicking
 Control-Button-1 on a node entry toggles its selection state without
 affecting any other entries.  Pressing Shift-Button-1 on a node entry
 selects it, extends the selection.
@@ -1992,7 +3137,7 @@ selects it, extends the selection.
  18. Control-backslash deselects everything in the widget, except in
      **browse** mode where it has no effect.
 
- 19. The F16 key (labelled Copy on many Sun workstations) or Meta-w copies
+ 19. The F16 key (labeled Copy on many Sun workstations) or Meta-w copies
      the selection in the widget to the clipboard, if there is a
      selection.
 

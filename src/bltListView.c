@@ -4904,10 +4904,10 @@ ScanOp(ClientData clientData, Tcl_Interp *interp, int objc,
             return TCL_ERROR;
         }
     }
-    if ((Blt_GetPixelsFromObj(interp, viewPtr->tkwin, objv[3], PIXELS_ANY, &x) 
-         != TCL_OK) ||
-        (Blt_GetPixelsFromObj(interp, viewPtr->tkwin, objv[4], PIXELS_ANY, &y) 
-         != TCL_OK)) {
+    if ((Blt_GetIntegerPixelsFromObj(interp, viewPtr->tkwin, objv[3],
+        PIXELS_ANY, &x) != TCL_OK) ||
+        (Blt_GetIntegerPixelsFromObj(interp, viewPtr->tkwin, objv[4],
+        PIXELS_ANY, &y) != TCL_OK)) {
         return TCL_ERROR;
     }
     if (oper == SCAN_MARK) {

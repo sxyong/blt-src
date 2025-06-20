@@ -37,7 +37,7 @@ SHELL =		/bin/sh
 MKDIR_P =	@MKDIR_P@
 RM =		rm -f
 
-subdirs =	src library man 
+subdirs =	src library 
 
 .PHONY: subdirs $(subdirs)
 

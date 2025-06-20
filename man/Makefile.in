@@ -106,11 +106,11 @@ install: all
 	$(RM) pdf/$@
 	rst2html.py $< > html/$@
 
-.man3.3: $(srcdir)/man.macros
+.man3.3:
 	$(RM) $@
 	sed -e "/man\.macros/r $(srcdir)/man.macros" -e '/man\.macros/d'  -e 's/BLT_VERSION/$(version)/' $< > $@
 
-.mann.n: $(srcdir)/man.macros
+.mann.n:
 	$(RM) $@
 	sed -e "/man\.macros/r $(srcdir)/man.macros" -e '/man\.macros/d' -e 's/BLT_VERSION/$(version)/' $< > $@
 

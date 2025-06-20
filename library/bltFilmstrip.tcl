@@ -37,49 +37,112 @@
 #
 
 namespace eval blt::Filmstrip {
-    proc Initialize {} {
-        # Dummy procedure to determine if this file has been loaded.
-    }
+    variable _private
 }
 
-bind BltFilmstripGrip <Enter> { 
-    focus %W
-    [winfo parent %W] grip activate %W
-} 
-bind BltFilmstripGrip <Leave> { 
-    [winfo parent %W] grip deactivate
+bind BltFilmstrip <Leave> { 
+    %W spacing deactivate
+    %W deactivate
 }
-bind BltFilmstripGrip <KeyPress-Left> { 
-    [winfo parent %W] grip move %W -10 0 
+
+bind BltFilmstrip <ButtonRelease-1> { 
+    %W configure -griprelief raised
 }
-bind BltFilmstripGrip <KeyPress-Right> { 
-    [winfo parent %W] grip move %W 10  0 
+
+bind BltFilmstrip <KeyPress-Left> { 
+    %W grip move -10 0 
 }
-bind BltFilmstripGrip <KeyPress-Up> { 
-    [winfo parent %W] grip move %W 0 -10 
+bind BltFilmstrip <KeyPress-Right> { 
+    %W grip move 10  0 
 }
-bind BltFilmstripGrip <KeyPress-Down> { 
-    [winfo parent %W] grip move %W 0 10 
+bind BltFilmstrip <KeyPress-Up> { 
+    %W grip move 0 -10 
 }
-bind BltFilmstripGrip <Shift-KeyPress-Left> { 
-    [winfo parent %W] grip move %W -100 0 
+bind BltFilmstrip <KeyPress-Down> { 
+    %W grip move 0 10 
 }
-bind BltFilmstripGrip <Shift-KeyPress-Right> { 
-    [winfo parent %W] grip move %W 100  0 
+bind BltFilmstrip <Shift-KeyPress-Left> { 
+    %W grip move -100 0 
 }
-bind BltFilmstripGrip <Shift-KeyPress-Up> { 
-    [winfo parent %W] grip move %W 0 -100 
+bind BltFilmstrip <Shift-KeyPress-Right> { 
+    %W grip move 100  0 
 }
-bind BltFilmstripGrip <Shift-KeyPress-Down> { 
-    [winfo parent %W] grip move %W 0 100
+bind BltFilmstrip <Shift-KeyPress-Up> { 
+    %W grip move 0 -100 
 }
-bind BltFilmstripGrip <ButtonPress-1> { 
-    [winfo parent %W] grip anchor %W %X %Y 
+bind BltFilmstrip <Shift-KeyPress-Down> { 
+    %W grip move 0 100
 }
-bind BltFilmstripGrip <B1-Motion> { 
-    [winfo parent %W] grip mark %W %X %Y 
-}
-bind BltFilmstripGrip <ButtonRelease-1> { 
-    [winfo parent %W] grip set %W %X %Y 
+
+
+# ----------------------------------------------------------------------
+#
+# Init
+#
+#	Invoked from C whenever a new filmstrip widget is created.
+#	Sets up the default bindings for the all frame entries.  
+#	These bindings are local to the widget, so they can't be 
+#	set through the usual widget class bind tags mechanism.
+#
+# Arguments:	
+#	widget		filmstrip widget
+#
+# ----------------------------------------------------------------------
+
+proc blt::Filmstrip::Init { w } {
+    # Activate background as you enter a frame.
+    $w bind all <Enter> {
+        %W activate [%W index current]
+    }
+    # Deactivate background when you leave a frame.
+    $w bind all <Leave> {
+        %W deactivate
+    }
+    # Set scroll anchor on left mouse click.
+    $w bind all <ButtonPress-1> {
+        set _private(x) %X
+        set _private(y) %Y
+        %W grip anchor %X %Y
+    }
+    # Scroll the frame 
+    $w bind all <B1-Motion> {
+        %W grip mark %X %Y
+    }
+    # If the mouse wasn't moved moved more than a small amount invoke the
+    # command associated with the frame.
+    $w bind all <ButtonRelease-1> {
+        if { (abs(%X - $_private(x)) < 4) &&
+             (abs(%Y - $_private(y)) < 4) } {
+            %W invoke [%W index current]
+        }
+        %W configure -griprelief raised
+    }
+    # Display grip when entering spacing between frames.
+    $w spacing bind all <Enter> {
+        %W spacing activate [%W index current]
+    }
+    # Restore the color of the spacing to the normal widget background
+    # color when leaving the spacing.
+    $w spacing bind all <Leave> {
+        %W spacing deactivate
+    }
+    # Clicking anywhere on the spacing (you don't have to be over the grip)
+    # is like clicking on a button.  Change the relief of the grip appear
+    # like a pressed button and set the anchor for scrolling.
+    $w spacing bind all <ButtonPress-1> {
+        %W configure -griprelief sunken
+        %W grip anchor %X %Y
+    }
+    # Moving the pointer with the mouse button clicked, scrolls the filmstrip.
+    # Set the mark of the grip, effectively scrolling the filmstrip.
+    $w spacing bind all <B1-Motion> {
+        %W grip mark %X %Y
+    }
+    # Release the mouse button and restore the appearance of the grip.
+    # Set the mark on last time.
+    $w spacing bind all <ButtonRelease-1> {
+        %W configure -griprelief raised
+        %W grip mark %X %Y
+    }
 }
 

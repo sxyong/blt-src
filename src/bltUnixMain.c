@@ -61,12 +61,11 @@
  *   ENHANCEMENTS, OR MODIFICATIONS.
  */
 
-#include "config.h"
-#include <tcl.h>
-#ifndef TCL_ONLY
-  #include <tk.h>
-#endif
-#include <blt.h>
+#include <bltInt.h>
+
+#undef Tcl_PkgRequireEx
+#undef Blt_InitTkStubs
+#undef Blt_InitTclPackageStubs
 
 /*
  * The following variable is a special hack that is needed in order for
@@ -86,10 +85,26 @@ BLT_EXTERN Tcl_AppInitProc Blt_TclSafeInit;
 BLT_EXTERN Tcl_AppInitProc Blt_TclPkgsInit;
 #endif /* STATIC_PKGS */
 
+/* This is for initializing bltsh. */
 static int
-Initialize(Tcl_Interp *interp) 
+InitializeForTclOnly(Tcl_Interp *interp) 
 {
-    if (Blt_TclInit(interp) != TCL_OK) {
+    extern BltTclProcs bltTclProcs;
+    
+#ifdef USE_TCL_STUBS
+    if (Tcl_InitStubs(interp, TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
+    	return TCL_ERROR;
+    }
+#endif
+    if (Tcl_Init(interp) != TCL_OK) {
+        return TCL_ERROR;
+    }
+#ifdef USE_BLT_STUBS
+   if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+        return TCL_ERROR;
+    }
+#endif
+    if (Blt_InitTclRelatedFeatures(interp) != TCL_OK) {
         return TCL_ERROR;
     }
 #ifdef TCLLIBPATH
@@ -101,13 +116,18 @@ Initialize(Tcl_Interp *interp)
      */
     Tcl_SetVar(interp, "tclDefaultLibrary", TCLLIBPATH, TCL_GLOBAL_ONLY);
 #endif /* TCLLIBPATH */
-
 #ifdef STATIC_PKGS
     if (Blt_TclPkgsInit(interp) != TCL_OK) {
         return TCL_ERROR;
     }
 #endif  /*STATIC_PACKAGES*/
+
     Tcl_SetVar(interp, "tcl_rcFileName", "~/tclshrc.tcl", TCL_GLOBAL_ONLY);
+
+    if (Tcl_PkgProvideEx(interp, "blt_tcl", BLT_VERSION, &bltTclProcs)
+        != TCL_OK) {
+        return TCL_ERROR;
+    }
     return TCL_OK;
 }
 
@@ -130,7 +150,7 @@ Initialize(Tcl_Interp *interp)
 int
 main(int argc, char **argv)
 {
-    Tcl_Main(argc, argv, Initialize);
+    Tcl_Main(argc, argv, InitializeForTclOnly);
     return 0;                           /* Suppress compiler warning. */
 }
 
@@ -146,13 +166,14 @@ BLT_EXTERN Tcl_AppInitProc Blt_TclPkgsInit;
 BLT_EXTERN Tcl_AppInitProc Blt_TkPkgsInit;
 #endif /* STATIC_PKGS */
 
+/* This is for initializing bltwish. */
 static int
-Initialize(Tcl_Interp *interp) 
+InitializeForTclTk(Tcl_Interp *interp) 
 {
     if (Blt_TclInit(interp) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (Blt_TkInit(interp)  != TCL_OK) {
+    if (Blt_TkInit(interp) != TCL_OK) {
         return TCL_ERROR;
     }
 #ifdef TCLLIBPATH
@@ -195,28 +216,11 @@ Initialize(Tcl_Interp *interp)
 int
 main(int argc, char **argv)
 {
-    Tcl_Interp *interp;
-
-    interp = Tcl_CreateInterp();
 #ifdef USE_TCL_STUBS
-    if (Tcl_InitStubs(interp, TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
-        Tcl_Panic("Can't initialize TCL stubs");
-    }
-#else
-    if (Tcl_Init(interp) != TCL_OK) {
-        Tcl_Panic("can't initialize Tcl");
-    }
+  #undef Tcl_CreateInterp
+  #undef Tk_MainEx
 #endif
-#ifdef USE_TK_STUBS
-    if (Tk_InitStubs(interp, TK_VERSION_COMPILED, PKG_ANY) == NULL) {
-        Tcl_Panic("Can't initialize Tk stubs");
-    }
-#else
-    if (Tk_Init(interp) != TCL_OK) {
-        return TCL_ERROR;
-    }
-#endif
-    Tk_MainEx(argc, argv, Initialize, interp);
+    Tk_MainEx(argc, argv, InitializeForTclTk, Tcl_CreateInterp());
     return 0;                           /* Suppress compiler warning. */
 }
 #endif /*TCL_ONLY*/

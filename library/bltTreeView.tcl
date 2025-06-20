@@ -281,7 +281,6 @@ proc blt::TreeView::Initialize { w } {
     # ButtonPress-1
     #   Save the index of the current entry (whose button was pressed).
     $w button bind all <ButtonPress-1> {
-        blt::TreeView::trace "ButtonPress-1 for Button"
         set blt::TreeView::_private(lastButton) [%W index current]
     }
 
@@ -396,8 +395,7 @@ proc blt::TreeView::Initialize { w } {
 
 
     # Shift-ButtonPress-1
-    #	In multiple mode, resets the selection mark, selecting entries between
-    #   the selection anchor and the current entry.
+    #	In multiple mode, resets the selection anchor.
     #   In single mode, resets the selection anchor.
     $w bind Entry <Shift-ButtonPress-1> { 
 	if { [%W cget -selectmode] == "multiple" && [%W selection present] } {
@@ -545,18 +543,15 @@ proc blt::TreeView::Initialize { w } {
 
     # TextBoxStyle
     $w cell bind TextBoxStyle <Enter> { 
-        blt::TreeView::trace "Entry TextBox"
 	%W cell activate current 
     }
     $w cell bind TextBoxStyle <Leave> { 
-        blt::TreeView::trace "Leave TextBox"
 	%W cell deactivate 
     }
     $w cell bind TextBoxStyle <ButtonPress-1> { 
         blt::TreeView::SetSelectionAnchorFromCell %W active
     }
     $w cell bind TextBoxStyle <B1-Motion> { 
-        blt::TreeView::trace "B1-Motion TextBox"
         if { $blt::TreeView::_private(activeSelection) } {
             set blt::TreeView::_private(x) %x
             set blt::TreeView::_private(y) %y
@@ -573,7 +568,7 @@ proc blt::TreeView::Initialize { w } {
         }
     }
     $w cell bind TextBoxStyle <ButtonRelease-1> { 
-        blt::TreeView::trace "ButtonRelease-1 TextBox"
+	after cancel $blt::TreeView::_private(afterId)
         set blt::TreeView::_private(activeSelection) 0
     }
 
@@ -592,13 +587,13 @@ proc blt::TreeView::Initialize { w } {
 	%W cell deactivate 
     }
     $w cell bind CheckBoxStyle <ButtonPress-1> { 
-        blt::TreeView::trace "ButtonPress-1 for CheckBox"
 	if { [%W cell identify active %X %Y] == "text" } {
 	    blt::TreeView::SetSelectionAnchorFromCell %W active
 	}
     }
     $w cell bind CheckBoxStyle <ButtonRelease-1> { 
         blt::TreeView::trace "ButtonRelease-1 for CheckBox"
+	after cancel $blt::TreeView::_private(afterId)
         if { [%W cell writable active]  && 
              [%W cell identify active %X %Y] == "button" } {
             blt::TreeView::ToggleValue %W active
@@ -629,14 +624,17 @@ proc blt::TreeView::Initialize { w } {
     # ComboBoxStyle
     $w cell bind ComboBoxStyle <Enter> { 
 	set style [%W cell style current]
-	if { [%W cell cget current -state] != "posted" } {
+	if { 1 || [%W cell cget current -state] != "posted" } {
+            set cell [%W cell index current]
+            %W style configure $style -postcell $cell
 	    %W cell activate current 
 	}
     }
     $w cell bind ComboBoxStyle <Leave> { 
 	set style [%W cell style current]
-	if { [%W cell cget current -state] != "posted" } {
+	if { 1 || [%W cell cget current -state] != "posted" } {
 	    %W cell deactivate 
+            %W style configure $style -postcell ""
 	}
     }
     $w cell bind ComboBoxStyle <ButtonPress-1> { 
@@ -701,6 +699,65 @@ proc blt::TreeView::Initialize { w } {
 	%W cell deactivate 
     }
 
+    # PushButtonStyle
+    $w cell bind PushButtonStyle <Enter> { 
+	%W cell activate current 
+    }
+    $w cell bind PushButtonStyle <Leave> { 
+	%W cell deactivate 
+    }
+    $w cell bind PushButtonStyle <Motion> { 
+        set id [%W cell identify current %X %Y]
+        if { $id == "button" } {
+            %W cell configure current -state posted 
+        }
+    }
+
+    $w cell bind PushButtonStyle <ButtonPress-1> { 
+        set id [%W cell identify current %X %Y]
+	switch -- $id {
+	    "text" {
+                blt::TreeView::SetSelectionAnchorFromCell %W active
+            }
+	    "button" {
+                set blt::TreeView::_private(posting) 1
+                %W cell configure current -state posted
+            }
+	}
+    }
+    $w cell bind PushButtonStyle <ButtonRelease-1> { 
+        blt::TreeView::trace "ButtonRelease-1 for PushButton"
+	after cancel $blt::TreeView::_private(afterId)
+        if { [%W cell writable active]  && 
+             [%W cell identify active %X %Y] == "button" } {
+            blt::TreeView::ToggleValue %W active
+        } else {
+            blt::TreeView::trace "ButtonRelease-1 not over button"
+        }
+        set blt::TreeView::_private(activeSelection) 0
+        set blt::TreeView::_private(posting) 0
+    }
+    $w cell bind PushButtonStyle <B1-Motion> { 
+        blt::TreeView::trace "B1-Motion PushButton activeSelection=$blt::TreeView::_private(activeSelection)"
+        if { $blt::TreeView::_private(activeSelection) } {
+            if { !$blt::TreeView::_private(posting) } {
+                blt::TreeView::trace "B1 Motion for PushButton activeSelection"
+                set index [%W nearest %x %y]
+                set blt::TreeView::_private(scroll) 1
+                switch -- [%W cget -selectmode] {
+                    "multiple" {
+                        %W selection mark $index
+                    } 
+                    "single" {
+                        blt::TreeView::SetSelectionAnchor %W $index
+                    }
+                }
+            }
+        }
+        set blt::TreeView::_private(x) %x
+        set blt::TreeView::_private(y) %y
+    }
+
     # RadioButtonStyle
     $w cell bind RadioButtonStyle <Enter> { 
 	%W cell activate current 
@@ -738,6 +795,7 @@ proc blt::TreeView::PostComboBoxMenu { w cell } {
 	puts stderr "no menu specified"
 	return;				# No menu specified.
     }
+    $w cell configure $cell -state posted
     # Get the current value of the cell and select the corresponding menu
     # item.
     set tree [$w cget -tree]
@@ -745,9 +803,9 @@ proc blt::TreeView::PostComboBoxMenu { w cell } {
     set value [$tree get $row $col ""]
     set item [$menu index $value -value]
     if { $item >= 0 } {
+        # This sets the text and icon in the menu.
 	$menu select $item
     }
-    $w cell configure $cell -state posted
     # Watch for <<MenuSelect>> events on the menu.  Set the cell value to
     # the selected value when we get one.
     set _private(posting) [$w cell index $cell]
@@ -772,13 +830,14 @@ proc blt::TreeView::PostComboBoxMenu { w cell } {
 proc blt::TreeView::ImportFromComboMenu { w cell menu } {
     set value [$menu value active]
     set tree [$w cget -tree]
+    $menu select $value
     if { $tree != "" } {
 	foreach { row col } [$w cell index $cell] break
 	$tree set $row $col $value
     }
     # Execute the callback associated with the style
     $w cell invoke $cell
-    puts stderr [time update]
+    update
 }
 
 #
@@ -804,10 +863,10 @@ proc ::blt::TreeView::UnpostComboBoxMenu { w } {
     # the combo style.
     set style [$w cell style $cell]
     set menu [$w style cget $style -menu]
+    $w cell configure $cell -state normal
     if { [info exists _private(cursor)] } {
 	$w style configure $style -cursor $_private(cursor)
     }
-    $w cell configure $cell -state normal
     if { $menu != "" } {
 	# Release grab, if any, and restore the previous grab, if there was
 	# one.
@@ -922,7 +981,7 @@ proc blt::TreeView::AutoScroll { w } {
     set y $_private(y)
 
     set index [$w nearest $x $y]
-    if {$y >= [winfo height $w]} {
+   if {$y >= [winfo height $w]} {
 	$w yview scroll 1 units
 	set neighbor down
     } elseif {$y < 0} {
@@ -956,15 +1015,15 @@ proc blt::TreeView::ToggleValue { w cell } {
     set on  [$w style cget $style -onvalue]
     # Get the cell's current value and set the tree node field to that.
     set tree [$w cget -tree]
-    foreach { node key } [$w cell index $cell] break
-    set value [$tree get $node $key ""]
+    foreach { node varName } [$w cell index $cell] break
+    set value [$tree get $node $varName ""]
     if { [string compare $value $on] == 0 } {
 	set value $off
     } else {
 	set value $on
     }
     if { $tree != "" } {
-	$tree set $node $key $value
+	$tree set $node $varName $value
     }
     # Execute the callback associated with the style
     $w cell invoke $cell
@@ -980,19 +1039,11 @@ proc blt::TreeView::ToggleValue { w cell } {
 #
 proc blt::TreeView::SetRadioValue { w cell } {
     set style [$w cell style $cell]
-    set on [$w style cget $style -onvalue]
-    set off [$w style cget $style -offvalue]
-
-    # Get the cell's current value and set the tree node field to that.
-    set tree [$w cget -tree]
-    foreach { node key } [$w cell index $cell] break
-    foreach c [$w style cells $style] {
-	foreach { n k } $c break
-	$tree set $n $k $off
+    set value [$w cell get $cell]
+    set varName [$w style cget $style -variable]
+    if { $varName != "" } {
+        set ::$varName $value
     }
-    $tree set $node $key $on
-    # Execute the callback associated with the style
-    $w cell invoke $cell
 }
 
 proc blt::TreeView::SetSelectionAnchorFromCell { w cell } {

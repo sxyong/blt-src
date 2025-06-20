@@ -1,4 +1,5 @@
 
+package require Tk
 package require BLT
 
 set img [image create picture]

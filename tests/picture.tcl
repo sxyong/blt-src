@@ -9,7 +9,17 @@ if [file exists ../library] {
     set blt_library ../library
 }
 
+
+proc CrossFadeTest { cmd } {
+    image create picture mySrc1 -width 20 -height 20
+    image create picture mySrc2 -width 20 -height 20
+    set code [catch $cmd result]
+    image delete mySrc1 mySrc2
+    return -code $code $result
+}
+
 #set VERBOSE 1
+#set DIFF 1
 
 test picture.1 {image create picture} {
     list [catch {image create picture} msg] $msg
@@ -237,7 +247,7 @@ test picture.32 {myPicture badOper} {
 
 test picture.33 {myPicture info} {
     list [catch {myPicture info} msg] $msg
-} {0 {colors 1 premultipled 0 greyscale 1 opaque 0 width 16 height 16 count 1 index 0 format none}}
+} {0 {colors 1 premultipled 0 greyscale 1 masked 1 composite 1 width 16 height 16 count 1 index 0 format none}}
 
 test picture.34 {myPicture configure} {
     list [catch {myPicture configure} msg] $msg
@@ -335,7 +345,7 @@ test picture.50 {myPicture cget -data } {
 	set data [myPicture cget -data]
 	string length $data
     } msg] $msg
-} {0 48960}
+} {0 49659}
 
 test picture.51 {myPicture configure -file files/blt98.gif} {
     list [catch {
@@ -1943,81 +1953,174 @@ test picture.333 {myPicture copy myPicture -composite 0 } {
     list [catch { myPicture copy myPicture -composite 0 } msg] $msg
 } {0 {}}
 
-test picture.333 {myPicture crop } {
+test picture.334 {myPicture crop } {
     list [catch { myPicture crop } msg] $msg
 } {1 {wrong # args: should be "myPicture crop x1 y1 ?x2 y2?"}}
 
-test picture.333 {myPicture crop } {
+test picture.335 {myPicture crop } {
     list [catch { myPicture crop } msg] $msg
 } {1 {wrong # args: should be "myPicture crop x1 y1 ?x2 y2?"}}
 
-test picture.333 {myPicture crop badValue 0 0 0 } {
+test picture.336 {myPicture crop badValue 0 0 0 } {
     list [catch { myPicture crop badValue 0 0 0 } msg] $msg
 } {1 {expected floating-point number but got "badValue"}}
 
-test picture.333 {myPicture crop 0 badValue 0 0 } {
+test picture.337 {myPicture crop 0 badValue 0 0 } {
     list [catch { myPicture crop 0 badValue 0 0 } msg] $msg
 } {1 {expected floating-point number but got "badValue"}}
 
-test picture.333 {myPicture crop 0 0 badValue 0 } {
+test picture.338 {myPicture crop 0 0 badValue 0 } {
     list [catch { myPicture crop 0 0 badValue 0 } msg] $msg
 } {1 {expected floating-point number but got "badValue"}}
 
-test picture.333 {myPicture crop 0 0 0 badValue } {
+test picture.339 {myPicture crop 0 0 0 badValue } {
     list [catch { myPicture crop 0 0 0 badValue } msg] $msg
 } {1 {expected floating-point number but got "badValue"}}
 
-test picture.333 {myPicture crop 0 0 0 0 } {
+test picture.340 {myPicture crop 0 0 0 0 } {
     list [catch { myPicture crop 0 0 0 0 } msg] $msg
 } {0 {}}
 
-test picture.333 {myPicture crop 0 0 1000 1000 } {
+test picture.341 {myPicture crop 0 0 1000 1000 } {
     list [catch { myPicture crop 0 0 1000 1000 } msg] $msg
 } {0 {}}
 
-test picture.333 {myPicture crop 1000 1000 0 0 } {
+test picture.342 {myPicture crop 1000 1000 0 0 } {
     list [catch { myPicture crop 1000 1000 0 0 } msg] $msg
 } {0 {}}
 
-test picture.210 {myPicture crop 1000 1000 10000 10000} {
+test picture.343 {myPicture crop 1000 1000 10000 10000} {
     list [catch { myPicture crop 1000 1000 10000 10000 } msg] $msg
-} {1 {impossible coordinates for region}}
+} {1 {impossible coordinates for area}}
 
-test picture.210 {myPicture crossfade} {
+test picture.344 {myPicture configure -file files/blt98.gif } {
+    list [catch { myPicture configure -file files/blt98.gif } msg] $msg
+} {0 {}}
+
+test picture.344 {myPicture export ps -file out.ps } {
+    list [catch { myPicture export ps -file out.ps } msg] $msg
+} {0 {}}
+
+test picture.345 {myPicture export pdf -file out.pdf } {
+    list [catch { myPicture export pdf -file out.pdf } msg] $msg
+} {0 {}}
+
+test picture.346 {myPicture export png -file out.png } {
+    list [catch { myPicture export png -file out.png } msg] $msg
+} {0 {}}
+
+test picture.347 {myPicture export tif -file out.tif } {
+    list [catch { myPicture export tif -file out.tif } msg] $msg
+} {0 {}}
+
+test picture.348 {myPicture export jpg -file out.jpg } {
+    list [catch { myPicture export jpg -file out.jpg } msg] $msg
+} {0 {}}
+
+test picture.349 {myPicture export gif -file out.gif } {
+    list [catch { myPicture export gif -file out.gif } msg] $msg
+} {0 {}}
+
+test picture.350 {myPicture export tga -file out.tga } {
+    list [catch { myPicture export tga -file out.tga } msg] $msg
+} {0 {}}
+
+test picture.351 {myPicture export pbm -file out.pbm } {
+    list [catch { myPicture export pbm -file out.pbm } msg] $msg
+} {0 {}}
+
+test picture.352 {myPicture export xbm -file out.xbm } {
+    list [catch { myPicture export xbm -file out.xbm } msg] $msg
+} {0 {}}
+
+test picture.353 {myPicture export xpm -file out.xpm } {
+    list [catch { myPicture export xpm -file out.xpm } msg] $msg
+} {0 {}}
+
+test picture.353 {myPicture export bmp -file out.bmp } {
+    list [catch { myPicture export bmp -file out.bmp } msg] $msg
+} {0 {}}
+
+test picture.353 {myPicture export ico -file out.ico } {
+    list [catch { myPicture export ico -file out.ico } msg] $msg
+} {0 {}}
+
+test picture.344 {myPicture import ps -file out.ps } {
+    list [catch { myPicture import ps -file out.ps } msg] $msg
+} {0 1}
+
+test picture.345 {myPicture import pdf -file out.pdf } {
+    list [catch { myPicture import pdf -file out.pdf } msg] $msg
+} {0 1}
+
+test picture.346 {myPicture import png -file out.png } {
+    list [catch { myPicture import png -file out.png } msg] $msg
+} {0 1}
+
+test picture.347 {myPicture import tif -file out.tif } {
+    list [catch { myPicture import tif -file out.tif } msg] $msg
+} {0 1}
+
+test picture.348 {myPicture import jpg -file out.jpg } {
+    list [catch { myPicture import jpg -file out.jpg } msg] $msg
+} {0 1}
+
+test picture.349 {myPicture import gif -file out.gif } {
+    list [catch { myPicture import gif -file out.gif } msg] $msg
+} {0 1}
+
+test picture.350 {myPicture import tga -file out.tga } {
+    list [catch { myPicture import tga -file out.tga } msg] $msg
+} {0 1}
+
+test picture.351 {myPicture import pbm -file out.pbm } {
+    list [catch { myPicture import pbm -file out.pbm } msg] $msg
+} {0 1}
+
+test picture.352 {myPicture import xbm -file out.xbm } {
+    list [catch { myPicture import xbm -file out.xbm } msg] $msg
+} {0 1}
+
+test picture.353 {myPicture import xpm -file out.xpm } {
+    list [catch { myPicture import xpm -file out.xpm } msg] $msg
+} {0 1}
+
+test picture.353 {myPicture import bmp -file out.bmp } {
+    list [catch { myPicture import bmp -file out.bmp } msg] $msg
+} {0 1}
+
+test picture.353 {myPicture import ico -file out.ico } {
+    list [catch { myPicture import ico -file out.ico } msg] $msg
+} {0 1}
+
+
+test picture.354 {myPicture crossfade} {
     list [catch { myPicture crossfade} msg] $msg
 } {1 {wrong # args: should be "myPicture crossfade fromName toName ?switches ...?"}}
 
-test picture.210 {myPicture crossfade myPicture } {
+test picture.355 {myPicture crossfade myPicture } {
     list [catch { myPicture crossfade myPicture} msg] $msg
 } {1 {wrong # args: should be "myPicture crossfade fromName toName ?switches ...?"}}
 
-test picture.210 {myPicture crossfade myPicture myPicture } {
+test picture.356 {myPicture crossfade myPicture myPicture } {
     list [catch { myPicture crossfade myPicture myPicture} msg] $msg
 } {1 {"from" picture can not be "myPicture"}}
 
-test picture.210 {myPicture crossfade myPicture myPicture } {
+test picture.357 {myPicture crossfade myPicture myPicture } {
     list [catch {
-	image create picture mySrc -width 20 -height 20
-	myPicture crossfade mySrc myPicture
-	image delete mySrc
+	CrossFadeTest { myPicture crossfade mySrc1 myPicture }
     } msg] $msg
 } {1 {"to" picture can not be "myPicture"}}
 
-test picture.210 {myPicture crossfade myPicture myPicture } {
+test picture.358 {myPicture crossfade myPicture myPicture } {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2
-	image delete mySrc1 mySrc2
+	CrossFadeTest { myPicture crossfade mySrc1 mySrc2 }
     } msg] $msg
 } {0 {}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -badSwitch} {
+test picture.359 {myPicture crossfade myPicture myPicture -badSwitch} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -badSwitch
-	image delete mySrc1 mySrc2
+	CrossFadeTest { myPicture crossfade mySrc1 mySrc2 -badSwitch }
     } msg] $msg
 } {1 {unknown switch "-badSwitch"
 The following switches are available:
@@ -2027,140 +2130,96 @@ The following switches are available:
    -steps numSteps
    -variable varName}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -goto} {
+test picture.360 {myPicture crossfade myPicture myPicture -goto} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -goto
-	image delete mySrc1 mySrc2
+	CrossFadeTest { myPicture crossfade mySrc1 mySrc2 -goto }
     } msg] $msg
 } {1 {value for "-goto" missing}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -goto badValue} {
+test picture.361 {myPicture crossfade myPicture myPicture -goto badValue} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -goto badValue
-	image delete mySrc1 mySrc2
+	CrossFadeTest { myPicture crossfade mySrc1 mySrc2 -goto badValue }
     } msg] $msg
 } {1 {expected integer but got "badValue"}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -goto 1.0} {
+test picture.362 {myPicture crossfade myPicture myPicture -goto 1.0} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -goto 1.0
-	image delete mySrc1 mySrc2
+	CrossFadeTest { myPicture crossfade mySrc1 mySrc2 -goto 1.0 }
     } msg] $msg
 } {1 {expected integer but got "1.0"}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -goto -1} {
+test picture.363 {myPicture crossfade myPicture myPicture -goto -1} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -goto -1
-	image delete mySrc1 mySrc2
+	CrossFadeTest { myPicture crossfade mySrc1 mySrc2 -goto -1 }
     } msg] $msg
 } {1 {bad value "-1": can't be negative}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -goto 0} {
+test picture.364 {myPicture crossfade myPicture myPicture -goto 0} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -goto 0
-	image delete mySrc1 mySrc2
+	CrossFadeTest { myPicture crossfade mySrc1 mySrc2 -goto 0 }
     } msg] $msg
 } {0 {}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -goto 1} {
+test picture.365 {myPicture crossfade myPicture myPicture -goto 1} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -goto 1
-	image delete mySrc1 mySrc2
+	CrossFadeTest { myPicture crossfade mySrc1 mySrc2 -goto 1 }
     } msg] $msg
 } {0 {}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -goto 10} {
+test picture.366 {myPicture crossfade myPicture myPicture -goto 10} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -goto 10
-	image delete mySrc1 mySrc2
+	CrossFadeTest { myPicture crossfade mySrc1 mySrc2 -goto 10 }
     } msg] $msg
 } {0 {}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -goto 1000} {
+test picture.367 {myPicture crossfade myPicture myPicture -goto 1000} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -goto 1000
-	image delete mySrc1 mySrc2
+	CrossFadeTest { myPicture crossfade mySrc1 mySrc2 -goto 1000 }
     } msg] $msg
 } {0 {}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -delay} {
+test picture.368 {myPicture crossfade myPicture myPicture -delay} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -delay
-	image delete mySrc1 mySrc2
+	CrossFadeTest { myPicture crossfade mySrc1 mySrc2 -delay }
     } msg] $msg
 } {1 {value for "-delay" missing}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -delay badValue} {
+test picture.369 {myPicture crossfade myPicture myPicture -delay badValue} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -delay badValue
-	image delete mySrc1 mySrc2
+	CrossFadeTest { myPicture crossfade mySrc1 mySrc2 -delay badValue }
     } msg] $msg
 } {1 {expected integer but got "badValue"}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -delay -1} {
+test picture.370 {myPicture crossfade myPicture myPicture -delay -1} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -delay -1
-	image delete mySrc1 mySrc2
+	CrossFadeTest { myPicture crossfade mySrc1 mySrc2 -delay -1 }
     } msg] $msg
 } {1 {bad value "-1": can't be negative}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -delay 0} {
+test picture.371 {myPicture crossfade myPicture myPicture -delay 0} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -delay 0
-	image delete mySrc1 mySrc2
+	CrossFadeTest { myPicture crossfade mySrc1 mySrc2 -delay 0 }
     } msg] $msg
 } {0 {}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -delay 1.0} {
+test picture.372 {myPicture crossfade myPicture myPicture -delay 1.0} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -delay 1.0
-	image delete mySrc1 mySrc2
+	CrossFadeTest {	myPicture crossfade mySrc1 mySrc2 -delay 1.0 }
     } msg] $msg
 } {1 {expected integer but got "1.0"}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -delay 100000} {
+test picture.373 {myPicture crossfade myPicture myPicture -delay 100000} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -delay 100000
-	image delete mySrc1 mySrc2
+	CrossFadeTest {myPicture crossfade mySrc1 mySrc2 -delay 100000}
     } msg] $msg
 } {0 {}}
 
-test picture.210 {myPicture crossfade myPicture myPicture -delay 0} {
+test picture.374 {myPicture crossfade myPicture myPicture -delay 0} {
     list [catch {
-	image create picture mySrc1 -width 20 -height 20
-	image create picture mySrc2 -width 20 -height 20
-	myPicture crossfade mySrc1 mySrc2 -delay 0
-	image delete mySrc1 mySrc2
+	CrossFadeTest {	myPicture crossfade mySrc1 mySrc2 -delay 0}
     } msg] $msg
 } {0 {}}
 
 
 exit 0
+

@@ -1,5 +1,5 @@
 ===================
-blt::utils::csv
+blt::csv
 ===================
 
 ------------------------------------------------
@@ -34,9 +34,9 @@ SYNTAX
   **-data** switch must be given, but not both. The following switches are
   available.
 
-  **-comment** *commChar*
+  **-comment** *commentChar*
     Specifies a comment character.  Any line in the CSV data that starts
-    with *commChar* is treated as a comment and ignored.  By default
+    with *commentChar* is treated as a comment and ignored.  By default
     the comment character is "", indicating no comments.
 
   **-data**  *csvString*

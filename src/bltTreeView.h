@@ -202,6 +202,7 @@ typedef struct _BindTag {
 /* Cell instance flags */
 #define TEXTALLOC               (1<<8)
 #define POSTED                  (1<<9)
+#define BUTTON                  (1<<9)
 #define CELL_FLAGS_MASK         (DISABLED|POSTED|HIGHLIGHT)
 
 /* Cell related flags */
@@ -213,6 +214,7 @@ enum Styles {
     STYLE_CHECKBOX,
     STYLE_COMBOBOX,
     STYLE_IMAGEBOX,
+    STYLE_PUSHBUTTON,
     STYLE_RADIOBUTTON,
     STYLE_TEXTBOX
 };
@@ -427,7 +429,7 @@ struct _CellStyle {
                                          * highlighted. */
     XColor *normalFg;                   /* Normal foreground color of
                                          * cell. */
-    XColor *selectedFg;                 /* Foreground color of a selected
+    XColor *selectFg;                   /* Foreground color of a selected
                                          * cell. If non-NULL, overrides
                                          * default foreground color
                                          * specification. */
@@ -440,7 +442,7 @@ struct _CellStyle {
                                          * highlighted. */
     Blt_Bg normalBg;                    /* Normal background color of
                                          * cell. */
-    Blt_Bg selectedBg;                  /* Background color of a selected
+    Blt_Bg selectBg;                    /* Background color of a selected
                                          * cell.  If non-NULL, overrides
                                          * the default background * color
                                          * specification. */
@@ -462,23 +464,25 @@ struct _CellStyle {
     int relief, activeRelief;           /* Relief of outer border. */
     Tcl_Obj *fmtCmdObjPtr;              /* If non-NULL, command called to
                                          * format the cell. */
-    Blt_TreeUid key;                    /* Actual data resides in this tree
-                                         * cell. */
     Tcl_Obj *cmdObjPtr;                 /* Command associated with cell. */
 };
 
 typedef struct _Cell {
+    /* Required for treeview objects. */
     TreeView *viewPtr;
     unsigned int flags;                 /* Flags for cell.*/
+
+    /* Cell-specific information */
+    struct _Cell *nextPtr;
     Entry *entryPtr;                    /* Entry where the cell is
                                          * located. */
     Column *colPtr;                     /* Column where the cell is
                                          * located. */
-    Tcl_Obj *dataObjPtr;                /* If non-NULL, represents the
+    Tcl_Obj *textObjPtr;                /* If non-NULL, represents the
                                          * (possibly) formatted text
                                          * string. May point to tree's
                                          * Tcl_obj value directly. */
-    Tk_Image tkImage;                   /* If non-NULL, represents a
+    Icon icon;                          /* If non-NULL, represents a
                                          * Tk_Image image of the cell
                                          * value. */
     CellStyle *stylePtr;                /* If non-NULL, indicates an
@@ -490,7 +494,6 @@ typedef struct _Cell {
                                          * column borderwidth or
                                          * padding.  */
     unsigned short textWidth, textHeight;
-    struct _Cell *nextPtr;
 } Cell;
 
 typedef void (CellStyleConfigureProc)(CellStyle *stylePtr);
@@ -582,12 +585,6 @@ struct _Entry {
                                          * icon displayed to the left of
                                          * the entry's label. The second is
                                          * icon displayed when entry is
-                                         * "open". */
-    Icon *activeIcons;                  /* Tk images displayed for the
-                                         * entry.  The first image is the
-                                         * icon displayed to the left of
-                                         * the entry's label. The second *
-                                         * is icon displayed when entry is
                                          * "open". */
     /*
      * Label information:
@@ -729,16 +726,18 @@ typedef struct _Columns {
     Column *slidePtr;                   /* Column that is sliding. */
     Tcl_Obj *cmdObjPtr;                 /* TCL script to be executed when
                                          * the column is invoked. */
-    short int resizeAnchor, resizeMark;
-
     struct _Blt_Tags tags;              /* Table of tags. */
     int slideAnchor;
     int slideOffset;
+
     int scrollOffset;                   /* Horizontal offset of view port
                                          * and world origin. */
     int scrollUnits;                    /* # of pixels per scroll unit. */
+
     Tcl_Obj *scrollCmdObjPtr;           /* Command to control horizontal
                                          * scrollbar. */
+    short int resizeAnchor, resizeMark;
+    int resizeWidth;
 } Columns;
 
 typedef struct _Entries {
@@ -782,13 +781,6 @@ typedef struct _Entries {
                                          * the entry's label. The second is
                                          * icon displayed when entry is
                                          * "open". */
-    Icon *activeIcons;                  /* Tk images displayed for the
-                                         * entry.  The first image is the
-                                         * icon displayed to the left of
-                                         * the entry's label. The second is
-                                         * icon displayed when entry is
-                                         * "open". */
-
     Entry **flatArr;                    /* Flattened array of entries. */
     Tcl_Obj *iconVarObjPtr;             /* Name of TCL variable.  If
                                          * non-NULL, this variable will be
@@ -814,7 +806,7 @@ typedef struct _Cells {
 
     Blt_Font font;
     XColor *normalFg;
-    XColor *selectedFg;                 /* Foreground color of a selected
+    XColor *selectFg;                   /* Foreground color of a selected
                                          * cell. If non-NULL, overrides
                                          * default foreground color
                                          * specification. */
@@ -827,7 +819,7 @@ typedef struct _Cells {
                                          * highlighted. */
     Blt_Bg normalBg;                    /* Normal background color of
                                          * cell. */
-    Blt_Bg selectedBg;                  /* Background color of a selected
+    Blt_Bg selectBg;                    /* Background color of a selected
                                          * cell.  If non-NULL, overrides
                                          * the default background color
                                          * specification. */
@@ -891,7 +883,7 @@ struct _TreeView {
                                          * leave room for borders. */
     Blt_Font font;
     XColor *normalFg;
-    XColor *selectedFg;                 /* Foreground color of a selected
+    XColor *selectFg;                   /* Foreground color of a selected
                                          * cell. If non-NULL, overrides
                                          * default foreground color
                                          * specification. */
@@ -904,7 +896,7 @@ struct _TreeView {
                                          * highlighted. */
     Blt_Bg normalBg;                    /* Normal background color of
                                          * cell. */
-    Blt_Bg selectedBg;                  /* Background color of a selected
+    Blt_Bg selectBg;                    /* Background color of a selected
                                          * cell.  If non-NULL, overrides
                                          * the default background * color
                                          * specification. */
@@ -1016,7 +1008,6 @@ BLT_EXTERN void Blt_TreeView_EventuallyRedraw(TreeView *viewPtr);
 BLT_EXTERN CellStyle *Blt_TreeView_CreateStyle(Tcl_Interp *interp,
         TreeView *viewPtr, int type, const char *styleName, int objc, 
         Tcl_Obj *const *objv);
-
 
 #define CHOOSE(default, override)       \
         (((override) == NULL) ? (default) : (override))

@@ -1,13 +1,28 @@
+package require Tk
 package require BLT
 
-set count 0
-set img [image create picture -file images/buckskin.gif]
+proc GetPaths {} {
+    global _app
 
-proc BuildControls { bg } {
+    set file [file normalize [info script]]
+    set _app(program) [info nameofexecutable]
+    set dir [file dirname $file]
+    set _app(home) $dir
+    set _app(root) [file dirname $dir]
+    foreach name { images scripts data bitmaps } {
+        set _app($name) [file join $_app(root) $name]
+    }
+}
+GetPaths
+
+set count 0
+set img [image create picture -file $_app(images)/buckskin.gif]
+
+proc BuildControls { bg label } {
     global count
     
     blt::tk::frame .f$count -bg $bg -width 200 -height 200
-    blt::tk::button .f$count.l -text "Background $count" -bg $bg \
+    blt::tk::button .f$count.l -text "$label" -bg $bg \
 	-highlightbackground $bg -highlightthickness 10
     blt::table .f$count \
 	$count,0 .f$count.l -padx 20  -pady 20 -fill both
@@ -20,49 +35,49 @@ proc LinearGradientBackground { args } {
     global count
     
     set bg [eval blt::background create linear $args -relativeto .f$count]
-    BuildControls $bg
+    BuildControls $bg "Linear Gradient Background"
 }
 
 proc RadialGradientBackground { args } {
     global count
     
     set bg [eval blt::background create radial $args -relativeto .f$count]
-    BuildControls $bg
+    BuildControls $bg "Radial Gradient Background"
 }
 
 proc TileBackground { args } {
     global count
     
     set bg [eval blt::background create tile $args -relativeto .f$count]
-    BuildControls $bg
+    BuildControls $bg "Tile Background"
 }
 
 proc ConicalGradientBackground { args } {
     global count
     
     set bg [eval blt::background create conical $args -relativeto .f$count]
-    BuildControls $bg
+    BuildControls $bg "Conical Gradient Background"
 }
 
 proc CheckerBackground { args } {
     global count
     
     set bg [eval blt::background create checker $args -relativeto .f$count]
-    BuildControls $bg
+    BuildControls $bg "Checker Background"
 }
 
 proc StripeBackground { args } {
     global count
     
     set bg [eval blt::background create stripe $args -relativeto .f$count]
-    BuildControls $bg
+    BuildControls $bg "Stripe Background"
 }
 
 proc ColorBackground {} {
     global count
     
     set bg lightgreen
-    BuildControls $bg
+    BuildControls $bg "Color Background"
 }
 
 

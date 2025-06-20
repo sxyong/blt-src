@@ -22,7 +22,7 @@ vertical and hortizontal scrollbars.  The scrollbars are automatically
 exposed and hidden as the *scrollset* widget is resized.  Whenever the
 *scrollset* window is smaller horizontally and/or vertically than the child
 window, the appropiate scrollbar is exposed.  The child widget can be any
-Tk widget.  If the widget doesn't support standard Tk scrolling
+Tk widget.  If the widget doesn't support native Tk scrolling
 capabilities (i.e. **xview** or **yview** operations) the widget is
 scrolled by using the scrollset window as a viewport over the child widget.
 
@@ -96,9 +96,8 @@ The following operations are available for scrollset widgets:
     scrollbars are exposed, there will be a square region in lower right
     corner.  This option defines the color of that region.  The default is
     "grey85".
-    FIXME
     
-  **-cursor** *cursorName*  
+  **-cursor** *cursorName*  x
     Specifies the widget's cursor.  The default cursor is "".
 
   **-fill** *fillMode*  

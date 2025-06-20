@@ -174,8 +174,6 @@ typedef struct {
 #define COLOR_DEFAULT           (XColor *)1
 #define COLOR_ALLOW_DEFAULTS    1
 
-BLT_EXTERN void Blt_FreeColorPair (ColorPair *pairPtr);
-
 #define ARROW_LEFT              (90)
 #define ARROW_UP                (0)
 #define ARROW_RIGHT             (270)
@@ -405,6 +403,8 @@ BLT_EXTERN void Blt_GetBoundingBox (double width, double height, double angle,
 BLT_EXTERN int Blt_ParseTifTags(Tcl_Interp *interp, const char *varName,
         const unsigned char *bytes, off_t offset, size_t numBytes);
 
+BLT_EXTERN int Blt_ComboMenu_FindItem(Tcl_Interp *interp, Tcl_Obj *menuObjPtr,
+        Tcl_Obj *valueObjPtr, const char **textPtr, const char **iconPtr);
 
 #include "bltConfig.h"
 

@@ -51,7 +51,7 @@
 #  define       NO_KIOSK        1  
 #  define       NO_TED          1  
 
-#ifndef HAVE_LIBLIBSSH2
+#ifndef HAVE_LIBSSH2
 #define NO_SFTP 1
 #endif
 

@@ -8,6 +8,7 @@ if [file exists ../library] {
     set blt_library ../library
 }
 
+#set DIFF 1
 #set VERBOSE 1
 test datatable.1 {datatable no args} {
     list [catch {blt::datatable} msg] $msg
@@ -169,36 +170,36 @@ test datatable.28 {datatable0} {
 	datatable0
     } msg] $msg
 } {1 {wrong # args: should be one of...
-  datatable0 add tableName ?switches?
-  datatable0 append rowName columnName ?value ...?
+  datatable0 add tableName ?switches ...?
+  datatable0 append rowName colName ?value ...?
   datatable0 attach tableName
+  datatable0 clear 
   datatable0 column op args...
   datatable0 copy tableName
-  datatable0 clear 
-  datatable0 dir path ?switches?
-  datatable0 dump ?switches?
-  datatable0 duplicate ?tableName?
+  datatable0 dir path ?switches ...?
+  datatable0 dump ?switches ...?
+  datatable0 duplicate ?switches ...?
   datatable0 emptyvalue ?newValue?
-  datatable0 exists rowName columnName
+  datatable0 exists rowName colName
   datatable0 export formatName args...
-  datatable0 find exprString ?switches?
-  datatable0 get rowName columnName ?defValue?
+  datatable0 find exprString ?switches ...?
+  datatable0 get rowName colName ?defValue?
   datatable0 import formatName args...
-  datatable0 keys ?columnName ...?
-  datatable0 lappend rowName columnName ?value ...?
-  datatable0 limits ?columnName?
+  datatable0 keys ?colName ...?
+  datatable0 lappend rowName colName ?value ...?
+  datatable0 limits ?colName?
   datatable0 lookup ?value...?
-  datatable0 maximum ?columnName?
-  datatable0 minimum ?columnName?
+  datatable0 maximum ?colName?
+  datatable0 minimum ?colName?
   datatable0 numcolumns ?numColumns?
   datatable0 numrows ?numRows?
   datatable0 pack 
   datatable0 restore ?switches?
   datatable0 row op args...
-  datatable0 set ?rowName columnName value ...?
+  datatable0 set ?rowName colName value ...?
   datatable0 sort ?flags ...?
   datatable0 trace op args...
-  datatable0 unset ?rowName columnName ...?
+  datatable0 unset ?rowName colName ...?
   datatable0 watch op args...}}
 
 test datatable.29 {datatable0 badOp} {
@@ -206,36 +207,36 @@ test datatable.29 {datatable0 badOp} {
 	datatable0 badOp
     } msg] $msg
 } {1 {bad operation "badOp": should be one of...
-  datatable0 add tableName ?switches?
-  datatable0 append rowName columnName ?value ...?
+  datatable0 add tableName ?switches ...?
+  datatable0 append rowName colName ?value ...?
   datatable0 attach tableName
+  datatable0 clear 
   datatable0 column op args...
   datatable0 copy tableName
-  datatable0 clear 
-  datatable0 dir path ?switches?
-  datatable0 dump ?switches?
-  datatable0 duplicate ?tableName?
+  datatable0 dir path ?switches ...?
+  datatable0 dump ?switches ...?
+  datatable0 duplicate ?switches ...?
   datatable0 emptyvalue ?newValue?
-  datatable0 exists rowName columnName
+  datatable0 exists rowName colName
   datatable0 export formatName args...
-  datatable0 find exprString ?switches?
-  datatable0 get rowName columnName ?defValue?
+  datatable0 find exprString ?switches ...?
+  datatable0 get rowName colName ?defValue?
   datatable0 import formatName args...
-  datatable0 keys ?columnName ...?
-  datatable0 lappend rowName columnName ?value ...?
-  datatable0 limits ?columnName?
+  datatable0 keys ?colName ...?
+  datatable0 lappend rowName colName ?value ...?
+  datatable0 limits ?colName?
   datatable0 lookup ?value...?
-  datatable0 maximum ?columnName?
-  datatable0 minimum ?columnName?
+  datatable0 maximum ?colName?
+  datatable0 minimum ?colName?
   datatable0 numcolumns ?numColumns?
   datatable0 numrows ?numRows?
   datatable0 pack 
   datatable0 restore ?switches?
   datatable0 row op args...
-  datatable0 set ?rowName columnName value ...?
+  datatable0 set ?rowName colName value ...?
   datatable0 sort ?flags ...?
   datatable0 trace op args...
-  datatable0 unset ?rowName columnName ...?
+  datatable0 unset ?rowName colName ...?
   datatable0 watch op args...}}
 
 test datatable.30 {datatable0 column (wrong \# args)} {
@@ -252,25 +253,26 @@ test datatable.31 {datatable0 column badOp} {
 } {1 {bad operation "badOp": should be one of...
   datatable0 column copy destColumn srcColumn ?switches?
   datatable0 column create ?switches?
-  datatable0 column delete ?columnName ...?
-  datatable0 column duplicate ?columnName ...?
-  datatable0 column empty columnName
-  datatable0 column exists columnName
+  datatable0 column delete ?colName ...?
+  datatable0 column duplicate ?colName ...?
+  datatable0 column empty colName
+  datatable0 column exists colName
   datatable0 column extend numColumns ?switches?
-  datatable0 column get columnName ?switches?
-  datatable0 column index columnName
+  datatable0 column get colName ?switches?
+  datatable0 column index colName
   datatable0 column indices ?pattern ...?
   datatable0 column join tableName ?switches?
-  datatable0 column label columnName ?label?
+  datatable0 column label colName ?label?
   datatable0 column labels ?labelList?
-  datatable0 column move destColumn firstColumn lastColumn ?switches?
+  datatable0 column move colName where ?switches?
   datatable0 column names ?pattern ...?
-  datatable0 column nonempty columnName
-  datatable0 column set columnName rowName ?value ...?
+  datatable0 column nonempty colName
+  datatable0 column reorder colName
+  datatable0 column set colName ?rowName value ...?
   datatable0 column tag op args...
-  datatable0 column type columnName ?typeName columnName typeName ...?
-  datatable0 column unset columnName ?indices ...?
-  datatable0 column values columnName ?valueList?}}
+  datatable0 column type colName ?typeName colName typeName ...?
+  datatable0 column unset colName ?indices ...?
+  datatable0 column values colName ?valueList?}}
 
 test datatable.32 {datatable0 row (wrong \# args)} {
     list [catch {
@@ -299,11 +301,11 @@ test datatable.33 {datatable0 row badOp} {
   datatable0 row join srcTableName ?switches?
   datatable0 row label rowName ?label?
   datatable0 row labels ?labelList?
-  datatable0 row move destRow firstRow lastRow ?switches?
+  datatable0 row move rowName where ?switches?
   datatable0 row names ?pattern ...?
   datatable0 row nonempty rowName
   datatable0 row reorder rowList
-  datatable0 row set rowName columnName ?value...?
+  datatable0 row set rowName ?colName value...?
   datatable0 row tag op args...
   datatable0 row unset rowName ?indices...?
   datatable0 row values rowName ?valueList?}}
@@ -325,25 +327,26 @@ test datatable.37 {datatable0 column -label xyz create} {
 } {1 {bad operation "-label": should be one of...
   datatable0 column copy destColumn srcColumn ?switches?
   datatable0 column create ?switches?
-  datatable0 column delete ?columnName ...?
-  datatable0 column duplicate ?columnName ...?
-  datatable0 column empty columnName
-  datatable0 column exists columnName
+  datatable0 column delete ?colName ...?
+  datatable0 column duplicate ?colName ...?
+  datatable0 column empty colName
+  datatable0 column exists colName
   datatable0 column extend numColumns ?switches?
-  datatable0 column get columnName ?switches?
-  datatable0 column index columnName
+  datatable0 column get colName ?switches?
+  datatable0 column index colName
   datatable0 column indices ?pattern ...?
   datatable0 column join tableName ?switches?
-  datatable0 column label columnName ?label?
+  datatable0 column label colName ?label?
   datatable0 column labels ?labelList?
-  datatable0 column move destColumn firstColumn lastColumn ?switches?
+  datatable0 column move colName where ?switches?
   datatable0 column names ?pattern ...?
-  datatable0 column nonempty columnName
-  datatable0 column set columnName rowName ?value ...?
+  datatable0 column nonempty colName
+  datatable0 column reorder colName
+  datatable0 column set colName ?rowName value ...?
   datatable0 column tag op args...
-  datatable0 column type columnName ?typeName columnName typeName ...?
-  datatable0 column unset columnName ?indices ...?
-  datatable0 column values columnName ?valueList?}}
+  datatable0 column type colName ?typeName colName typeName ...?
+  datatable0 column unset colName ?indices ...?
+  datatable0 column values colName ?valueList?}}
 
 test datatable.38 {column extend 5} {
     list [catch {datatable0 column extend 5} msg] $msg
@@ -435,7 +438,7 @@ test datatable.58 {column index @end} {
 
 test datatable.59 {column index @end badArg} {
     list [catch {datatable0 column index @end badArg} msg] $msg
-} {1 {wrong # args: should be "datatable0 column index columnName"}}
+} {1 {wrong # args: should be "datatable0 column index colName"}}
 
 test datatable.60 {column label 0} {
     list [catch {datatable0 column label 0} msg] $msg
@@ -601,7 +604,7 @@ test datatable.98 {row names noMatch} {
 
 test datatable.99 {column get} {
     list [catch {datatable0 column get} msg] $msg
-} {1 {wrong # args: should be "datatable0 column get columnName ?switches?"}}
+} {1 {wrong # args: should be "datatable0 column get colName ?switches?"}}
 
 test datatable.100 {column get c1} {
     list [catch {datatable0 column get c1} msg] $msg
@@ -613,7 +616,7 @@ test datatable.101 {column get badColumn} {
 
 test datatable.102 {column values} {
     list [catch {datatable0 column values} msg] $msg
-} {1 {wrong # args: should be "datatable0 column values columnName ?valueList?"}}
+} {1 {wrong # args: should be "datatable0 column values colName ?valueList?"}}
 
 test datatable.103 {column values c1} {
     list [catch {
@@ -703,7 +706,7 @@ test datatable.122 {column type 0 string} {
 
 test datatable.123 {column type 0 string badArg} {
     list [catch {datatable0 column type 0 string badArg} msg] $msg
-} {1 {odd # of arguments: should ?index type?...}}
+} {1 {odd # of arguments: should ?index type ...?}}
 
 test datatable.124 {column type badTag string} {
     list [catch {datatable0 column type badTag string} msg] $msg
@@ -720,51 +723,51 @@ test datatable.126 {column type @all string} {
 test datatable.127 {column tag badOp} {
     list [catch {datatable0 column tag badOp} msg] $msg
 } {1 {bad tag operation "badOp": should be one of...
-  datatable0 column tag add tagName ?columnName ...?
-  datatable0 column tag delete tagName ?columnName ...?
-  datatable0 column tag exists tagName ?columnName?
+  datatable0 column tag add tagName ?colName ...?
+  datatable0 column tag delete tagName ?colName ...?
+  datatable0 column tag exists tagName ?colName?
   datatable0 column tag forget ?tagName ...?
-  datatable0 column tag get columnName ?pattern ...?
+  datatable0 column tag get colName ?pattern ...?
   datatable0 column tag indices ?tagName ...?
   datatable0 column tag labels ?tagName ...?
   datatable0 column tag names ?pattern ...?
   datatable0 column tag range from to ?tagName ...?
-  datatable0 column tag set columnName ?tagName ...?
-  datatable0 column tag unset columnName ?tagName ...?}}
+  datatable0 column tag set colName ?tagName ...?
+  datatable0 column tag unset colName ?tagName ...?}}
 
 test datatable.128 {column tag (missing args)} {
     list [catch {datatable0 column tag} msg] $msg
 } {1 {wrong # args: should be one of...
-  datatable0 column tag add tagName ?columnName ...?
-  datatable0 column tag delete tagName ?columnName ...?
-  datatable0 column tag exists tagName ?columnName?
+  datatable0 column tag add tagName ?colName ...?
+  datatable0 column tag delete tagName ?colName ...?
+  datatable0 column tag exists tagName ?colName?
   datatable0 column tag forget ?tagName ...?
-  datatable0 column tag get columnName ?pattern ...?
+  datatable0 column tag get colName ?pattern ...?
   datatable0 column tag indices ?tagName ...?
   datatable0 column tag labels ?tagName ...?
   datatable0 column tag names ?pattern ...?
   datatable0 column tag range from to ?tagName ...?
-  datatable0 column tag set columnName ?tagName ...?
-  datatable0 column tag unset columnName ?tagName ...?}}
+  datatable0 column tag set colName ?tagName ...?
+  datatable0 column tag unset colName ?tagName ...?}}
 
 test datatable.129 {datatable0 column tag badOp} {
     list [catch {datatable0 column tag badOp} msg] $msg
 } {1 {bad tag operation "badOp": should be one of...
-  datatable0 column tag add tagName ?columnName ...?
-  datatable0 column tag delete tagName ?columnName ...?
-  datatable0 column tag exists tagName ?columnName?
+  datatable0 column tag add tagName ?colName ...?
+  datatable0 column tag delete tagName ?colName ...?
+  datatable0 column tag exists tagName ?colName?
   datatable0 column tag forget ?tagName ...?
-  datatable0 column tag get columnName ?pattern ...?
+  datatable0 column tag get colName ?pattern ...?
   datatable0 column tag indices ?tagName ...?
   datatable0 column tag labels ?tagName ...?
   datatable0 column tag names ?pattern ...?
   datatable0 column tag range from to ?tagName ...?
-  datatable0 column tag set columnName ?tagName ...?
-  datatable0 column tag unset columnName ?tagName ...?}}
+  datatable0 column tag set colName ?tagName ...?
+  datatable0 column tag unset colName ?tagName ...?}}
 
 test datatable.130 {datatable0 column tag add} {
     list [catch {datatable0 column tag add} msg] $msg
-} {1 {wrong # args: should be "datatable0 column tag add tagName ?columnName ...?"}}
+} {1 {wrong # args: should be "datatable0 column tag add tagName ?colName ...?"}}
 
 test datatable.131 {datatable0 column tag add newTag (no columns)} {
     list [catch {datatable0 column tag add newTag} msg] $msg
@@ -837,7 +840,7 @@ test datatable.147 {datatable0 column tag names e*} {
 
 test datatable.148 {datatable0 column tag delete} {
     list [catch {datatable0 column tag delete} msg] $msg
-} {1 {wrong # args: should be "datatable0 column tag delete tagName ?columnName ...?"}}
+} {1 {wrong # args: should be "datatable0 column tag delete tagName ?colName ...?"}}
 
 test datatable.149 {datatable0 column tag delete badTag} {
     list [catch {datatable0 column tag delete badTag} msg] $msg
@@ -948,7 +951,7 @@ test datatable.174 {column tag forget myTag} {
 
 test datatable.175 {column tag set} {
     list [catch {datatable0 column tag set} msg] $msg
-} {1 {wrong # args: should be "datatable0 column tag set columnName ?tagName ...?"}}
+} {1 {wrong # args: should be "datatable0 column tag set colName ?tagName ...?"}}
 
 test datatable.176 {column tag set 0} {
     list [catch {datatable0 column tag set 0} msg] $msg
@@ -972,7 +975,7 @@ test datatable.180 {column get 0} {
 
 test datatable.181 {column unset} {
     list [catch {datatable0 column unset} msg] $msg
-} {1 {wrong # args: should be "datatable0 column unset columnName ?indices ...?"}}
+} {1 {wrong # args: should be "datatable0 column unset colName ?indices ...?"}}
 
 test datatable.182 {column unset 0} {
     list [catch {datatable0 column unset 0} msg] $msg
@@ -1079,8 +1082,8 @@ test datatable.204 {column create -before 1 -badSwitch} {
     list [catch {datatable0 column create -badSwitch} msg] $msg
 } {1 {unknown switch "-badSwitch"
 The following switches are available:
-   -after columnName
-   -before columnName
+   -after colName
+   -before colName
    -label string
    -tags tagList
    -type columnType}}
@@ -1089,8 +1092,8 @@ test datatable.205 {datatable0 column create -badSwitch -before 1} {
     list [catch {datatable0 column create -badSwitch} msg] $msg
 } {1 {unknown switch "-badSwitch"
 The following switches are available:
-   -after columnName
-   -before columnName
+   -after colName
+   -before colName
    -label string
    -tags tagList
    -type columnType}}
@@ -1099,8 +1102,8 @@ test datatable.206 {datatable0 column create -before 1 -badSwitch arg} {
     list [catch {datatable0 column create -badSwitch arg} msg] $msg
 } {1 {unknown switch "-badSwitch"
 The following switches are available:
-   -after columnName
-   -before columnName
+   -after colName
+   -before colName
    -label string
    -tags tagList
    -type columnType}}
@@ -1363,11 +1366,11 @@ test datatable.233 {datatable1 restore -data} {
 
 test datatable.234 {datatable0 column move} {
     list [catch {datatable0 column move} msg] $msg
-} {1 {wrong # args: should be "datatable0 column move destColumn firstColumn lastColumn ?switches?"}}
+} {1 {wrong # args: should be "datatable0 column move colName where ?switches?"}}
 
 test datatable.235 {datatable0 column move -1} {
     list [catch {datatable0 column move -1} msg] $msg
-} {1 {wrong # args: should be "datatable0 column move destColumn firstColumn lastColumn ?switches?"}}
+} {1 {wrong # args: should be "datatable0 column move colName where ?switches?"}}
 
 test datatable.236 {datatable0 column move 50 50 50} {
     list [catch {datatable0 column move 50 50 50} msg] $msg
@@ -1401,8 +1404,12 @@ test datatable.240 {duplicate} {
 } {0 1}
 
 test datatable.241 {duplicate} {
-    list [catch { datatable1 duplicate datatable1 } msg] $msg
+    list [catch {
+	set dup [datatable1 duplicate]
+	blt::datatable destroy $dup
+    } msg] $msg
 } {0 {}}
+
 
 test datatable.242 {column names} {
     list [catch { $orig column names } msg] $msg
@@ -1415,8 +1422,9 @@ test datatable.243 {row names} {
 test datatable.244 {duplicate} {
     list [catch { 
 	set before [datatable1 column names]
-	datatable1 duplicate datatable1 
-	set after [datatable1 column names]
+	set dup [datatable1 duplicate]
+	set after [$dup column names]
+	blt::datatable destroy $dup
 	expr { $before == $after }
     } msg] $msg
 } {0 1}
@@ -1432,44 +1440,52 @@ test datatable.245 {duplicate} {
 
 test datatable.246 {duplicate} {
     list [catch { 
-	datatable1 duplicate $orig
-	datatable1 numcolumns
+	set dup [$orig duplicate]
+	set n [$dup numcolumns]
+	blt::datatable destroy $dup
+	set n
     } msg] $msg
 } {0 6}
 
 test datatable.247 {duplicate} {
     list [catch { 
-	datatable1 duplicate $orig
-	datatable1 numrows
+	set dup [$orig duplicate]
+	set list [$dup numrows]
+	blt::datatable destroy $dup
+	set list
     } msg] $msg
 } {0 5}
 
 
 test datatable.248 {duplicate} {
     list [catch { 
-	datatable1 duplicate $orig
-	datatable1 column names
+	set dup [$orig duplicate]
+	set list [$dup column names]
+	blt::datatable destroy $dup
+	set list
     } msg] $msg
 } {0 {c1 c2 c3 c4 c5 c6}}
 
-test datatable.249 {datatable1 column move 0 9  0} {
+test datatable.249 {datatable1 column move 0 0} {
     list [catch { 
 	# This should be a no-op.
-	datatable1 duplicate $orig
-	set before [datatable1 column names]
-	datatable0 column move 0 9 0
-	set after [datatable1 column names]
+	set before [$orig column names]
+	set dup [$orig duplicate]
+	$dup column move 0 0
+	set after [$dup column names]
+	blt::datatable destroy $dup
 	expr {$before == $after}
     } msg] $msg
 } {0 1}
 
-test datatable.250 {column move 1 0 0} {
+test datatable.250 {column move 1 1} {
     list [catch { 
 	# This should be a no-op.
-	datatable1 duplicate $orig
-	set before [datatable1 column names]
-	datatable0 column move 1 0 0
-	set after [datatable1 column names]
+	set before [$orig column names]
+	set dup [$orig duplicate]
+	$dup column move 1 1 
+	set after [$dup column names]
+	blt::datatable destroy $dup
 	expr {$before == $after}
     } msg] $msg
 } {0 1}
@@ -1485,7 +1501,10 @@ test datatable.251 {duplicate} {
 } {0 1}
 
 test datatable.252 {duplicate} {
-    list [catch { datatable1 duplicate datatable1 } msg] $msg
+    list [catch {
+	datatable1 duplicate -name mytest
+	blt::datatable destroy mytest
+    } msg] $msg
 } {0 {}}
 
 test datatable.253 {column names} {
@@ -1499,8 +1518,9 @@ test datatable.254 {row names} {
 test datatable.255 {duplicate} {
     list [catch { 
 	set before [datatable1 column names]
-	datatable1 duplicate datatable1 
-	set after [datatable1 column names]
+	datatable1 duplicate -name mytest
+	set after [mytest column names]
+	blt::datatable destroy mytest
 	expr { $before == $after }
     } msg] $msg
 } {0 1}
@@ -1516,39 +1536,48 @@ test datatable.256 {duplicate} {
 
 test datatable.257 {duplicate} {
     list [catch { 
-	datatable1 duplicate $orig
-	datatable1 numcolumns
+	$orig duplicate -name mytest
+	blt::datatable destroy mytest
+	set n
     } msg] $msg
 } {0 6}
 
 test datatable.258 {duplicate} {
     list [catch { 
-	datatable1 duplicate $orig
-	datatable1 numrows
+	$orig duplicate -name mytest
+	set n [mytest numrows]
+	blt::datatable destroy mytest
+	set n
     } msg] $msg
 } {0 5}
 
 
 test datatable.259 {duplicate} {
     list [catch { 
-	datatable1 duplicate $orig
-	datatable1 column names
+	$orig duplicate -name mytest
+	set names [mytest column names]
+	blt::datatable destroy mytest
+	set names
     } msg] $msg
 } {0 {c1 c2 c3 c4 c5 c6}}
 
 
 test datatable.260 {duplicate} {
     list [catch { 
-	datatable1 duplicate $orig
-	datatable1 column names
+	$orig duplicate -name mytest
+	set names [mytest column names]
+	blt::datatable destroy mytest
+	set names
     } msg] $msg
 } {0 {c1 c2 c3 c4 c5 c6}}
 
 test datatable.261 {column move 2 0 0 -after} {
     list [catch {
-	datatable1 duplicate $orig
-	datatable1 column move 2 0 0 -after
-	datatable1 column names
+	$orig duplicate -name mytest
+	mytest column move 0 2 -after
+	set names [mytest column names]
+	blt::datatable destroy mytest
+	set names
     } msg] $msg
 } {0 {c2 c3 c1 c4 c5 c6}}
 
@@ -1558,114 +1587,116 @@ test datatable.262 {datatable0 column move -1 2 2} {
 
 test datatable.263 {datatable0 column move @end 0 0 -after} {
     list [catch {
-	datatable1 duplicate $orig
-	datatable1 column move @end 0 0 -after
-	datatable1 column names
+	$orig duplicate -name mytest
+	mytest column move 0 end -after
+	set names [mytest column names]
+	blt::datatable destroy mytest
+	set names
     } msg] $msg
 } {0 {c2 c3 c4 c5 c6 c1}}
 
 test datatable.264 {find expr} {
     list [catch {
-	datatable1 find { $c1 > 3.1 }
+	$orig find { $c1 > 3.1 }
     } msg] $msg
 } {0 {3 4}}
 
 test datatable.265 {find expr} {
     list [catch {
-	datatable1 find { $0 > 3.1 }
+	$orig find { $0 > 3.1 }
     } msg] $msg
 } {0 {3 4}}
 
 test datatable.266 {column values} {
     list [catch {
-	datatable1 column values c1
+	$orig column values c1
     } msg] $msg
 } {0 {1.0 2.0 3.0 4.0 5.0}}
 
 test datatable.267 {label 3 columns same sameLabel} {
     list [catch {
-	datatable1 column label 0 sameLabel
-	datatable1 column label 1 sameLabel
-	datatable1 column label 2 sameLabel
+	$orig column label 0 sameLabel
+	$orig column label 1 sameLabel
+	$orig column label 2 sameLabel
     } msg] $msg
 } {0 {}}
 
 test datatable.268 {column indices sameLabel} {
     list [catch {
-	datatable1 column indices sameLabel
+	$orig column indices sameLabel
     } msg] [lsort $msg]
 } {0 {0 1 2}}
 
 test datatable.269 {datatable0 trace column} {
     list [catch {datatable0 trace column} msg] $msg
-} {1 {wrong # args: should be "datatable0 trace column columnName how command"}}
+} {1 {wrong # args: should be "datatable0 trace column colName how command"}}
 
 test datatable.270 {trace column @all} {
     list [catch {datatable0 trace column @all} msg] $msg
-} {1 {wrong # args: should be "datatable0 trace column columnName how command"}}
+} {1 {wrong # args: should be "datatable0 trace column colName how command"}}
     
 test datatable.271 {trace column @end} {
     list [catch {datatable0 trace column @end} msg] $msg
-} {1 {wrong # args: should be "datatable0 trace column columnName how command"}}
+} {1 {wrong # args: should be "datatable0 trace column colName how command"}}
 
 test datatable.272 {trace column 1} {
     list [catch {datatable0 trace column 1} msg] $msg
-} {1 {wrong # args: should be "datatable0 trace column columnName how command"}}
+} {1 {wrong # args: should be "datatable0 trace column colName how command"}}
 
 test datatable.273 {trace column 1 rwuc} {
     list [catch {datatable0 trace column 1 rwuc} msg] $msg
-} {1 {wrong # args: should be "datatable0 trace column columnName how command"}}
+} {1 {wrong # args: should be "datatable0 trace column colName how command"}}
 
 test datatable.274 {trace column @all rwuc} {
     list [catch {datatable0 trace column @all rwuc} msg] $msg
-} {1 {wrong # args: should be "datatable0 trace column columnName how command"}}
+} {1 {wrong # args: should be "datatable0 trace column colName how command"}}
 
 proc Doit { args } { 
     global mylist; lappend mylist $args 
 }
 
 test datatable.275 {trace column @all rwuc Doit} {
-    list [catch {datatable1 trace column @all rwuc Doit} msg] $msg
+    list [catch {$orig trace column @all rwuc Doit} msg] $msg
 } {0 trace0}
 
 test datatable.276 {trace info trace0} {
-    list [catch {datatable1 trace info trace0} msg] $msg
-} {0 {name trace0 column all flags rwuc command {Doit ::datatable1}}}
+    list [catch {$orig trace info trace0} msg] $msg
+} {0 {name trace0 column all flags rwuc command {Doit ::datatable2}}}
 
 test datatable.277 {test create trace} {
     list [catch {
 	set mylist {}
-	datatable1 set @all 0 20
+	$orig set @all 0 20
 	set mylist
     } msg] $msg
-} {0 {{::datatable1 0 0 w} {::datatable1 1 0 w} {::datatable1 2 0 w} {::datatable1 3 0 w} {::datatable1 4 0 w}}}
+} {0 {{::datatable2 0 0 w} {::datatable2 1 0 w} {::datatable2 2 0 w} {::datatable2 3 0 w} {::datatable2 4 0 w}}}
 
 test datatable.278 {test read trace} {
     list [catch {
 	set mylist {}
-	datatable1 column get 0
+	$orig column get 0
 	set mylist
 	} msg] $msg
-} {0 {{::datatable1 0 0 r} {::datatable1 1 0 r} {::datatable1 2 0 r} {::datatable1 3 0 r} {::datatable1 4 0 r}}}
+} {0 {{::datatable2 0 0 r} {::datatable2 1 0 r} {::datatable2 2 0 r} {::datatable2 3 0 r} {::datatable2 4 0 r}}}
 
 test datatable.279 {test write trace} {
     list [catch {
 	set mylist {}
-	datatable1 column set 1 1 a 2 b 3 c 4 d 5 e
+	$orig column set 1 1 a 2 b 3 c 4 d 5 e
 	set mylist
 	} msg] $msg
-} {0 {{::datatable1 1 1 w} {::datatable1 2 1 w} {::datatable1 3 1 w} {::datatable1 4 1 w} {::datatable1 5 1 wc}}}
+} {0 {{::datatable2 1 1 w} {::datatable2 2 1 w} {::datatable2 3 1 w} {::datatable2 4 1 w} {::datatable2 5 1 wc}}}
 
 test datatable.280 {test unset trace} {
     list [catch {
 	set mylist {}
-	datatable1 column unset 0 @all
+	datatable2 column unset 0 @all
 	set mylist
 	} msg] $msg
-} {0 {{::datatable1 0 0 u} {::datatable1 1 0 u} {::datatable1 2 0 u} {::datatable1 3 0 u} {::datatable1 4 0 u}}}
+} {0 {{::datatable2 0 0 u} {::datatable2 1 0 u} {::datatable2 2 0 u} {::datatable2 3 0 u} {::datatable2 4 0 u}}}
 
 test datatable.281 {trace delete} {
-    list [catch {datatable1 trace delete} msg] $msg
+    list [catch {datatable2 trace delete} msg] $msg
 } {0 {}}
 
 if 0 {
@@ -1678,52 +1709,56 @@ puts stderr [datatable0 export xml]
 puts stderr 1,1=[datatable0 get 1 1]
 }
 test datatable.282 {trace delete badId} {
-    list [catch {datatable1 trace delete badId} msg] $msg
+    list [catch {datatable2 trace delete badId} msg] $msg
 } {1 {unknown trace "badId"}}
 
 test datatable.283 {trace delete trace0} {
-    list [catch {datatable1 trace delete trace0} msg] $msg
+    list [catch {datatable2 trace delete trace0} msg] $msg
 } {0 {}}
 
 test datatable.284 {export -file} {
-    list [catch {datatable1 export -file} msg] $msg
+    list [catch {datatable2 export -file} msg] $msg
 } {1 {can't export "-file": format not registered}}
 
 test datatable.285 {export csv -file} {
-    list [catch {datatable1 export csv -file} msg] $msg
+    list [catch {datatable2 export csv -file} msg] $msg
 } {1 {value for "-file" missing}}
 
 test datatable.286 {exportfile csv -file /badDir/badFile } {
-    list [catch {datatable1 export csv -file /badDir/badFile} msg] $msg
+    list [catch {datatable2 export csv -file /badDir/badFile} msg] $msg
 } {1 {couldn't open "/badDir/badFile": no such file or directory}}
 
 test datatable.287 {exportfile csv -file @badChannel } {
-    list [catch {datatable1 export csv -file @badChannel} msg] $msg
+    list [catch {datatable2 export csv -file @badChannel} msg] $msg
 } {1 {can not find channel named "badChannel"}}
 
 test datatable.288 {export csv -file table.csv} {
     list [catch {
-	datatable1 export csv -file table.csv
+	datatable2 export csv -file table.csv
 	file delete table.csv
     } msg] $msg
 } {0 {}}
 
 test datatable.289 {dup} {
-    list [catch {datatable1 duplicate $orig} msg] $msg
+    list [catch {
+	$orig duplicate -name mytest
+	blt::datatable destroy mytest
+    } msg] $msg
 } {0 {}}
 
-test datatable.290 {column type @all double} {
-    list [catch {datatable1 column type @all double} msg] $msg
+test datatable.290 {column type 2 double} {
+    list [catch {datatable2 column type 2 double} msg] $msg
 } {0 {}}
 
 test datatable.291 {export csv -rowlabels -columnlabels} {
-    list [catch {datatable1 export csv -rowlabels -columnlabels} msg] $msg
-} {0 {"*BLT*","c1","c2","c3","c4","c5","c6"
-"r57",1.0,1.1,1.2,1.3,1.4,1.5
-"r58",2.0,2.1,2.2,2.3,2.4,2.5
-"r59",3.0,3.1,3.2,3.3,3.4,3.5
-"r60",4.0,4.1,4.2,4.3,4.4,4.5
-"r61",5.0,5.1,5.2,5.3,5.4,5.5
+    list [catch {datatable2 export csv -rowlabels -columnlabels} msg] $msg
+} {0 {"*BLT*","sameLabel","sameLabel","sameLabel","c4","c5","c6"
+"r1",,"1.1",1.2,"1.3","1.4","1.5"
+"r2",,"a",2.2,"2.3","2.4","2.5"
+"r3",,"b",3.2,"3.3","3.4","3.5"
+"r4",,"c",4.2,"4.3","4.4","4.5"
+"r5",,"d",5.2,"5.3","5.4","5.5"
+"r6",,"e",,,,
 }}
 
 test datatable.292 {column type @all string} {
@@ -1740,19 +1775,19 @@ test datatable.293 {dump -file table.dump} {
 
 test datatable.294 {datatable0 set (no args)} {
     list [catch { datatable0 set } msg] $msg
-} {1 {wrong # args: should be "datatable0 set ?rowName columnName value ...?"}}
+} {1 {wrong # args: should be "datatable0 set ?rowName colName value ...?"}}
 
 test datatable.295 {datatable0 set 1 (no column)} {
     list [catch { datatable0 set 1 } msg] $msg
-} {1 {wrong # args: should be "datatable0 set ?rowName columnName value?..."}}
+} {1 {wrong # args: should be "datatable0 set ?rowName colName value ...?"}}
 
 test datatable.296 {datatable0 set 1 1 (no value)} {
     list [catch { datatable0 set 1 1 } msg] $msg
-} {1 {wrong # args: should be "datatable0 set ?rowName columnName value?..."}}
+} {1 {wrong # args: should be "datatable0 set ?rowName colName value ...?"}}
 
 test datatable.297 {datatable0 set 1 1 1.0 3.0 (too many args)} {
     list [catch { datatable0 set 1 1 1.0 3.0} msg] $msg
-} {1 {wrong # args: should be "datatable0 set ?rowName columnName value?..."}}
+} {1 {wrong # args: should be "datatable0 set ?rowName colName value ...?"}}
 
 test datatable.298 {datatable0 set 1 1 1.0} {
     list [catch { datatable0 set 1 1 1.0 }  msg] $msg
@@ -1839,7 +1874,7 @@ test datatable.317 {datatable0 set 6 1 1.0 6 } {
     list [catch { 
 	datatable0 set 6 1 1.0  6
     } msg] $msg
-} {1 {wrong # args: should be "datatable0 set ?rowName columnName value?..."}}
+} {1 {wrong # args: should be "datatable0 set ?rowName colName value ...?"}}
 
 test datatable.318 {datatable0 set 1 1 abc} {
     list [catch { datatable0 set 1 1 abc } msg] $msg
@@ -1875,7 +1910,7 @@ test datatable.325 {datatable0 get 1 2 defValue } {
 
 test datatable.326 {datatable0 get 1 2 defValue (too many args) } {
     list [catch { datatable0 get 2 1 defValue extraArg } msg] $msg
-} {1 {wrong # args: should be "datatable0 get rowName columnName ?defValue?"}}
+} {1 {wrong # args: should be "datatable0 get rowName colName ?defValue?"}}
 
 test datatable.327 {datatable0 append 1 1 123 456 789 (from empty)} {
     list [catch { datatable0 append 1 1 123 456 789 } msg] $msg
@@ -1895,7 +1930,7 @@ test datatable.330 {datatable0 unset 1 1} {
 
 test datatable.331 {datatable0 unset 1 1 1 } {
     list [catch { datatable0 unset 1 1 1 } msg] $msg
-} {1 {wrong # args: should be "datatable0 unset ?rowName columnName ...?"}}
+} {1 {wrong # args: should be "datatable0 unset ?rowName colName ...?"}}
 
 test datatable.332 {datatable0 unset @end 1 @end 2 @end 3 @end 4 } {
     list [catch { datatable0 unset @end 1  @end 2 @end 3 @end 4 } msg] $msg
@@ -1977,11 +2012,11 @@ test datatable.347 {row -label xyz create} {
   datatable4 row join srcTableName ?switches?
   datatable4 row label rowName ?label?
   datatable4 row labels ?labelList?
-  datatable4 row move destRow firstRow lastRow ?switches?
+  datatable4 row move rowName where ?switches?
   datatable4 row names ?pattern ...?
   datatable4 row nonempty rowName
   datatable4 row reorder rowList
-  datatable4 row set rowName columnName ?value...?
+  datatable4 row set rowName ?colName value...?
   datatable4 row tag op args...
   datatable4 row unset rowName ?indices...?
   datatable4 row values rowName ?valueList?}}
@@ -1999,456 +2034,468 @@ test datatable.350 {row index @end} {
 } {0 4}
 
 test datatable.351 {row indices @all} {
-    list [catch {datatable1 row indices @all} msg] $msg
-} {0 {0 1 2 3 4}}
+    list [catch {datatable2 row indices @all} msg] $msg
+} {0 {0 1 2 3 4 5}}
 
 test datatable.352 {row indices 0-@end} {
-    list [catch {datatable1 row indices "0-@end" } msg] $msg
-} {0 {0 1 2 3 4}}
+    list [catch {datatable2 row indices "0-@end" } msg] $msg
+} {0 {0 1 2 3 4 5}}
 
 test datatable.353 {row indices 1-@all} {
-    list [catch {datatable1 row indices "0-@all" } msg] $msg
-} {1 {unknown row specification "0-@all" in ::datatable1}}
+    list [catch {datatable2 row indices "0-@all" } msg] $msg
+} {1 {unknown row specification "0-@all" in ::datatable2}}
 
 test datatable.354 {row indices 2-4} {
-    list [catch {datatable1 row indices 2-4} msg] $msg
+    list [catch {datatable2 row indices 2-4} msg] $msg
 } {0 {2 3 4}}
 
-test datatable.355 {row indices 2-5} {
-    list [catch {datatable1 row indices 2-5} msg] $msg
-} {1 {unknown row specification "2-5" in ::datatable1}}
+test datatable.355 {row indices 2-6} {
+    list [catch {datatable2 row indices 2-6} msg] $msg
+} {1 {unknown row specification "2-6" in ::datatable2}}
 
-test datatable.356 {row indices 5-2} {
-    list [catch {datatable1 row indices 5-2} msg] $msg
-} {1 {unknown row specification "5-2" in ::datatable1}}
+test datatable.356 {row indices 6-2} {
+    list [catch {datatable2 row indices 6-2} msg] $msg
+} {1 {unknown row specification "6-2" in ::datatable2}}
 
 test datatable.357 {row indices 4-2} {
-    list [catch {datatable1 row indices 4-2} msg] $msg
+    list [catch {datatable2 row indices 4-2} msg] $msg
 } {0 {}}
 
 test datatable.358 {row index @end} {
-    list [catch {datatable1 row index @end} msg] $msg
-} {0 4}
+    list [catch {datatable2 row index @end} msg] $msg
+} {0 5}
 
 test datatable.359 {blt::datatable duplicate} {
-    list [catch {datatable4 duplicate $orig} msg] $msg
-} {0 {}}
-
-test datatable.360 {row index @end badArg} {
-    list [catch {datatable1 row index @end badArg} msg] $msg
-} {1 {wrong # args: should be "datatable1 row index rowName"}}
-
-test datatable.361 {row label 0} {
-    list [catch {datatable1 row label 0} msg] $msg
-} {0 r57}
-
-test datatable.362 {row label 0 myLabel} {
-    list [catch {datatable1 row label 0 myLabel} msg] $msg
-} {0 {}}
-
-test datatable.363 {row label 0} {
-    list [catch {datatable1 row label 0} msg] $msg
-} {0 myLabel}
-
-test datatable.364 {row label 1 myLabel} {
-    list [catch {datatable1 row label 1 myLabel} msg] $msg
-} {0 {}}
-
-test datatable.365 {row label 0} {
-    list [catch {datatable1 row label 0} msg] $msg
-} {0 myLabel}
-
-test datatable.366 {row label @end end} {
-    list [catch {datatable1 row label @end end} msg] $msg
-} {0 {}}
-
-test datatable.367 {row label @end endLabel} {
-    list [catch {datatable1 row label @end endLabel} msg] $msg
-} {0 {}}
-
-test datatable.368 {row label @end 1abc} {
-    list [catch {datatable1 row label @end 1abc} msg] $msg
-} {0 {}}
-
-test datatable.369 {row label @end label-with-minus} {
-    list [catch {datatable1 row label @end label-with-minus} msg] $msg
-} {0 {}}
-
-test datatable.371 {row names *Label} {
-    list [catch {datatable1 row names *Label} msg] $msg
-} {0 {myLabel myLabel}}
-
-test datatable.372 {row names r*} {
-    list [catch {datatable1 row names r*} msg] $msg
-} {0 {r59 r60}}
-
-test datatable.373 {row names *-with-*} {
-    list [catch {datatable1 row names *-with-*} msg] $msg
-} {0 label-with-minus}
-
-test datatable.374 {datatable1 row names badPattern} {
-    list [catch {datatable1 row names badPattern} msg] $msg
-} {0 {}}
-
-test datatable.375 {datatable1 row get myLabel} {
-    list [catch {datatable1 row get myLabel} msg] $msg
-} {1 {multiple rows specified by "myLabel"}}
-
-test datatable.376 {datatable1 row get} {
-    list [catch {datatable1 row get} msg] $msg
-} {1 {wrong # args: should be "datatable1 row get rowName ?switches?"}}
-
-test datatable.377 {datatable1 row set myLabel} {
-    list [catch {datatable1 row set myLabel} msg] $msg
-} {1 {wrong # args: should be "datatable1 row set rowName columnName ?value...?"}}
-
-test datatable.378 {row set @all 1 1.0 2 2.0 3 3.0 4 4.0 5 5.0} {
     list [catch {
-	datatable1 row set @all 1 1.0 2 2.0 3 3.0 4 4.0 5 5.0
+	datatable4 duplicate -name mytest
+	blt::datatable destroy mytest
     } msg] $msg
 } {0 {}}
 
-test datatable.379 {datatable1 row values 1} {
-    list [catch {datatable1 row values 1} msg] $msg
-} {0 {2.0 1.0 2.0 3.0 4.0 5.0}}
+test datatable.360 {row index @end badArg} {
+    list [catch {datatable2 row index @end badArg} msg] $msg
+} {1 {wrong # args: should be "datatable2 row index rowName"}}
 
-test datatable.380 {datatable1 row values @all} {
-    list [catch {datatable1 row values @all} msg] $msg
+test datatable.361 {row label 0} {
+    list [catch {datatable2 row label 0} msg] $msg
+} {0 r1}
+
+test datatable.362 {row label 0 myLabel} {
+    list [catch {datatable2 row label 0 myLabel} msg] $msg
+} {0 {}}
+
+test datatable.363 {row label 0} {
+    list [catch {datatable2 row label 0} msg] $msg
+} {0 myLabel}
+
+test datatable.364 {row label 1 myLabel} {
+    list [catch {datatable2 row label 1 myLabel} msg] $msg
+} {0 {}}
+
+test datatable.365 {row label 0} {
+    list [catch {datatable2 row label 0} msg] $msg
+} {0 myLabel}
+
+test datatable.366 {row label @end end} {
+    list [catch {datatable2 row label @end end} msg] $msg
+} {0 {}}
+
+test datatable.367 {row label @end endLabel} {
+    list [catch {datatable2 row label @end endLabel} msg] $msg
+} {0 {}}
+
+test datatable.368 {row label @end 1abc} {
+    list [catch {datatable2 row label @end 1abc} msg] $msg
+} {0 {}}
+
+test datatable.369 {row label @end label-with-minus} {
+    list [catch {datatable2 row label @end label-with-minus} msg] $msg
+} {0 {}}
+
+test datatable.371 {row names *Label} {
+    list [catch {datatable2 row names *Label} msg] $msg
+} {0 {myLabel myLabel}}
+
+test datatable.372 {row names r*} {
+    list [catch {datatable2 row names r*} msg] $msg
+} {0 {r3 r4 r5}}
+
+test datatable.373 {row names *-with-*} {
+    list [catch {datatable2 row names *-with-*} msg] $msg
+} {0 label-with-minus}
+
+test datatable.374 {datatable2 row names badPattern} {
+    list [catch {datatable2 row names badPattern} msg] $msg
+} {0 {}}
+
+test datatable.375 {datatable2 row get myLabel} {
+    list [catch {datatable2 row get myLabel} msg] $msg
+} {1 {multiple rows specified by "myLabel"}}
+
+test datatable.376 {datatable2 row get} {
+    list [catch {datatable2 row get} msg] $msg
+} {1 {wrong # args: should be "datatable2 row get rowName ?switches?"}}
+
+test datatable.377 {datatable2 row set myLabel} {
+    list [catch {datatable2 row set myLabel} msg] $msg
+} {1 {wrong # args: should be "datatable2 row set rowName ?colName value...?"}}
+
+test datatable.378 {row set @all 1 1.0 2 2.0 3 3.0 4 4.0 5 5.0} {
+    list [catch {
+	datatable2 row set @all 1 1.0 2 2.0 3 3.0 4 4.0 5 5.0
+    } msg] $msg
+} {0 {}}
+
+test datatable.379 {datatable2 row values 1} {
+    list [catch {datatable2 row values 1} msg] $msg
+} {0 {{} 1.0 2.0 3.0 4.0 5.0}}
+
+test datatable.380 {datatable2 row values @all} {
+    list [catch {datatable2 row values @all} msg] $msg
 } {1 {multiple rows specified by "all"}}
 
-test datatable.381 {datatable1 row values 1-2} {
-    list [catch {datatable1 row values 1-2} msg] $msg
+test datatable.381 {datatable2 row values 1-2} {
+    list [catch {datatable2 row values 1-2} msg] $msg
 } {1 {multiple rows specified by "1-2"}}
 
-test datatable.382 {datatable1 row values 2} {
-    list [catch {datatable1 row values 2} msg] $msg
-} {0 {3.0 1.0 2.0 3.0 4.0 5.0}}
+test datatable.382 {datatable2 row values 2} {
+    list [catch {datatable2 row values 2} msg] $msg
+} {0 {{} 1.0 2.0 3.0 4.0 5.0}}
 
-test datatable.383 {datatable1 row values 3} {
-    list [catch {datatable1 row values 3} msg] $msg
-} {0 {4.0 1.0 2.0 3.0 4.0 5.0}}
+test datatable.383 {datatable2 row values 3} {
+    list [catch {datatable2 row values 3} msg] $msg
+} {0 {{} 1.0 2.0 3.0 4.0 5.0}}
 
-test datatable.384 {datatable1 row values @end} {
-    list [catch {datatable1 row values @end} msg] $msg
-} {0 {5.0 1.0 2.0 3.0 4.0 5.0}}
+test datatable.384 {datatable2 row values @end} {
+    list [catch {datatable2 row values @end} msg] $msg
+} {0 {{} 1.0 2.0 3.0 4.0 5.0}}
 
-datatable1 duplicate $orig
-datatable1 column type 0 double
-test datatable.385 {datatable1 row values 0 { a b c }} {
-    list [catch {datatable1 row values 0 { a b c }} msg] $msg
+datatable2 column type 0 double
+test datatable.385 {datatable2 row values 0 { a b c }} {
+    list [catch {datatable2 row values 0 { a b c }} msg] $msg
 } {1 {expected floating-point number but got "a"}}
 
-test datatable.386 {datatable1 row values 0 { 11.1 12.2 13.3 }} {
-    list [catch {datatable1 row values 0 { 11.1 12.2 13.3 }} msg] $msg
+test datatable.386 {datatable2 row values 0 { 11.1 12.2 13.3 }} {
+    list [catch {datatable2 row values 0 { 11.1 12.2 13.3 }} msg] $msg
 } {0 {}}
 
-test datatable.387 {datatable1 row values 1} {
-    list [catch {datatable1 row values 1} msg] $msg
-} {0 {2.0 2.1 2.2 2.3 2.4 2.5}}
+test datatable.387 {datatable2 row values 1} {
+    list [catch {datatable2 row values 1} msg] $msg
+} {0 {{} 1.0 2.0 3.0 4.0 5.0}}
 
-test datatable.388 {datatable1 row values @end { -1 -2 }} {
-    list [catch {datatable1 row values @end { -1 -2 }} msg] $msg
+test datatable.388 {datatable2 row values @end { -1 -2 }} {
+    list [catch {datatable2 row values @end { -1 -2 }} msg] $msg
 } {0 {}}
 
-test datatable.389 {datatable1 row values @end} {
-    list [catch {datatable1 row values @end} msg] $msg
-} {0 {-1.0 -2 5.2 5.3 5.4 5.5}}
+test datatable.389 {datatable2 row values @end} {
+    list [catch {datatable2 row values @end} msg] $msg
+} {0 {-1.0 -2 2.0 3.0 4.0 5.0}}
 
-test datatable.390 {datatable1 row index label-with-minus} {
-    list [catch {datatable1 row index label-with-minus} msg] $msg
+test datatable.390 {datatable2 row index label-with-minus} {
+    list [catch {
+	set index [datatable2 row index label-with-minus]
+    } msg] $msg
+} {0 5}
+
+test datatable.391 {datatable2 row indices @all} {
+    list [catch {datatable2 row indices @all} msg] $msg
+} {0 {0 1 2 3 4 5}}
+
+test datatable.392 {datatable2 row index -1} {
+    list [catch {datatable2 row index -1} msg] $msg
 } {0 -1}
 
-test datatable.391 {datatable1 row indices @all} {
-    list [catch {datatable1 row indices @all} msg] $msg
-} {0 {0 1 2 3 4}}
-
-test datatable.392 {datatable1 row index -1} {
-    list [catch {datatable1 row index -1} msg] $msg
+test datatable.393 {datatable2 row index 1000} {
+    list [catch {datatable2 row index 1000} msg] $msg
 } {0 -1}
 
-test datatable.393 {datatable1 row index 1000} {
-    list [catch {datatable1 row index 1000} msg] $msg
-} {0 -1}
-
-test datatable.394 {datatable1 row tag badOp} {
-    list [catch {datatable1 row tag badOp} msg] $msg
+test datatable.394 {datatable2 row tag badOp} {
+    list [catch {datatable2 row tag badOp} msg] $msg
 } {1 {bad tag operation "badOp": should be one of...
-  datatable1 row tag add tagName ?rowName ...?
-  datatable1 row tag delete tagName ?rowName ...?
-  datatable1 row tag exists tagName ?rowName?
-  datatable1 row tag forget ?tagName ...?
-  datatable1 row tag get rowName ?pattern ...?
-  datatable1 row tag indices ?tagName ...?
-  datatable1 row tag labels ?tagName ...?
-  datatable1 row tag names ?pattern ...?
-  datatable1 row tag range fromRow toRow ?tagName ...?
-  datatable1 row tag set rowName ?tagName ...?
-  datatable1 row tag unset rowName ?tagName ...?}}
+  datatable2 row tag add tagName ?rowName ...?
+  datatable2 row tag delete tagName ?rowName ...?
+  datatable2 row tag exists tagName ?rowName?
+  datatable2 row tag forget ?tagName ...?
+  datatable2 row tag get rowName ?pattern ...?
+  datatable2 row tag indices ?tagName ...?
+  datatable2 row tag labels ?tagName ...?
+  datatable2 row tag names ?pattern ...?
+  datatable2 row tag range fromRow toRow ?tagName ...?
+  datatable2 row tag set rowName ?tagName ...?
+  datatable2 row tag unset rowName ?tagName ...?}}
 
-test datatable.395 {datatable1 row tag (missing args)} {
-    list [catch {datatable1 row tag} msg] $msg
+test datatable.395 {datatable2 row tag (missing args)} {
+    list [catch {datatable2 row tag} msg] $msg
 } {1 {wrong # args: should be one of...
-  datatable1 row tag add tagName ?rowName ...?
-  datatable1 row tag delete tagName ?rowName ...?
-  datatable1 row tag exists tagName ?rowName?
-  datatable1 row tag forget ?tagName ...?
-  datatable1 row tag get rowName ?pattern ...?
-  datatable1 row tag indices ?tagName ...?
-  datatable1 row tag labels ?tagName ...?
-  datatable1 row tag names ?pattern ...?
-  datatable1 row tag range fromRow toRow ?tagName ...?
-  datatable1 row tag set rowName ?tagName ...?
-  datatable1 row tag unset rowName ?tagName ...?}}
+  datatable2 row tag add tagName ?rowName ...?
+  datatable2 row tag delete tagName ?rowName ...?
+  datatable2 row tag exists tagName ?rowName?
+  datatable2 row tag forget ?tagName ...?
+  datatable2 row tag get rowName ?pattern ...?
+  datatable2 row tag indices ?tagName ...?
+  datatable2 row tag labels ?tagName ...?
+  datatable2 row tag names ?pattern ...?
+  datatable2 row tag range fromRow toRow ?tagName ...?
+  datatable2 row tag set rowName ?tagName ...?
+  datatable2 row tag unset rowName ?tagName ...?}}
 
-test datatable.396 {datatable1 row tag badOp} {
-    list [catch {datatable1 row tag badOp} msg] $msg
+test datatable.396 {datatable2 row tag badOp} {
+    list [catch {datatable2 row tag badOp} msg] $msg
 } {1 {bad tag operation "badOp": should be one of...
-  datatable1 row tag add tagName ?rowName ...?
-  datatable1 row tag delete tagName ?rowName ...?
-  datatable1 row tag exists tagName ?rowName?
-  datatable1 row tag forget ?tagName ...?
-  datatable1 row tag get rowName ?pattern ...?
-  datatable1 row tag indices ?tagName ...?
-  datatable1 row tag labels ?tagName ...?
-  datatable1 row tag names ?pattern ...?
-  datatable1 row tag range fromRow toRow ?tagName ...?
-  datatable1 row tag set rowName ?tagName ...?
-  datatable1 row tag unset rowName ?tagName ...?}}
+  datatable2 row tag add tagName ?rowName ...?
+  datatable2 row tag delete tagName ?rowName ...?
+  datatable2 row tag exists tagName ?rowName?
+  datatable2 row tag forget ?tagName ...?
+  datatable2 row tag get rowName ?pattern ...?
+  datatable2 row tag indices ?tagName ...?
+  datatable2 row tag labels ?tagName ...?
+  datatable2 row tag names ?pattern ...?
+  datatable2 row tag range fromRow toRow ?tagName ...?
+  datatable2 row tag set rowName ?tagName ...?
+  datatable2 row tag unset rowName ?tagName ...?}}
 
-test datatable.397 {datatable1 row tag add} {
-    list [catch {datatable1 row tag add} msg] $msg
-} {1 {wrong # args: should be "datatable1 row tag add tagName ?rowName ...?"}}
+test datatable.397 {datatable2 row tag add} {
+    list [catch {datatable2 row tag add} msg] $msg
+} {1 {wrong # args: should be "datatable2 row tag add tagName ?rowName ...?"}}
 
-test datatable.398 {datatable1 row tag add 1} {
-    list [catch {datatable1 row tag add 1} msg] $msg
-} {1 {tag "1" can't be a number.}}
+test datatable.398 {datatable2 row tag add 1} {
+    list [catch {datatable2 row tag add 1} msg] $msg
+} {1 {tag "1" can't be a number}}
 
-test datatable.399 {datatable1 row tag add tag badIndex} {
-    list [catch {datatable1 row tag add tag badIndex} msg] $msg
-} {1 {unknown row specification "badIndex" in ::datatable1}}
+test datatable.399 {datatable2 row tag add tag badIndex} {
+    list [catch {datatable2 row tag add tag badIndex} msg] $msg
+} {1 {unknown row specification "badIndex" in ::datatable2}}
 
-test datatable.400 {datatable1 row tag add newTag 1} {
-    list [catch {datatable1 row tag add newTag 1} msg] $msg
+test datatable.400 {datatable2 row tag add newTag 1} {
+    list [catch {datatable2 row tag add newTag 1} msg] $msg
 } {0 {}}
 
-test datatable.401 {datatable1 row tag add newTag1 1} {
-    list [catch {datatable1 row tag add newTag1 1} msg] $msg
+test datatable.401 {datatable2 row tag add newTag1 1} {
+    list [catch {datatable2 row tag add newTag1 1} msg] $msg
 } {0 {}}
 
-test datatable.402 {datatable1 row tag add newTag2 1} {
-    list [catch {datatable1 row tag add newTag2 1} msg] $msg
+test datatable.402 {datatable2 row tag add newTag2 1} {
+    list [catch {datatable2 row tag add newTag2 1} msg] $msg
 } {0 {}}
 
-test datatable.403 {datatable1 row tag names} {
-    list [catch {datatable1 row tag names} msg] $msg
+test datatable.403 {datatable2 row tag names} {
+    list [catch {datatable2 row tag names} msg] $msg
 } {0 {newTag2 tag newTag newTag1 all end}}
 
 
-test datatable.404 {datatable1 row tag names *Tag*} {
-    list [catch {datatable1 row tag names *Tag*} msg] [lsort $msg]
+test datatable.404 {datatable2 row tag names *Tag*} {
+    list [catch {datatable2 row tag names *Tag*} msg] [lsort $msg]
 } {0 {newTag newTag1 newTag2}}
 
-test datatable.405 {datatable1 row tag names all} {
-    list [catch {datatable1 row tag names all} msg] $msg
+test datatable.405 {datatable2 row tag names all} {
+    list [catch {datatable2 row tag names all} msg] $msg
 } {0 all}
 
-test datatable.406 {datatable1 row tag names end} {
-    list [catch {datatable1 row tag names end} msg] $msg
+test datatable.406 {datatable2 row tag names end} {
+    list [catch {datatable2 row tag names end} msg] $msg
 } {0 end}
 
-test datatable.407 {datatable1 row tag names all} {
-    list [catch {datatable1 row tag names all} msg] $msg
+test datatable.407 {datatable2 row tag names all} {
+    list [catch {datatable2 row tag names all} msg] $msg
 } {0 all}
 
-test datatable.408 {datatable1 row tag names end} {
-    list [catch {datatable1 row tag names end} msg] $msg
+test datatable.408 {datatable2 row tag names end} {
+    list [catch {datatable2 row tag names end} msg] $msg
 } {0 end}
 
-test datatable.409 {datatable1 row tag nameds e*} {
-    list [catch {datatable1 row tag names e*} msg] $msg
+test datatable.409 {datatable2 row tag nameds e*} {
+    list [catch {datatable2 row tag names e*} msg] $msg
 } {0 end}
 
-test datatable.410 {datatable1 row tag delete} {
-    list [catch {datatable1 row tag delete} msg] $msg
-} {1 {wrong # args: should be "datatable1 row tag delete tagName ?rowName ...?"}}
+test datatable.410 {datatable2 row tag delete} {
+    list [catch {datatable2 row tag delete} msg] $msg
+} {1 {wrong # args: should be "datatable2 row tag delete tagName ?rowName ...?"}}
 
-test datatable.411 {datatable1 row tag delete someTag} {
-    list [catch {datatable1 row tag delete someTag} msg] $msg
+test datatable.411 {datatable2 row tag delete someTag} {
+    list [catch {datatable2 row tag delete someTag} msg] $msg
 } {0 {}}
 
-test datatable.412 {datatable1 row tag delete newTag1 1} {
-    list [catch {datatable1 row tag delete newTag1 1} msg] $msg
+test datatable.412 {datatable2 row tag delete newTag1 1} {
+    list [catch {datatable2 row tag delete newTag1 1} msg] $msg
 } {0 {}}
 
-test datatable.413 {datatable1 row tag delete newTag1 1} {
-    list [catch {datatable1 row tag delete newTag1 1} msg] $msg
+test datatable.413 {datatable2 row tag delete newTag1 1} {
+    list [catch {datatable2 row tag delete newTag1 1} msg] $msg
 } {0 {}}
 
-test datatable.414 {datatable1 row tag delete newTag2 1} {
-    list [catch {datatable1 row tag delete newTag2 1} msg] $msg
+test datatable.414 {datatable2 row tag delete newTag2 1} {
+    list [catch {datatable2 row tag delete newTag2 1} msg] $msg
 } {0 {}}
 
 # It's okay to delete a row tag that doesn't exist.
-test datatable.415 {datatable1 row tag delete badTag 1} {
-    list [catch {datatable1 row tag delete badTag 1} msg] $msg
+test datatable.415 {datatable2 row tag delete badTag 1} {
+    list [catch {datatable2 row tag delete badTag 1} msg] $msg
 } {0 {}}
 
 test datatable.416 {row tag names} {
     list [catch {datatable0 row tag names} msg] $msg
 } {0 {all end}}
 
-test datatable.417 {datatable1 row tag delete someTag 1000} {
-    list [catch {datatable1 row tag delete someTag 1000} msg] $msg
+test datatable.417 {datatable2 row tag delete someTag 1000} {
+    list [catch {datatable2 row tag delete someTag 1000} msg] $msg
 } {1 {bad row index "1000"}}
 
-test datatable.418 {datatable1 row tag delete end 1} {
-    list [catch {datatable1 row tag delete end 1} msg] $msg
+test datatable.418 {datatable2 row tag delete end 1} {
+    list [catch {datatable2 row tag delete end 1} msg] $msg
 } {0 {}}
 
-test datatable.419 {datatable1 row tag delete all 1} {
-    list [catch {datatable1 row tag delete all 1} msg] $msg
+test datatable.419 {datatable2 row tag delete all 1} {
+    list [catch {datatable2 row tag delete all 1} msg] $msg
 } {0 {}}
 
-test datatable.420 {datatable1 row tag forget} {
-    list [catch {datatable1 row tag forget} msg] $msg
+test datatable.420 {datatable2 row tag forget} {
+    list [catch {datatable2 row tag forget} msg] $msg
 } {0 {}}
 
 test datatable.421 {row tag forget all} {
-    list [catch {datatable1 row tag forget all} msg] $msg
+    list [catch {datatable2 row tag forget all} msg] $msg
 } {0 {}}
 
 test datatable.422 {row tag forget newTag1} {
-    list [catch {datatable1 row tag forget newTag1} msg] $msg
+    list [catch {datatable2 row tag forget newTag1} msg] $msg
 } {0 {}}
 
 # It's okay to forget a row tag that doesn't exist.
 test datatable.423 {row tag forget newTag1} {
-    list [catch {datatable1 row tag forget newTag1} msg] $msg
+    list [catch {datatable2 row tag forget newTag1} msg] $msg
 } {0 {}}
 
 test datatable.424 {row tag indices} {
-    list [catch {datatable1 row tag indices} msg] $msg
+    list [catch {datatable2 row tag indices} msg] $msg
 } {0 {}}
 
 test datatable.425 {row tag indices all} {
-    list [catch {datatable1 row tag indices all} msg] $msg
-} {0 {0 1 2 3 4}}
+    list [catch {datatable2 row tag indices all} msg] $msg
+} {0 {0 1 2 3 4 5}}
 
 test datatable.426 {row tag indices end} {
-    list [catch {datatable1 row tag indices end} msg] $msg
-} {0 4}
+    list [catch {datatable2 row tag indices end} msg] $msg
+} {0 5}
 
 test datatable.427 {row tag indices newTag} {
-    list [catch {datatable1 row tag indices newTag} msg] $msg
+    list [catch {datatable2 row tag indices newTag} msg] $msg
 } {0 1}
 
 test datatable.428 {row tag range 1 3 midTag} {
-    list [catch {datatable1 row tag range 1 3 midTag} msg] $msg
+    list [catch {datatable2 row tag range 1 3 midTag} msg] $msg
 } {0 {}}
 
 test datatable.429 {row tag indices midTag} {
-    list [catch {datatable1 row tag indices midTag} msg] $msg
+    list [catch {datatable2 row tag indices midTag} msg] $msg
 } {0 {1 2 3}}
 
 test datatable.430 {row tag range 0 @end myTag} {
-    list [catch {datatable1 row tag range 0 @end myTag} msg] $msg
+    list [catch {datatable2 row tag range 0 @end myTag} msg] $msg
 } {0 {}}
 
 test datatable.431 {row tag indices myTag} {
-    list [catch {datatable1 row tag indices myTag} msg] $msg
-} {0 {0 1 2 3 4}}
+    list [catch {datatable2 row tag indices myTag} msg] $msg
+} {0 {0 1 2 3 4 5}}
 
 test datatable.432 {row tag range -1 0 myTag} {
-    list [catch {datatable1 row tag range -1 0 myTag} msg] $msg
-} {1 {unknown row specification "-1" in ::datatable1}}
+    list [catch {datatable2 row tag range -1 0 myTag} msg] $msg
+} {1 {unknown row specification "-1" in ::datatable2}}
 
 test datatable.433 {row tag range 0 -1 myTag} {
-    list [catch {datatable1 row tag range 0 -1 myTag} msg] $msg
-} {1 {unknown row specification "-1" in ::datatable1}}
+    list [catch {datatable2 row tag range 0 -1 myTag} msg] $msg
+} {1 {unknown row specification "-1" in ::datatable2}}
 
 test datatable.434 {row tag range 0 1000 myTag} {
-    list [catch {datatable1 row tag range 0 1000 myTag} msg] $msg
+    list [catch {datatable2 row tag range 0 1000 myTag} msg] $msg
 } {1 {bad row index "1000"}}
 
 test datatable.435 {row unset} {
-    list [catch {datatable1 row unset} msg] $msg
-} {1 {wrong # args: should be "datatable1 row unset rowName ?indices...?"}}
+    list [catch {datatable2 row unset} msg] $msg
+} {1 {wrong # args: should be "datatable2 row unset rowName ?indices...?"}}
 
 test datatable.436 {row unset 0 @all} {
-    list [catch {datatable1 row unset 0 @all} msg] $msg
+    list [catch {datatable2 row unset 0 @all} msg] $msg
 } {0 {}}
 
 test datatable.437 {row values 0} {
-    list [catch {datatable1 row values 0} msg] $msg
+    list [catch {datatable2 row values 0} msg] $msg
 } {0 {{} {} {} {} {} {}}}
 
 test datatable.438 {row get 0} {
-    list [catch {datatable1 row values 0} msg] $msg
+    list [catch {datatable2 row values 0} msg] $msg
 } {0 {{} {} {} {} {} {}}}
 
 test datatable.439 {dump } {
-    list [catch {datatable1 dump} msg] $msg
-} {0 {i 5 6 0 0
-c 0 c1 double {}
-c 1 c2 string {}
-c 2 c3 string {}
+    list [catch {
+	datatable2 dump -file x
+	datatable2 dump
+    } msg] $msg
+} {0 {i 6 6 0 0
+c 0 sameLabel double {}
+c 1 sameLabel string {}
+c 2 sameLabel double {}
 c 3 c4 string {}
 c 4 c5 string {}
 c 5 c6 string {}
-r 0 r62 {myTag}
-r 1 r63 {myTag midTag newTag}
-r 2 r64 {myTag midTag}
-r 3 r65 {myTag midTag}
-r 4 r66 {myTag}
-d 1 0 2.0
-d 2 0 3.0
-d 3 0 4.0
-d 4 0 -1
-d 1 1 2.1
-d 2 1 3.1
-d 3 1 4.1
-d 4 1 -2
-d 1 2 2.2
-d 2 2 3.2
-d 3 2 4.2
-d 4 2 5.2
-d 1 3 2.3
-d 2 3 3.3
-d 3 3 4.3
-d 4 3 5.3
-d 1 4 2.4
-d 2 4 3.4
-d 3 4 4.4
-d 4 4 5.4
-d 1 5 2.5
-d 2 5 3.5
-d 3 5 4.5
-d 4 5 5.5
+r 0 myLabel {myTag}
+r 1 myLabel {myTag midTag newTag}
+r 2 r3 {myTag midTag}
+r 3 r4 {myTag midTag}
+r 4 r5 {myTag}
+r 5 label-with-minus {myTag}
+d 5 0 -1
+d 1 1 1.0
+d 2 1 1.0
+d 3 1 1.0
+d 4 1 1.0
+d 5 1 -2
+d 1 2 2.0
+d 2 2 2.0
+d 3 2 2.0
+d 4 2 2.0
+d 5 2 2.0
+d 1 3 3.0
+d 2 3 3.0
+d 3 3 3.0
+d 4 3 3.0
+d 5 3 3.0
+d 1 4 4.0
+d 2 4 4.0
+d 3 4 4.0
+d 4 4 4.0
+d 5 4 4.0
+d 1 5 5.0
+d 2 5 5.0
+d 3 5 5.0
+d 4 5 5.0
+d 5 5 5.0
 }}
 
 test datatable.440 {export csv} {
-    list [catch {datatable1 export csv} msg] $msg
-} {0 {"c1","c2","c3","c4","c5","c6"
+    list [catch {datatable2 export csv} msg] $msg
+} {0 {"sameLabel","sameLabel","sameLabel","c4","c5","c6"
 ,,,,,
-2.0,"2.1","2.2","2.3","2.4","2.5"
-3.0,"3.1","3.2","3.3","3.4","3.5"
-4.0,"4.1","4.2","4.3","4.4","4.5"
--1,"-2","5.2","5.3","5.4","5.5"
+,"1.0",2.0,"3.0","4.0","5.0"
+,"1.0",2.0,"3.0","4.0","5.0"
+,"1.0",2.0,"3.0","4.0","5.0"
+,"1.0",2.0,"3.0","4.0","5.0"
+-1,"-2",2.0,"3.0","4.0","5.0"
 }}
 
 test datatable.441 {export xml} {
-    list [catch {datatable1 export xml} msg] $msg
+    list [catch {datatable2 export xml} msg] $msg
 } {0 {<root>
-  <row name="r62"/>
-  <row name="r63" c1="2.0" c2="2.1" c3="2.2" c4="2.3" c5="2.4" c6="2.5"/>
-  <row name="r64" c1="3.0" c2="3.1" c3="3.2" c4="3.3" c5="3.4" c6="3.5"/>
-  <row name="r65" c1="4.0" c2="4.1" c3="4.2" c4="4.3" c5="4.4" c6="4.5"/>
-  <row name="r66" c1="-1" c2="-2" c3="5.2" c4="5.3" c5="5.4" c6="5.5"/>
+  <row name="myLabel"/>
+  <row name="myLabel" sameLabel="1.0" sameLabel="2.0" c4="3.0" c5="4.0" c6="5.0"/>
+  <row name="r3" sameLabel="1.0" sameLabel="2.0" c4="3.0" c5="4.0" c6="5.0"/>
+  <row name="r4" sameLabel="1.0" sameLabel="2.0" c4="3.0" c5="4.0" c6="5.0"/>
+  <row name="r5" sameLabel="1.0" sameLabel="2.0" c4="3.0" c5="4.0" c6="5.0"/>
+  <row name="label-with-minus" sameLabel="-1" sameLabel="-2" sameLabel="2.0" c4="3.0" c5="4.0" c6="5.0"/>
 </root>
 }}
 
 test datatable.442 {dump} {
-    list [catch {datatable1 dump} msg] $msg
+    list [catch {datatable2 dump} msg] $msg
 } {0 {i 5 6 0 0
 c 0 c1 double {}
 c 1 c2 string {}
@@ -2487,75 +2534,75 @@ d 3 5 4.5
 d 4 5 5.5
 }}
 
-test datatable.443 {datatable1 row get 1 defValue} {
+test datatable.443 {datatable2 row get 1 defValue} {
     list [catch {
-	datatable1 emptyvalue defValue
-	set out [datatable1 row get 1]
-	datatable1 emptyvalue ""
+	datatable2 emptyvalue defValue
+	set out [datatable2 row get 1]
+	datatable2 emptyvalue ""
 	eval list $out
     } msg] $msg
 } {0 {0 2.0 1 2.1 2 2.2 3 2.3 4 2.4 5 2.5}}
 
-test datatable.444 {datatable1 row unset 1 @end} {
-    list [catch {datatable1 row unset 1 @end} msg] $msg
+test datatable.444 {datatable2 row unset 1 @end} {
+    list [catch {datatable2 row unset 1 @end} msg] $msg
 } {0 {}}
 
-test datatable.445 {datatable1 row extend 5 badArg } {
-    list [catch {datatable1 row extend 5 badArg} msg] $msg
+test datatable.445 {datatable2 row extend 5 badArg } {
+    list [catch {datatable2 row extend 5 badArg} msg] $msg
 } {1 {unknown switch "badArg"
 The following switches are available:
    -labels list}}
 
 
-test datatable.446 {datatable1 row extend} {
-    list [catch {datatable1 row extend} msg] $msg
-} {1 {wrong # args: should be "datatable1 row extend numRows ?switches?"}}
+test datatable.446 {datatable2 row extend} {
+    list [catch {datatable2 row extend} msg] $msg
+} {1 {wrong # args: should be "datatable2 row extend numRows ?switches?"}}
 
-test datatable.447 {datatable1 row extend 1 -labels myRow} {
-    list [catch {datatable1 row extend 1 -labels myRow} msg] $msg
+test datatable.447 {datatable2 row extend 1 -labels myRow} {
+    list [catch {datatable2 row extend 1 -labels myRow} msg] $msg
 } {0 5}
 
 if 0 {
-test datatable.448 {datatable1 row extend 10000000000 } {
-    list [catch {datatable1 row extend 10000000000} msg] $msg
+test datatable.448 {datatable2 row extend 10000000000 } {
+    list [catch {datatable2 row extend 10000000000} msg] $msg
 } {1 {can't extend table by 10000000000 rows: out of memory.}}
 }
 
-test datatable.449 {datatable1 row extend -10 } {
-    list [catch {datatable1 row extend -10} msg] $msg
+test datatable.449 {datatable2 row extend -10 } {
+    list [catch {datatable2 row extend -10} msg] $msg
 } {1 {bad value "-10": can't be negative}}
 
-test datatable.450 {datatable1 row extend 10 } {
-    list [catch {datatable1 row extend 10} msg] $msg
+test datatable.450 {datatable2 row extend 10 } {
+    list [catch {datatable2 row extend 10} msg] $msg
 } {0 {6 7 8 9 10 11 12 13 14 15}}
 
-test datatable.451 {datatable1 row names} {
-    list [catch {datatable1 row names} msg] $msg
+test datatable.451 {datatable2 row names} {
+    list [catch {datatable2 row names} msg] $msg
 } {0 {r62 r63 r64 r65 r66 myRow r68 r69 r70 r71 r72 r73 r74 r75 r76 r77}}
 
-test datatable.452 {datatable1 row delete 10 } {
-    list [catch {datatable1 row delete 10} msg] $msg
+test datatable.452 {datatable2 row delete 10 } {
+    list [catch {datatable2 row delete 10} msg] $msg
 } {0 {}}
 
-test datatable.453 {datatable1 row names} {
-    list [catch {datatable1 row names} msg] $msg
+test datatable.453 {datatable2 row names} {
+    list [catch {datatable2 row names} msg] $msg
 } {0 {r62 r63 r64 r65 r66 myRow r68 r69 r70 r71 r73 r74 r75 r76 r77}}
 
 
-test datatable.454 {datatable1 row delete 10 } {
-    list [catch {datatable1 row delete 10} msg] $msg
+test datatable.454 {datatable2 row delete 10 } {
+    list [catch {datatable2 row delete 10} msg] $msg
 } {0 {}}
 
-test datatable.455 {datatable1 numrows} {
-    list [catch {datatable1 numrows} msg] $msg
+test datatable.455 {datatable2 numrows} {
+    list [catch {datatable2 numrows} msg] $msg
 } {0 14}
 
-test datatable.456 {datatable1 row create} {
-    list [catch {datatable1 row create} msg] $msg
+test datatable.456 {datatable2 row create} {
+    list [catch {datatable2 row create} msg] $msg
 } {0 14}
 
-test datatable.457 {datatable1 row create -before 1 -badSwitch} {
-    list [catch {datatable1 row create -badSwitch} msg] $msg
+test datatable.457 {datatable2 row create -before 1 -badSwitch} {
+    list [catch {datatable2 row create -badSwitch} msg] $msg
 } {1 {unknown switch "-badSwitch"
 The following switches are available:
    -after rowName
@@ -2563,8 +2610,8 @@ The following switches are available:
    -label string
    -tags tagList}}
 
-test datatable.458 {datatable1 row create -badSwitch -before 1} {
-    list [catch {datatable1 row create -badSwitch} msg] $msg
+test datatable.458 {datatable2 row create -badSwitch -before 1} {
+    list [catch {datatable2 row create -badSwitch} msg] $msg
 } {1 {unknown switch "-badSwitch"
 The following switches are available:
    -after rowName
@@ -2572,8 +2619,8 @@ The following switches are available:
    -label string
    -tags tagList}}
 
-test datatable.459 {datatable1 row create -before 1 -badSwitch arg} {
-    list [catch {datatable1 row create -badSwitch arg} msg] $msg
+test datatable.459 {datatable2 row create -before 1 -badSwitch arg} {
+    list [catch {datatable2 row create -badSwitch arg} msg] $msg
 } {1 {unknown switch "-badSwitch"
 The following switches are available:
    -after rowName
@@ -2581,196 +2628,196 @@ The following switches are available:
    -label string
    -tags tagList}}
 
-test datatable.460 {datatable1 row create -before 1 -label one} {
-    list [catch {datatable1 row create -before 1 -label one} msg] $msg
+test datatable.460 {datatable2 row create -before 1 -label one} {
+    list [catch {datatable2 row create -before 1 -label one} msg] $msg
 } {0 1}
 
-test datatable.461 {datatable1 row create -before 2 -label two} {
-    list [catch {datatable1 row create -before 2 -label two} msg] $msg
+test datatable.461 {datatable2 row create -before 2 -label two} {
+    list [catch {datatable2 row create -before 2 -label two} msg] $msg
 } {0 2}
 
-test datatable.462 {datatable1 row create -after 3 -label three} {
-    list [catch {datatable1 row create -after 3 -label three} msg] $msg
+test datatable.462 {datatable2 row create -after 3 -label three} {
+    list [catch {datatable2 row create -after 3 -label three} msg] $msg
 } {0 4}
 
-test datatable.463 {datatable1 numrows} {
-    list [catch {datatable1 numrows} msg] $msg
+test datatable.463 {datatable2 numrows} {
+    list [catch {datatable2 numrows} msg] $msg
 } {0 18}
 
-test datatable.464 {datatable1 row names} {
-    list [catch {datatable1 row names} msg] $msg
+test datatable.464 {datatable2 row names} {
+    list [catch {datatable2 row names} msg] $msg
 } {0 {r62 one two r63 three r64 r65 r66 myRow r68 r69 r70 r71 r74 r75 r76 r77 r78}}
 
-test datatable.465 {datatable1 row index @end} {
-    list [catch {datatable1 row index @end} msg] $msg
+test datatable.465 {datatable2 row index @end} {
+    list [catch {datatable2 row index @end} msg] $msg
 } {0 17}
 
-test datatable.466 {datatable1 row names} {
-    list [catch {datatable1 row names} msg] $msg
+test datatable.466 {datatable2 row names} {
+    list [catch {datatable2 row names} msg] $msg
 } {0 {r62 one two r63 three r64 r65 r66 myRow r68 r69 r70 r71 r74 r75 r76 r77 r78}}
 
-test datatable.467 {datatable1 row create -after @end} {
-    list [catch {datatable1 row create -after @end} msg] $msg
+test datatable.467 {datatable2 row create -after @end} {
+    list [catch {datatable2 row create -after @end} msg] $msg
 } {0 18}
 
-test datatable.468 {datatable1 row create -after 1} {
-    list [catch {datatable1 row create -after 1} msg] $msg
+test datatable.468 {datatable2 row create -after 1} {
+    list [catch {datatable2 row create -after 1} msg] $msg
 } {0 2}
 
-test datatable.469 {datatable1 row create -label one} {
-    list [catch {datatable1 row create -label one} msg] $msg
+test datatable.469 {datatable2 row create -label one} {
+    list [catch {datatable2 row create -label one} msg] $msg
 } {0 20}
 
-test datatable.470 {datatable1 row create -label} {
-    list [catch {datatable1 row create -label} msg] $msg
+test datatable.470 {datatable2 row create -label} {
+    list [catch {datatable2 row create -label} msg] $msg
 } {1 {value for "-label" missing}}
 
-test datatable.471 {datatable1 row create -before 0} {
-    list [catch {datatable1 row create -before 0} msg] $msg
+test datatable.471 {datatable2 row create -before 0} {
+    list [catch {datatable2 row create -before 0} msg] $msg
 } {0 0}
 
-test datatable.472 {datatable1 numrows} {
-    list [catch {datatable1 numrows} msg] $msg
+test datatable.472 {datatable2 numrows} {
+    list [catch {datatable2 numrows} msg] $msg
 } {0 22}
 
-test datatable.473 {datatable1 row index fred} {
-    list [catch {datatable1 row index fred} msg] $msg
+test datatable.473 {datatable2 row index fred} {
+    list [catch {datatable2 row index fred} msg] $msg
 } {0 -1}
 
-test datatable.474 {datatable1 row index one} {
-    list [catch {datatable1 row index one} msg] $msg
+test datatable.474 {datatable2 row index one} {
+    list [catch {datatable2 row index one} msg] $msg
 } {1 {multiple rows specified by "one"}}
 
-test datatable.475 {datatable1 row indices one} {
-    list [catch {datatable1 row indices one} msg] [lsort $msg]
+test datatable.475 {datatable2 row indices one} {
+    list [catch {datatable2 row indices one} msg] [lsort $msg]
 } {0 {2 21}}
 
-test datatable.476 {datatable1 row index @end} {
-    list [catch {datatable1 row index @end} msg] $msg
+test datatable.476 {datatable2 row index @end} {
+    list [catch {datatable2 row index @end} msg] $msg
 } {0 21}
 
-test datatable.477 {datatable1 row create -after 40} {
-    list [catch {datatable1 row create -after 40} msg] $msg
+test datatable.477 {datatable2 row create -after 40} {
+    list [catch {datatable2 row create -after 40} msg] $msg
 } {1 {bad row index "40"}}
 
-test datatable.478 {datatable1 row create -tags {myTag1 myTag2}} {
+test datatable.478 {datatable2 row create -tags {myTag1 myTag2}} {
     list [catch {
-	datatable1 row create -tags {myTag1 myTag2}
+	datatable2 row create -tags {myTag1 myTag2}
     } msg] $msg
 } {0 22}
 
-test datatable.479 {datatable1 row create -after @end -tags {myTag1 myTag2}} {
+test datatable.479 {datatable2 row create -after @end -tags {myTag1 myTag2}} {
     list [catch {
-	datatable1 row create -after @end -tags {myTag1 myTag2} 
+	datatable2 row create -after @end -tags {myTag1 myTag2} 
     } msg] $msg
 } {0 23}
 
-test datatable.480 {datatable1 row tag indices myTag1 myTag2} {
+test datatable.480 {datatable2 row tag indices myTag1 myTag2} {
     list [catch {
-	datatable1 row tag indices myTag1 myTag2
+	datatable2 row tag indices myTag1 myTag2
     } msg] $msg
 } {0 {22 23}}
 
-test datatable.481 {datatable1 row tag indices myTag2 myTag1} {
+test datatable.481 {datatable2 row tag indices myTag2 myTag1} {
     list [catch {
-	datatable1 row tag indices myTag2 myTag1 
+	datatable2 row tag indices myTag2 myTag1 
     } msg] $msg
 } {0 {22 23}}
 
-test datatable.482 {datatable1 row move} {
-    list [catch {datatable1 row move} msg] $msg
-} {1 {wrong # args: should be "datatable1 row move destRow firstRow lastRow ?switches?"}}
+test datatable.482 {datatable2 row move} {
+    list [catch {datatable2 row move} msg] $msg
+} {1 {wrong # args: should be "datatable2 row move destRow firstRow lastRow ?switches?"}}
 
-test datatable.483 {datatable1 row move 0} {
-    list [catch {datatable1 row move 0} msg] $msg
-} {1 {wrong # args: should be "datatable1 row move destRow firstRow lastRow ?switches?"}}
+test datatable.483 {datatable2 row move 0} {
+    list [catch {datatable2 row move 0} msg] $msg
+} {1 {wrong # args: should be "datatable2 row move destRow firstRow lastRow ?switches?"}}
 
 # Source equals destination.
-test datatable.484 {datatable1 row move 0 0 0} {
-    list [catch {datatable1 row move 0 0 0} msg] $msg
+test datatable.484 {datatable2 row move 0 0 0} {
+    list [catch {datatable2 row move 0 0 0} msg] $msg
 } {1 {destination row "0" can't be in the range of rows to be moved.}}
 
-test datatable.485 {datatable1 row names} {
-    list [catch {datatable1 row names} msg] $msg
+test datatable.485 {datatable2 row names} {
+    list [catch {datatable2 row names} msg] $msg
 } {0 {r85 r62 one r83 two r63 three r64 r65 r66 myRow r68 r69 r70 r71 r74 r75 r76 r77 r78 r82 one r86 r87}}
 
-test datatable.486 {datatable1 row names} {
-    list [catch {datatable1 row names} msg] $msg
+test datatable.486 {datatable2 row names} {
+    list [catch {datatable2 row names} msg] $msg
 } {0 {r85 r62 one r83 two r63 three r64 r65 r66 myRow r68 r69 r70 r71 r74 r75 r76 r77 r78 r82 one r86 r87}}
 
-test datatable.487 {datatable1 row names} {
-    list [catch {datatable1 row names} msg] $msg
+test datatable.487 {datatable2 row names} {
+    list [catch {datatable2 row names} msg] $msg
 } {0 {r85 r62 one r83 two r63 three r64 r65 r66 myRow r68 r69 r70 r71 r74 r75 r76 r77 r78 r82 one r86 r87}}
 
 # Move 10 to 0. The row is labeled "myRow"
-test datatable.488 {datatable1 row move 0 10 10} {
-    list [catch {datatable1 row move 0 10 10} msg] $msg
+test datatable.488 {datatable2 row move 0 10 10} {
+    list [catch {datatable2 row move 0 10 10} msg] $msg
 } {0 {}}
 
-test datatable.489 {datatable1 row names} {
-    list [catch {datatable1 row names} msg] $msg
+test datatable.489 {datatable2 row names} {
+    list [catch {datatable2 row names} msg] $msg
 } {0 {myRow r85 r62 one r83 two r63 three r64 r65 r66 r68 r69 r70 r71 r74 r75 r76 r77 r78 r82 one r86 r87}}
 
 # Can't move all rows.
-test datatable.490 {datatable1 row move @all 10 10} {
-    list [catch {datatable1 row move @all 10 10} msg] $msg
+test datatable.490 {datatable2 row move @all 10 10} {
+    list [catch {datatable2 row move @all 10 10} msg] $msg
 } {1 {multiple rows specified by "all"}}
 
 # Move 10 to 0, 0 rows. Does nothing.
-test datatable.491 {datatable1 row move 1 10 0} {
+test datatable.491 {datatable2 row move 1 10 0} {
     list [catch { 
-	datatable1 row move 1 10 0
-	datatable1 row names
+	datatable2 row move 1 10 0
+	datatable2 row names
     } msg] $msg
 } {0 {myRow r85 r62 one r83 two r63 three r64 r65 r66 r68 r69 r70 r71 r74 r75 r76 r77 r78 r82 one r86 r87}}
 
-test datatable.492 {datatable1 row names} {
-    list [catch {datatable1 row names} msg] $msg
+test datatable.492 {datatable2 row names} {
+    list [catch {datatable2 row names} msg] $msg
 } {0 {myRow r85 r62 one r83 two r63 three r64 r65 r66 r68 r69 r70 r71 r74 r75 r76 r77 r78 r82 one r86 r87}}
 
 
 # Move 1 to 1. Does nothing.
-test datatable.493 {datatable1 row move 2 1 1} {
+test datatable.493 {datatable2 row move 2 1 1} {
     list [catch { 
-	datatable1 row move 2 1 1
-	datatable1 row names
+	datatable2 row move 2 1 1
+	datatable2 row names
     } msg] $msg
 } {0 {myRow r85 r62 one r83 two r63 three r64 r65 r66 r68 r69 r70 r71 r74 r75 r76 r77 r78 r82 one r86 r87}}
 
 # Move 1 to 10 (1 row)
-test datatable.494 {datatable1 row move 10 1 1} {
+test datatable.494 {datatable2 row move 10 1 1} {
     list [catch { 
-	datatable1 row move 10 1 1 -after
-	datatable1 row names
+	datatable2 row move 10 1 1 -after
+	datatable2 row names
     } msg] $msg
 } {0 {myRow r62 one r83 two r63 three r64 r65 r66 r85 r68 r69 r70 r71 r74 r75 r76 r77 r78 r82 one r86 r87}}
 
-test datatable.495 {datatable1 row labels} {
+test datatable.495 {datatable2 row labels} {
     list [catch {
-	datatable1 numrows 10
-	datatable1 row labels { r1 r2 r3 r4 r5 r6 r7 r8 r9 r10 }
+	datatable2 numrows 10
+	datatable2 row labels { r1 r2 r3 r4 r5 r6 r7 r8 r9 r10 }
     } msg] $msg
 } {0 {}}
 
 # Move 1 to 2 (1 row)
-test datatable.495 {datatable1 row move 7 0 6} {
+test datatable.495 {datatable2 row move 7 0 6} {
     list [catch {
-	datatable1 row move 7 0 6 -after
-	datatable1 row names
+	datatable2 row move 7 0 6 -after
+	datatable2 row names
     } msg] $msg
 } {0 {r8 r1 r2 r3 r4 r5 r6 r7 r9 r10}}
 
 # Move 1 to 10 (5 rows)
-test datatable.496 {datatable1 row move 9 1 5} {
+test datatable.496 {datatable2 row move 9 1 5} {
     list [catch {
-	datatable1 row labels { r1 r2 r3 r4 r5 r6 r7 r8 r9 r10 }
-	datatable1 row move 9 1 5
-	datatable1 row names
+	datatable2 row labels { r1 r2 r3 r4 r5 r6 r7 r8 r9 r10 }
+	datatable2 row move 9 1 5
+	datatable2 row names
     } msg] $msg
 } {0 {r1 r7 r8 r9 r2 r3 r4 r5 r6 r10}}
 
 test datatable.497 {export csv} {
-    list [catch {datatable1 export csv} msg] $msg
+    list [catch {datatable2 export csv} msg] $msg
 } {0 {"c1","c2","c3","c4","c5","c6"
 ,,,,,
 ,,,,,
@@ -2798,211 +2845,211 @@ test datatable.497 {export csv} {
 ,,,,,
 }}
 
-test datatable.498 {datatable1 row move 0 2 2} {
-    list [catch {datatable1 row move 0 2 2} msg] $msg
+test datatable.498 {datatable2 row move 0 2 2} {
+    list [catch {datatable2 row move 0 2 2} msg] $msg
 } {0 {}}
 
-test datatable.499 {datatable1 row move 1 17 17 } {
-    list [catch {datatable1 row move 1 17 17} msg] $msg
+test datatable.499 {datatable2 row move 1 17 17 } {
+    list [catch {datatable2 row move 1 17 17} msg] $msg
 } {0 {}}
 
-test datatable.500 {datatable1 trace row} {
-    list [catch {datatable1 trace row} msg] $msg
-} {1 {wrong # args: should be "datatable1 trace row rowName how command"}}
+test datatable.500 {datatable2 trace row} {
+    list [catch {datatable2 trace row} msg] $msg
+} {1 {wrong # args: should be "datatable2 trace row rowName how command"}}
 
-test datatable.501 {datatable1 trace row @all} {
-    list [catch {datatable1 trace row @all} msg] $msg
-} {1 {wrong # args: should be "datatable1 trace row rowName how command"}}
+test datatable.501 {datatable2 trace row @all} {
+    list [catch {datatable2 trace row @all} msg] $msg
+} {1 {wrong # args: should be "datatable2 trace row rowName how command"}}
     
-test datatable.502 {datatable1 trace row @end} {
-    list [catch {datatable1 trace row @end} msg] $msg
-} {1 {wrong # args: should be "datatable1 trace row rowName how command"}}
+test datatable.502 {datatable2 trace row @end} {
+    list [catch {datatable2 trace row @end} msg] $msg
+} {1 {wrong # args: should be "datatable2 trace row rowName how command"}}
 
-test datatable.503 {datatable1 trace row 1} {
-    list [catch {datatable1 trace row 1} msg] $msg
-} {1 {wrong # args: should be "datatable1 trace row rowName how command"}}
+test datatable.503 {datatable2 trace row 1} {
+    list [catch {datatable2 trace row 1} msg] $msg
+} {1 {wrong # args: should be "datatable2 trace row rowName how command"}}
 
-test datatable.504 {datatable1 trace row 1 rwuc} {
-    list [catch {datatable1 trace row 1 rwuc} msg] $msg
-} {1 {wrong # args: should be "datatable1 trace row rowName how command"}}
+test datatable.504 {datatable2 trace row 1 rwuc} {
+    list [catch {datatable2 trace row 1 rwuc} msg] $msg
+} {1 {wrong # args: should be "datatable2 trace row rowName how command"}}
 
-test datatable.505 {datatable1 trace row @all rwuc} {
-    list [catch {datatable1 trace row @all rwuc} msg] $msg
-} {1 {wrong # args: should be "datatable1 trace row rowName how command"}}
+test datatable.505 {datatable2 trace row @all rwuc} {
+    list [catch {datatable2 trace row @all rwuc} msg] $msg
+} {1 {wrong # args: should be "datatable2 trace row rowName how command"}}
 
-test datatable.506 {datatable1 trace names} {
-    list [catch {datatable1 trace names} msg] $msg
+test datatable.506 {datatable2 trace names} {
+    list [catch {datatable2 trace names} msg] $msg
 } {0 {}}
 
 proc Doit { args } { 
     global mylist; lappend mylist $args 
 }
 
-test datatable.507 {datatable1 trace row @all rwuc Doit} {
-    list [catch {datatable1 trace row @all rwuc Doit} msg] $msg
+test datatable.507 {datatable2 trace row @all rwuc Doit} {
+    list [catch {datatable2 trace row @all rwuc Doit} msg] $msg
 } {0 trace1}
 
-test datatable.508 {datatable1 trace names} {
-    list [catch {datatable1 trace names} msg] $msg
+test datatable.508 {datatable2 trace names} {
+    list [catch {datatable2 trace names} msg] $msg
 } {0 trace1}
 
 
-test datatable.509 {datatable1 trace info trace1} {
-    list [catch {datatable1 trace info trace1} msg] $msg
-} {0 {name trace1 row all flags rwuc command {Doit ::datatable1}}}
+test datatable.509 {datatable2 trace info trace1} {
+    list [catch {datatable2 trace info trace1} msg] $msg
+} {0 {name trace1 row all flags rwuc command {Doit ::datatable2}}}
 
 test datatable.510 {test create trace} {
     list [catch {
 	set mylist {}
-	datatable1 set @all 1 20
+	datatable2 set @all 1 20
 	set mylist
     } msg] $msg
-} {0 {{::datatable1 0 1 wc} {::datatable1 1 1 wc} {::datatable1 2 1 w} {::datatable1 3 1 w} {::datatable1 4 1 wc} {::datatable1 5 1 wc} {::datatable1 6 1 wc} {::datatable1 7 1 wc} {::datatable1 8 1 wc} {::datatable1 9 1 wc} {::datatable1 10 1 wc} {::datatable1 11 1 wc} {::datatable1 12 1 wc} {::datatable1 13 1 w} {::datatable1 14 1 wc} {::datatable1 15 1 wc} {::datatable1 16 1 wc} {::datatable1 17 1 w} {::datatable1 18 1 wc} {::datatable1 19 1 wc} {::datatable1 20 1 wc} {::datatable1 21 1 wc} {::datatable1 22 1 wc} {::datatable1 23 1 wc}}}
+} {0 {{::datatable2 0 1 wc} {::datatable2 1 1 wc} {::datatable2 2 1 w} {::datatable2 3 1 w} {::datatable2 4 1 wc} {::datatable2 5 1 wc} {::datatable2 6 1 wc} {::datatable2 7 1 wc} {::datatable2 8 1 wc} {::datatable2 9 1 wc} {::datatable2 10 1 wc} {::datatable2 11 1 wc} {::datatable2 12 1 wc} {::datatable2 13 1 w} {::datatable2 14 1 wc} {::datatable2 15 1 wc} {::datatable2 16 1 wc} {::datatable2 17 1 w} {::datatable2 18 1 wc} {::datatable2 19 1 wc} {::datatable2 20 1 wc} {::datatable2 21 1 wc} {::datatable2 22 1 wc} {::datatable2 23 1 wc}}}
 
 test datatable.511 {test read trace} {
     list [catch {
 	set mylist {}
-	datatable1 row get 1
+	datatable2 row get 1
 	set mylist
 	} msg] $msg
-} {0 {{::datatable1 1 0 r} {::datatable1 1 1 r} {::datatable1 1 2 r} {::datatable1 1 3 r} {::datatable1 1 4 r} {::datatable1 1 5 r}}}
+} {0 {{::datatable2 1 0 r} {::datatable2 1 1 r} {::datatable2 1 2 r} {::datatable2 1 3 r} {::datatable2 1 4 r} {::datatable2 1 5 r}}}
 
 test datatable.512 {test write trace} {
     list [catch {
 	set mylist {}
-	datatable1 row values 1 {101 102 103 104 105}
+	datatable2 row values 1 {101 102 103 104 105}
 	set mylist
 	} msg] $msg
-} {0 {{::datatable1 1 0 wc} {::datatable1 1 1 w} {::datatable1 1 2 wc} {::datatable1 1 3 wc} {::datatable1 1 4 wc}}}
+} {0 {{::datatable2 1 0 wc} {::datatable2 1 1 w} {::datatable2 1 2 wc} {::datatable2 1 3 wc} {::datatable2 1 4 wc}}}
 
 test datatable.513 {test unset trace} {
     list [catch {
 	set mylist {}
-	datatable1 row unset 1 @all
+	datatable2 row unset 1 @all
 	set mylist
 	} msg] $msg
-} {0 {{::datatable1 1 0 u} {::datatable1 1 1 u} {::datatable1 1 2 u} {::datatable1 1 3 u} {::datatable1 1 4 u}}}
+} {0 {{::datatable2 1 0 u} {::datatable2 1 1 u} {::datatable2 1 2 u} {::datatable2 1 3 u} {::datatable2 1 4 u}}}
 
-test datatable.514 {datatable1 trace delete} {
-    list [catch {datatable1 trace delete} msg] $msg
+test datatable.514 {datatable2 trace delete} {
+    list [catch {datatable2 trace delete} msg] $msg
 } {0 {}}
 
 #---------------------
 
-test datatable.515 {datatable1 trace} {
-    list [catch {datatable1 trace} msg] $msg
+test datatable.515 {datatable2 trace} {
+    list [catch {datatable2 trace} msg] $msg
 } {1 {wrong # args: should be one of...
-  datatable1 trace cell rowName columnName how command
-  datatable1 trace column columnName how command
-  datatable1 trace delete ?traceName ...?
-  datatable1 trace info traceName
-  datatable1 trace names ?pattern ...?
-  datatable1 trace row rowName how command}}
+  datatable2 trace cell rowName colName how command
+  datatable2 trace column colName how command
+  datatable2 trace delete ?traceName ...?
+  datatable2 trace info traceName
+  datatable2 trace names ?pattern ...?
+  datatable2 trace row rowName how command}}
 
-test datatable.516 {datatable1 trace cell} {
-    list [catch {datatable1 trace cell} msg] $msg
-} {1 {wrong # args: should be "datatable1 trace cell rowName columnName how command"}}
+test datatable.516 {datatable2 trace cell} {
+    list [catch {datatable2 trace cell} msg] $msg
+} {1 {wrong # args: should be "datatable2 trace cell rowName colName how command"}}
 
-test datatable.517 {datatable1 trace cell 1} {
-    list [catch {datatable1 trace cell 1} msg] $msg
-} {1 {wrong # args: should be "datatable1 trace cell rowName columnName how command"}}
+test datatable.517 {datatable2 trace cell 1} {
+    list [catch {datatable2 trace cell 1} msg] $msg
+} {1 {wrong # args: should be "datatable2 trace cell rowName colName how command"}}
 
-test datatable.518 {datatable1 trace cell 1 1 } {
-    list [catch {datatable1 trace cell 1 1 } msg] $msg
-} {1 {wrong # args: should be "datatable1 trace cell rowName columnName how command"}}
+test datatable.518 {datatable2 trace cell 1 1 } {
+    list [catch {datatable2 trace cell 1 1 } msg] $msg
+} {1 {wrong # args: should be "datatable2 trace cell rowName colName how command"}}
 
-test datatable.519 {datatable1 trace cell 1 1 rwuc} {
-    list [catch {datatable1 trace cell 1 1 rwuc} msg] $msg
-} {1 {wrong # args: should be "datatable1 trace cell rowName columnName how command"}}
+test datatable.519 {datatable2 trace cell 1 1 rwuc} {
+    list [catch {datatable2 trace cell 1 1 rwuc} msg] $msg
+} {1 {wrong # args: should be "datatable2 trace cell rowName colName how command"}}
 
 proc Doit args { global mylist; lappend mylist $args }
 
-test datatable.520 {datatable1 trace names} {
-    list [catch {datatable1 trace names} msg] $msg
+test datatable.520 {datatable2 trace names} {
+    list [catch {datatable2 trace names} msg] $msg
 } {0 trace1}
 
-test datatable.521 {datatable1 trace cell 1 1 rwuc Doit} {
-    list [catch {datatable1 trace cell 1 1 rwuc Doit} msg] $msg
+test datatable.521 {datatable2 trace cell 1 1 rwuc Doit} {
+    list [catch {datatable2 trace cell 1 1 rwuc Doit} msg] $msg
 } {0 trace2}
 
-test datatable.522 {datatable1 trace names} {
-    list [catch {datatable1 trace names} msg] $msg
+test datatable.522 {datatable2 trace names} {
+    list [catch {datatable2 trace names} msg] $msg
 } {0 {trace1 trace2}}
 
-test datatable.523 {datatable1 trace info trace1} {
-    list [catch {datatable1 trace info trace1} msg] $msg
-} {0 {name trace1 row all flags rwuc command {Doit ::datatable1}}}
+test datatable.523 {datatable2 trace info trace1} {
+    list [catch {datatable2 trace info trace1} msg] $msg
+} {0 {name trace1 row all flags rwuc command {Doit ::datatable2}}}
 
 test datatable.524 {test create trace} {
     list [catch {
 	set mylist {}
-	datatable1 set 1 1 "newValue"
+	datatable2 set 1 1 "newValue"
 	set mylist
 	} msg] $msg
-} {0 {{::datatable1 1 1 wc} {::datatable1 1 1 wc}}}
+} {0 {{::datatable2 1 1 wc} {::datatable2 1 1 wc}}}
 
 test datatable.525 {test read trace} {
     list [catch {
 	set mylist {}
-	datatable1 get 1 1
+	datatable2 get 1 1
 	set mylist
 	} msg] $msg
-} {0 {{::datatable1 1 1 r} {::datatable1 1 1 r}}}
+} {0 {{::datatable2 1 1 r} {::datatable2 1 1 r}}}
 
 test datatable.526 {test write trace} {
     list [catch {
 	set mylist {}
-	datatable1 column values 1 { a b c e d }
+	datatable2 column values 1 { a b c e d }
 	set mylist
 	} msg] $msg
-} {0 {{::datatable1 0 1 w} {::datatable1 1 1 w} {::datatable1 1 1 w} {::datatable1 2 1 w} {::datatable1 3 1 w} {::datatable1 4 1 w}}}
+} {0 {{::datatable2 0 1 w} {::datatable2 1 1 w} {::datatable2 1 1 w} {::datatable2 2 1 w} {::datatable2 3 1 w} {::datatable2 4 1 w}}}
 
 test datatable.527 {trace delete trace1} {
-    list [catch {datatable1 trace delete trace1} msg] $msg
+    list [catch {datatable2 trace delete trace1} msg] $msg
 } {0 {}}
 
 test datatable.528 {test write trace} {
     list [catch {
 	set mylist {}
-	datatable1 row values 1 { 1.01 2.02 3.03 4.04 5.05 }
+	datatable2 row values 1 { 1.01 2.02 3.03 4.04 5.05 }
 	set mylist
 	} msg] $msg
-} {0 {{::datatable1 1 1 w}}}
+} {0 {{::datatable2 1 1 w}}}
 
 test datatable.529 {test write trace} {
     list [catch {
 	set mylist {}
-	datatable1 set 1 1 "nextValue"
+	datatable2 set 1 1 "nextValue"
 	set mylist
 	} msg] $msg
-} {0 {{::datatable1 1 1 w}}}
+} {0 {{::datatable2 1 1 w}}}
 
 test datatable.530 {test unset trace} {
     list [catch {
 	set mylist {}
-	datatable1 unset 1 1
+	datatable2 unset 1 1
 	set mylist
 	} msg] $msg
-} {0 {{::datatable1 1 1 u}}}
+} {0 {{::datatable2 1 1 u}}}
 
-test datatable.531 {datatable1 trace delete} {
-    list [catch {datatable1 trace delete} msg] $msg
+test datatable.531 {datatable2 trace delete} {
+    list [catch {datatable2 trace delete} msg] $msg
 } {0 {}}
 
-test datatable.532 {datatable1 trace delete badId} {
-    list [catch {datatable1 trace delete badId} msg] $msg
+test datatable.532 {datatable2 trace delete badId} {
+    list [catch {datatable2 trace delete badId} msg] $msg
 } {1 {unknown trace "badId"}}
 
-test datatable.533 {datatable1 trace names} {
-    list [catch {datatable1 trace names} msg] $msg
+test datatable.533 {datatable2 trace names} {
+    list [catch {datatable2 trace names} msg] $msg
 } {0 trace2}
 
-test datatable.534 {datatable1 trace names trace*} {
-    list [catch {datatable1 trace names trace*} msg] $msg
+test datatable.534 {datatable2 trace names trace*} {
+    list [catch {datatable2 trace names trace*} msg] $msg
 } {0 trace2}
 
-test datatable.535 {datatable1 trace delete trace2} {
-    list [catch {datatable1 trace delete trace2} msg] $msg
+test datatable.535 {datatable2 trace delete trace2} {
+    list [catch {datatable2 trace delete trace2} msg] $msg
 } {0 {}}
 
 test datatable.536 {test create trace} {
@@ -3118,8 +3165,8 @@ test datatable.550 {datatable0 restore} {
     list [catch {datatable0 restore} msg] $msg
 } {1 {must set either -file and -data switch.}}
 
-test datatable.551 {datatable1 dump} {
-    list [catch {datatable1 dump} msg] $msg
+test datatable.551 {datatable2 dump} {
+    list [catch {datatable2 dump} msg] $msg
 } {0 {i 24 6 0 0
 c 0 c1 double {}
 c 1 c2 string {}

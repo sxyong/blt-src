@@ -1,7 +1,7 @@
 #!../src/bltwish
 
+package require Tk
 package require BLT
-source scripts/demo.tcl
 
 set normalBg [blt::background create stripe -oncolor grey95 -offcolor grey90]
 set activeBg [blt::background create stripe -oncolor grey90 -offcolor grey85]

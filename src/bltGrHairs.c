@@ -44,7 +44,9 @@
 #include "bltChain.h"
 #include "bltOp.h"
 #include "bltBind.h"
+#include "bltPdf.h"
 #include "bltPs.h"
+#include "bltSvg.h"
 #include "bltBg.h"
 #include "bltPicture.h"
 #include "bltGraph.h"
@@ -132,13 +134,13 @@ static int
 ObjToPosition(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
            Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
 {
-    Crosshairs *chPtr = (Crosshairs *)widgRec;
+    Crosshairs *crossPtr = (Crosshairs *)widgRec;
     int x, y;
 
     if (Blt_GetXY(interp, tkwin, Tcl_GetString(objPtr), &x, &y) != TCL_OK) {
         return TCL_ERROR;
     }
-    chPtr->x = x, chPtr->y = y;
+    crossPtr->x = x, crossPtr->y = y;
     return TCL_OK;
 }
 
@@ -159,21 +161,23 @@ static Tcl_Obj *
 PositionToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
            char *widgRec, int offset, int flags) 
 {
-    Crosshairs *chPtr = (Crosshairs *)widgRec;
+    Crosshairs *crossPtr = (Crosshairs *)widgRec;
     char string[200];
     
-    Blt_FmtString(string, 200, "@%d,%d", chPtr->x, chPtr->y);
+    Blt_FmtString(string, 200, "@%d,%d", crossPtr->x, crossPtr->y);
     return Tcl_NewStringObj(string, -1);
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * TurnOffHairs --
+ * TurnOffCrosshairs --
  *
  *      XOR's the existing line segments (representing the crosshairs),
  *      thereby erasing them.  The internal state of the crosshairs is
  *      tracked.
+ *      
+ *      Draw the hairs with an XOR gc.
  *
  * Results:
  *      None
@@ -184,19 +188,21 @@ PositionToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
  *---------------------------------------------------------------------------
  */
 static void
-TurnOffHairs(Tk_Window tkwin, Crosshairs *chPtr)
+TurnOffCrosshairs(Graph *graphPtr)
 {
-    if (Tk_IsMapped(tkwin) && (chPtr->flags & ACTIVE)) {
-        XDrawSegments(Tk_Display(tkwin), Tk_WindowId(tkwin), chPtr->gc,
-            chPtr->segArr, 2);
-        chPtr->flags &= ~ACTIVE;
+    Crosshairs *crossPtr = graphPtr->crosshairs;
+
+    if (Tk_IsMapped(graphPtr->tkwin) && (crossPtr->flags & ACTIVE)) {
+        XDrawSegments(graphPtr->display, Tk_WindowId(graphPtr->tkwin),
+                crossPtr->gc, crossPtr->segArr, 2);
+        crossPtr->flags &= ~ACTIVE;
     }
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * TurnOnHairs --
+ * TurnOnCrosshairs --
  *
  *      Draws (by XORing) new line segments, creating the effect of
  *      crosshairs. The internal state of the crosshairs is tracked.
@@ -210,15 +216,17 @@ TurnOffHairs(Tk_Window tkwin, Crosshairs *chPtr)
  *---------------------------------------------------------------------------
  */
 static void
-TurnOnHairs(Graph *graphPtr, Crosshairs *chPtr)
+TurnOnCrosshairs(Graph *graphPtr)
 {
-    if (Tk_IsMapped(graphPtr->tkwin) && ((chPtr->flags & ACTIVE) == 0)) {
-        if (!PointInGraph(graphPtr, chPtr->x, chPtr->y)) {
+    Crosshairs *crossPtr = graphPtr->crosshairs;
+
+    if (Tk_IsMapped(graphPtr->tkwin) && ((crossPtr->flags & ACTIVE) == 0)) {
+        if (!PointInGraph(graphPtr, crossPtr->x, crossPtr->y)) {
             return;             /* Coordinates are off the graph */
         }
         XDrawSegments(graphPtr->display, Tk_WindowId(graphPtr->tkwin),
-            chPtr->gc, chPtr->segArr, 2);
-        chPtr->flags |= ACTIVE;
+            crossPtr->gc, crossPtr->segArr, 2);
+        crossPtr->flags |= ACTIVE;
     }
 }
 
@@ -240,73 +248,77 @@ TurnOnHairs(Graph *graphPtr, Crosshairs *chPtr)
  *---------------------------------------------------------------------------
  */
 void
-Blt_ConfigureCrosshairs(Graph *graphPtr)
+Blt_Graph_ConfigureCrosshairs(Graph *graphPtr)
 {
     XGCValues gcValues;
     unsigned long gcMask;
     GC newGC;
-    unsigned long int pixel;
-    Crosshairs *chPtr = graphPtr->crosshairs;
-
+    unsigned long int fgPixel, bgPixel;
+    Crosshairs *crossPtr = graphPtr->crosshairs;
+    Drawable drawable;
+    
     /*
      * Turn off the crosshairs temporarily. This is in case the new
      * configuration changes the size, style, or position of the lines.
      */
-    TurnOffHairs(graphPtr->tkwin, chPtr);
-    gcValues.function = GXxor;
-
+    drawable = Tk_WindowId(graphPtr->tkwin);
+    if ((drawable != None) && (crossPtr->gc != NULL)) {
+        TurnOffCrosshairs(graphPtr);
+    }
     if (graphPtr->plotBg == NULL) {
         /* The graph's color option may not have been set yet */
-        pixel = WhitePixelOfScreen(Tk_Screen(graphPtr->tkwin));
+        bgPixel = WhitePixelOfScreen(Tk_Screen(graphPtr->tkwin));
     } else {
-        pixel = Blt_Bg_BorderColor(graphPtr->plotBg)->pixel;
+        bgPixel = Blt_Bg_BorderColor(graphPtr->plotBg)->pixel;
     }
-    gcValues.background = pixel;
-    gcValues.foreground = (pixel ^ chPtr->colorPtr->pixel);
-
-    gcValues.line_width = LineWidth(chPtr->lineWidth);
-    gcMask = (GCForeground | GCBackground | GCFunction | GCLineWidth);
-    if (LineIsDashed(chPtr->dashes)) {
-        gcValues.line_style = LineOnOffDash;
+    fgPixel = crossPtr->colorPtr->pixel;
+    gcMask = (GCForeground | GCFunction | GCBackground | GCLineWidth);
+    gcValues.line_width = LineWidth(crossPtr->lineWidth);
+    gcMask |= GCFunction;
+    gcValues.function = GXxor;
+    gcValues.background = bgPixel;
+    gcValues.foreground = fgPixel ^ bgPixel;
+    if (LineIsDashed(crossPtr->dashes)) {
         gcMask |= GCLineStyle;
+        gcValues.line_style = LineOnOffDash;
     }
     newGC = Blt_GetPrivateGC(graphPtr->tkwin, gcMask, &gcValues);
-    if (LineIsDashed(chPtr->dashes)) {
-        Blt_SetDashes(graphPtr->display, newGC, &chPtr->dashes);
+    if (LineIsDashed(crossPtr->dashes)) {
+        Blt_SetDashes(graphPtr->display, newGC, &crossPtr->dashes);
     }
-    if (chPtr->gc != NULL) {
-        Blt_FreePrivateGC(graphPtr->display, chPtr->gc);
+    if (crossPtr->gc != NULL) {
+        Blt_FreePrivateGC(graphPtr->display, crossPtr->gc);
     }
-    chPtr->gc = newGC;
+    crossPtr->gc = newGC;
 
     /*
      * Are the new coordinates on the graph?
      */
-    chPtr->segArr[0].x2 = chPtr->segArr[0].x1 = chPtr->x;
-    chPtr->segArr[0].y1 = graphPtr->y2;
-    chPtr->segArr[0].y2 = graphPtr->y1;
-    chPtr->segArr[1].y2 = chPtr->segArr[1].y1 = chPtr->y;
-    chPtr->segArr[1].x1 = graphPtr->x1;
-    chPtr->segArr[1].x2 = graphPtr->x2;
+    crossPtr->segArr[0].x2 = crossPtr->segArr[0].x1 = crossPtr->x;
+    crossPtr->segArr[0].y1 = graphPtr->y2;
+    crossPtr->segArr[0].y2 = graphPtr->y1;
+    crossPtr->segArr[1].y2 = crossPtr->segArr[1].y1 = crossPtr->y;
+    crossPtr->segArr[1].x1 = graphPtr->x1;
+    crossPtr->segArr[1].x2 = graphPtr->x2;
 
-    if ((chPtr->flags & HIDDEN) == 0) {
-        TurnOnHairs(graphPtr, chPtr);
+    if ((crossPtr->flags & HIDDEN) == 0) {
+        TurnOnCrosshairs(graphPtr);
     }
 }
 
 void
-Blt_EnableCrosshairs(Graph *graphPtr)
+Blt_Graph_EnableCrosshairs(Graph *graphPtr)
 {
     if ((graphPtr->crosshairs->flags & HIDDEN) == 0) {
-        TurnOnHairs(graphPtr, graphPtr->crosshairs);
+        TurnOnCrosshairs(graphPtr);
     }
 }
 
 void
-Blt_DisableCrosshairs(Graph *graphPtr)
+Blt_Graph_DisableCrosshairs(Graph *graphPtr)
 {
     if ((graphPtr->crosshairs->flags & HIDDEN) == 0) {
-        TurnOffHairs(graphPtr->tkwin, graphPtr->crosshairs);
+        TurnOffCrosshairs(graphPtr);
     }
 }
 
@@ -323,20 +335,20 @@ Blt_DisableCrosshairs(Graph *graphPtr)
  *---------------------------------------------------------------------------
  */
 void
-Blt_UpdateCrosshairs(Graph *graphPtr)
+Blt_Graph_UpdateCrosshairs(Graph *graphPtr)
 {
-    Crosshairs *chPtr = graphPtr->crosshairs;
+    Crosshairs *crossPtr = graphPtr->crosshairs;
 
-    chPtr->segArr[0].y1 = graphPtr->y2;
-    chPtr->segArr[0].y2 = graphPtr->y1;
-    chPtr->segArr[1].x1 = graphPtr->x1;
-    chPtr->segArr[1].x2 = graphPtr->x2;
+    crossPtr->segArr[0].y1 = graphPtr->y2;
+    crossPtr->segArr[0].y2 = graphPtr->y1;
+    crossPtr->segArr[1].x1 = graphPtr->x1;
+    crossPtr->segArr[1].x2 = graphPtr->x2;
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_DestroyCrosshairs --
+ * Blt_Graph_DestroyCrosshairs --
  *
  * Results:
  *      None
@@ -347,23 +359,23 @@ Blt_UpdateCrosshairs(Graph *graphPtr)
  *---------------------------------------------------------------------------
  */
 void
-Blt_DestroyCrosshairs(Graph *graphPtr)
+Blt_Graph_DestroyCrosshairs(Graph *graphPtr)
 {
     if (graphPtr->crosshairs != NULL) {
-        Crosshairs *chPtr = graphPtr->crosshairs;
+        Crosshairs *crossPtr = graphPtr->crosshairs;
 
-        Blt_FreeOptions(configSpecs, (char *)chPtr, graphPtr->display, 0);
-        if (chPtr->gc != NULL) {
-            Blt_FreePrivateGC(graphPtr->display, chPtr->gc);
+        Blt_FreeOptions(configSpecs, (char *)crossPtr, graphPtr->display, 0);
+        if (crossPtr->gc != NULL) {
+            Blt_FreePrivateGC(graphPtr->display, crossPtr->gc);
         }
-        Blt_Free(chPtr);
+        Blt_Free(crossPtr);
     }
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_CreateCrosshairs --
+ * Blt_Graph_CreateCrosshairs --
  *
  *      Creates and initializes a new crosshair structure.
  *
@@ -377,18 +389,19 @@ Blt_DestroyCrosshairs(Graph *graphPtr)
  *---------------------------------------------------------------------------
  */
 int
-Blt_CreateCrosshairs(Graph *graphPtr)
+Blt_Graph_CreateCrosshairs(Graph *graphPtr)
 {
-    Crosshairs *chPtr;
+    Crosshairs *crossPtr;
 
-    chPtr = Blt_AssertCalloc(1, sizeof(Crosshairs));
-    chPtr->flags = HIDDEN;
-    chPtr->x = chPtr->y = -1;
-    graphPtr->crosshairs = chPtr;
+    crossPtr = Blt_AssertCalloc(1, sizeof(Crosshairs));
+    crossPtr->flags = HIDDEN;
+    crossPtr->x = crossPtr->y = -1;
+    crossPtr->lineWidth = 0;
+    graphPtr->crosshairs = crossPtr;
 
     if (Blt_ConfigureComponentFromObj(graphPtr->interp, graphPtr->tkwin,
             "crosshairs", "Crosshairs", configSpecs, 0, (Tcl_Obj **)NULL,
-            (char *)chPtr, 0) != TCL_OK) {
+            (char *)crossPtr, 0) != TCL_OK) {
         return TCL_ERROR;
     }
     return TCL_OK;
@@ -413,10 +426,10 @@ CgetOp(ClientData clientData, Tcl_Interp *interp, int objc,
        Tcl_Obj *const *objv)
 {
     Graph *graphPtr = clientData;
-    Crosshairs *chPtr = graphPtr->crosshairs;
+    Crosshairs *crossPtr = graphPtr->crosshairs;
 
     return Blt_ConfigureValueFromObj(interp, graphPtr->tkwin, configSpecs,
-            (char *)chPtr, objv[3], 0);
+            (char *)crossPtr, objv[3], 0);
 }
 
 /*
@@ -440,20 +453,20 @@ ConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
             Tcl_Obj *const *objv)
 {
     Graph *graphPtr = clientData;
-    Crosshairs *chPtr = graphPtr->crosshairs;
+    Crosshairs *crossPtr = graphPtr->crosshairs;
 
     if (objc == 3) {
         return Blt_ConfigureInfoFromObj(interp, graphPtr->tkwin, configSpecs,
-                (char *)chPtr, (Tcl_Obj *)NULL, 0);
+                (char *)crossPtr, (Tcl_Obj *)NULL, 0);
     } else if (objc == 4) {
         return Blt_ConfigureInfoFromObj(interp, graphPtr->tkwin, configSpecs,
-                (char *)chPtr, objv[3], 0);
+                (char *)crossPtr, objv[3], 0);
     }
     if (Blt_ConfigureWidgetFromObj(interp, graphPtr->tkwin, configSpecs, 
-        objc - 3, objv + 3, (char *)chPtr, BLT_CONFIG_OBJV_ONLY) != TCL_OK) {
+        objc - 3, objv + 3, (char *)crossPtr, BLT_CONFIG_OBJV_ONLY) != TCL_OK) {
         return TCL_ERROR;
     }
-    Blt_ConfigureCrosshairs(graphPtr);
+    Blt_Graph_ConfigureCrosshairs(graphPtr);
     return TCL_OK;
 }
 
@@ -477,11 +490,11 @@ static int
 OnOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 {
     Graph *graphPtr = clientData;
-    Crosshairs *chPtr = graphPtr->crosshairs;
+    Crosshairs *crossPtr = graphPtr->crosshairs;
 
-    if (chPtr->flags & HIDDEN) {
-        TurnOnHairs(graphPtr, chPtr);
-        chPtr->flags &= ~HIDDEN;
+    if (crossPtr->flags & HIDDEN) {
+        TurnOnCrosshairs(graphPtr);
+        crossPtr->flags &= ~HIDDEN;
     }
     return TCL_OK;
 }
@@ -506,11 +519,11 @@ static int
 OffOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 {
     Graph *graphPtr = clientData;
-    Crosshairs *chPtr = graphPtr->crosshairs;
+    Crosshairs *crossPtr = graphPtr->crosshairs;
 
-    if ((chPtr->flags & HIDDEN) == 0) {
-        TurnOffHairs(graphPtr->tkwin, chPtr);
-        chPtr->flags |= HIDDEN;
+    if ((crossPtr->flags & HIDDEN) == 0) {
+        TurnOffCrosshairs(graphPtr);
+        crossPtr->flags |= HIDDEN;
     }
     return TCL_OK;
 }
@@ -536,20 +549,20 @@ ToggleOp(ClientData clientData, Tcl_Interp *interp, int objc,
          Tcl_Obj *const *objv)
 {
     Graph *graphPtr = clientData;
-    Crosshairs *chPtr = graphPtr->crosshairs;
+    Crosshairs *crossPtr = graphPtr->crosshairs;
 
-    if (chPtr->flags & HIDDEN) {
-        chPtr->flags &= ~HIDDEN;
-        TurnOnHairs(graphPtr, chPtr);
+    if (crossPtr->flags & HIDDEN) {
+        crossPtr->flags &= ~HIDDEN;
+        TurnOnCrosshairs(graphPtr);
     } else {
-        chPtr->flags |= HIDDEN;
-        TurnOffHairs(graphPtr->tkwin, chPtr);
+        crossPtr->flags |= HIDDEN;
+        TurnOffCrosshairs(graphPtr);
     }
     return TCL_OK;
 }
 
 
-static Blt_OpSpec xhairOps[] =
+static Blt_OpSpec crosshairsOps[] =
 {
     {"cget",      2, CgetOp,      4, 4, "option",},
     {"configure", 2, ConfigureOp, 3, 0, "?options...?",},
@@ -557,12 +570,12 @@ static Blt_OpSpec xhairOps[] =
     {"on",        2, OnOp,        3, 3, "",},
     {"toggle",    1, ToggleOp,    3, 3, "",},
 };
-static int numXhairOps = sizeof(xhairOps) / sizeof(Blt_OpSpec);
+static int numCrosshairsOps = sizeof(crosshairsOps) / sizeof(Blt_OpSpec);
 
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_CrosshairsOp --
+ * Blt_Graph_CrosshairsOp --
  *
  *      User routine to configure crosshair simulation.  Crosshairs
  *      are simulated by drawing line segments parallel to both axes
@@ -580,13 +593,13 @@ static int numXhairOps = sizeof(xhairOps) / sizeof(Blt_OpSpec);
  *---------------------------------------------------------------------------
  */
 int
-Blt_CrosshairsOp(ClientData clientData, Tcl_Interp *interp, int objc,
+Blt_Graph_CrosshairsOp(ClientData clientData, Tcl_Interp *interp, int objc,
                  Tcl_Obj *const *objv)
 {
     Tcl_ObjCmdProc *proc;
 
-    proc = Blt_GetOpFromObj(interp, numXhairOps, xhairOps, BLT_OP_ARG2, 
-        objc, objv, 0);
+    proc = Blt_GetOpFromObj(interp, numCrosshairsOps, crosshairsOps,
+                            BLT_OP_ARG2, objc, objv, 0);
     if (proc == NULL) {
         return TCL_ERROR;
     }

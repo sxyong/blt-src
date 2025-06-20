@@ -107,27 +107,34 @@ struct _Blt_Picture {
                                          * buffer array. */
 };
 
-#define BLT_PIC_GREYSCALE      (1<<0)   /* Indicates if the picture is
+#define BLT_PIC_BITMAP         (1<<0)   /* Indicates if the picture is
+                                         * from a bitmap. */
+#define BLT_PIC_BITMASK        (1<<1)   /* Indicates if the picture is
+                                         * from a bitmap plus a mask. */
+#define BLT_PIC_GREYSCALE      (1<<2)   /* Indicates if the picture is
                                          * greyscale (R==G==B). */
-#define BLT_PIC_PREMULT_COLORS (1<<2)   /* Indicates if RGB components have
+#define BLT_PIC_COMPOSITE      (1<<3)   /* Picture has partially opaque
+                                         * pixels. */
+#define BLT_PIC_MASKED         (1<<4)   /* Pixels are either 100% opaque or
+                                         * transparent. The separate ALPHAS
+                                         * and BITMASK flags are so that don't
+                                         * premultiply alphas for masks. */
+#define BLT_PIC_PREMULT_COLORS (1<<5)   /* Indicates if RGB components have
                                          * been premultiplied by their
                                          * alphas. */
-#define BLT_PIC_DIRTY (1<<3)            /* Indicates that the picture
+#define BLT_PIC_DIRTY          (1<<6)   /* Indicates that the picture
                                          * contents have changed. Cached
                                          * items may need to be
                                          * refreshed. For example, may need
                                          * to premultiply alphas again. */ 
 
-#define BLT_PIC_COMPOSITE (1<<5)        /* Picture has partially opaque
-                                         * pixels. */
-#define BLT_PIC_MASK   (1<<6)           /* Pixels are either 100% opaque or
-                                         * transparent. The separate ALPHAS
-                                         * and MASK flags are so that don't
-                                         * premultiply alphas for masks. */
-
 #define BLT_PIC_UNINITIALIZED (1<<20)   /* Indicates that the contents of
                                          * the picture haven't been
                                          * initialized yet. */
+
+#define BLT_PIC_DISPOSABLE    (1<<21)   /* Indicates the picture was allocated
+                                         * and may be disposed by third 
+                                         * parties. */
 
 typedef struct _Blt_PictureImage *Blt_PictureImage;
 typedef struct _Blt_ResampleFilter *Blt_ResampleFilter;
@@ -149,16 +156,25 @@ struct _Blt_Chain;
 #define Blt_Picture_Stride(p)    ((p)->pixelsPerRow)
 #define Blt_Picture_Delay(p)     ((p)->delay)
 
+#define Blt_Picture_IsBitmap(p)  ((p)->flags & BLT_PIC_BITMAP)
 #define Blt_Picture_IsDirty(p)   ((p)->flags & BLT_PIC_DIRTY)
-#define Blt_Picture_IsOpaque(p)  (((p)->flags & (BLT_PIC_COMPOSITE|BLT_PIC_MASK)) == 0)
-#define Blt_Picture_IsMasked(p)  ((p)->flags & BLT_PIC_MASK) 
+#define Blt_Picture_IsOpaque(p)  \
+    (((p)->flags & (BLT_PIC_COMPOSITE|BLT_PIC_MASKED|BLT_PIC_BITMASK)) == 0)
+#define Blt_Picture_IsMasked(p)  ((p)->flags & (BLT_PIC_MASKED|BLT_PIC_BITMASK)) 
+#define Blt_Picture_IsMaskedBitmap(p)  ((p)->flags & BLT_PIC_BITMASK)
 #define Blt_Picture_IsBlended(p) ((p)->flags & BLT_PIC_COMPOSITE)
 #define Blt_Picture_IsColor(p)   (((p)->flags & BLT_PIC_GREYSCALE) == 0)
 #define Blt_Picture_IsGreyscale(p)     ((p)->flags & BLT_PIC_GREYSCALE)
 #define Blt_Picture_IsPremultiplied(p) ((p)->flags & BLT_PIC_PREMULT_COLORS)
+#define Blt_Picture_IsDisposable(p) ((p)->flags & BLT_PIC_DISPOSABLE)
+
 #define Blt_Picture_SetCompositeFlag(p) ((p)->flags |= BLT_PIC_COMPOSITE)
+#define Blt_Picture_SetDisposalFlag(p) ((p)->flags |= BLT_PIC_DISPOSABLE)
+#define Blt_Picture_UnsetDisposalFlag(p) ((p)->flags &= ~BLT_PIC_DISPOSABLE)
 #define Blt_Picture_SetPremultipliedFlag(p) \
     ((p)->flags |= BLT_PIC_PREMULT_COLORS)
+#define Blt_Picture_UnsetCompositeFlag(p) ((p)->flags &= ~BLT_PIC_COMPOSITE)
+
 #define Blt_Picture_IncrRefCount(p) ((p)->refCount++)
 #define Blt_Picture_DecrRefCount(p) ((p)->refCount--)
 
@@ -211,7 +227,9 @@ BLT_EXTERN Blt_ResampleFilter bltTentFilter;
 BLT_EXTERN Blt_ResampleFilter bltTableFilter;
 
 typedef struct {
-    int x1, y1, x2, y2;
+    int x1, y1, x2, y2;                 /* All coordinate lie within the
+                                         * picture. Unlikge canvas
+                                         * items. */
     unsigned int flags;
 } PictArea;
 
@@ -355,6 +373,9 @@ BLT_EXTERN int Blt_GetPixelFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr,
 BLT_EXTERN int Blt_GetPixel(Tcl_Interp *interp, const char *string, 
         Blt_Pixel *pixelPtr);
 
+BLT_EXTERN void Blt_GetShadows(Blt_Pixel color, Blt_Pixel *lightColorPtr,
+        Blt_Pixel *darkColorPtr);
+
 BLT_EXTERN const char *Blt_NameOfPixel(Blt_Pixel *pixelPtr);
 
 BLT_EXTERN void Blt_NotifyImageChanged(Blt_PictureImage image);
@@ -443,6 +464,11 @@ BLT_EXTERN Blt_Picture Blt_CanvasToPicture(Tcl_Interp *interp, Tk_Window tkwin,
         float gamma);
 BLT_EXTERN Blt_Picture Blt_GraphToPicture(Tcl_Interp *interp, Tk_Window tkwin,
         float gamma);
+BLT_EXTERN Blt_Picture Blt_BitmapToPicture(Tk_Window tkwin, Pixmap bitmap,
+        int w, int h);
+BLT_EXTERN void Blt_ChangeBitmapColors(Blt_Picture picture, XColor *bgColor,
+        XColor *fgColor);
+BLT_EXTERN void Blt_ChangeBitmapColors2(Blt_Picture picture, int bg, int fg);
 #endif  /* _TK */
 
 BLT_EXTERN int Blt_PictureRegisterProc(Tcl_Interp *interp, const char *name,
@@ -472,5 +498,5 @@ BLT_EXTERN void Blt_FadeToColor(Blt_Picture dest, Blt_Picture from,
 BLT_EXTERN void Blt_WipePictures(Blt_Picture dest, Blt_Picture from,
         Blt_Picture to, int orientation, double position);
 
-
+BLT_EXTERN void Blt_PictureFlags(Blt_Picture picture);
 #endif /*_BLT_PICTURE_H*/

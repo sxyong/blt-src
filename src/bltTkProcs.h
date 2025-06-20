@@ -262,186 +262,193 @@ BLT_EXTERN int		Blt_GetPixelFromObj(Tcl_Interp *interp,
 BLT_EXTERN int		Blt_GetPixel(Tcl_Interp *interp, const char *string,
 				Blt_Pixel *pixelPtr);
 #endif
+#ifndef Blt_GetShadows_DECLARED
+#define Blt_GetShadows_DECLARED
+/* 43 */
+BLT_EXTERN void		Blt_GetShadows(Blt_Pixel color,
+				Blt_Pixel *lightColorPtr,
+				Blt_Pixel *darkColorPtr);
+#endif
 #ifndef Blt_NameOfPixel_DECLARED
 #define Blt_NameOfPixel_DECLARED
-/* 43 */
+/* 44 */
 BLT_EXTERN const char *	 Blt_NameOfPixel(Blt_Pixel *pixelPtr);
 #endif
 #ifndef Blt_NotifyImageChanged_DECLARED
 #define Blt_NotifyImageChanged_DECLARED
-/* 44 */
+/* 45 */
 BLT_EXTERN void		Blt_NotifyImageChanged(Blt_PictureImage image);
 #endif
 #ifndef Blt_QueryColors_DECLARED
 #define Blt_QueryColors_DECLARED
-/* 45 */
+/* 46 */
 BLT_EXTERN int		Blt_QueryColors(Blt_Picture picture,
 				Blt_HashTable *tablePtr);
 #endif
 #ifndef Blt_ClassifyPicture_DECLARED
 #define Blt_ClassifyPicture_DECLARED
-/* 46 */
+/* 47 */
 BLT_EXTERN void		Blt_ClassifyPicture(Blt_Picture picture);
 #endif
 #ifndef Blt_TentHorizontally_DECLARED
 #define Blt_TentHorizontally_DECLARED
-/* 47 */
+/* 48 */
 BLT_EXTERN void		Blt_TentHorizontally(Blt_Picture dest,
 				Blt_Picture src);
 #endif
 #ifndef Blt_TentVertically_DECLARED
 #define Blt_TentVertically_DECLARED
-/* 48 */
+/* 49 */
 BLT_EXTERN void		Blt_TentVertically(Blt_Picture dest, Blt_Picture src);
 #endif
 #ifndef Blt_ZoomHorizontally_DECLARED
 #define Blt_ZoomHorizontally_DECLARED
-/* 49 */
+/* 50 */
 BLT_EXTERN void		Blt_ZoomHorizontally(Blt_Picture dest,
 				Blt_Picture src, Blt_ResampleFilter filter);
 #endif
 #ifndef Blt_ZoomVertically_DECLARED
 #define Blt_ZoomVertically_DECLARED
-/* 50 */
+/* 51 */
 BLT_EXTERN void		Blt_ZoomVertically(Blt_Picture dest, Blt_Picture src,
 				Blt_ResampleFilter filter);
 #endif
 #ifndef Blt_CompositeArea_DECLARED
 #define Blt_CompositeArea_DECLARED
-/* 51 */
+/* 52 */
 BLT_EXTERN void		Blt_CompositeArea(Blt_Picture dest, Blt_Picture src,
 				int sx, int sy, int w, int h, int dx, int dy);
 #endif
 #ifndef Blt_CompositePictures_DECLARED
 #define Blt_CompositePictures_DECLARED
-/* 52 */
+/* 53 */
 BLT_EXTERN void		Blt_CompositePictures(Blt_Picture dest,
 				Blt_Picture src);
 #endif
 #ifndef Blt_ColorBlendPictures_DECLARED
 #define Blt_ColorBlendPictures_DECLARED
-/* 53 */
+/* 54 */
 BLT_EXTERN void		Blt_ColorBlendPictures(Blt_Picture dest,
 				Blt_Picture src, Blt_BlendingMode mode);
 #endif
 #ifndef Blt_FadePicture_DECLARED
 #define Blt_FadePicture_DECLARED
-/* 54 */
+/* 55 */
 BLT_EXTERN void		Blt_FadePicture(Blt_Picture picture, int x, int y,
 				int w, int h, double factor);
 #endif
 #ifndef Blt_CopyArea_DECLARED
 #define Blt_CopyArea_DECLARED
-/* 55 */
+/* 56 */
 BLT_EXTERN void		Blt_CopyArea(Blt_Picture dest, Blt_Picture src,
 				int sx, int sy, int w, int h, int dx, int dy);
 #endif
 #ifndef Blt_CopyPictureBits_DECLARED
 #define Blt_CopyPictureBits_DECLARED
-/* 56 */
+/* 57 */
 BLT_EXTERN void		Blt_CopyPictureBits(Blt_Picture dest,
 				Blt_Picture src);
 #endif
 #ifndef Blt_GammaCorrectPicture_DECLARED
 #define Blt_GammaCorrectPicture_DECLARED
-/* 57 */
+/* 58 */
 BLT_EXTERN void		Blt_GammaCorrectPicture(Blt_Picture dest,
 				Blt_Picture src, float gamma);
 #endif
 #ifndef Blt_SharpenPicture_DECLARED
 #define Blt_SharpenPicture_DECLARED
-/* 58 */
+/* 59 */
 BLT_EXTERN void		Blt_SharpenPicture(Blt_Picture dest, Blt_Picture src);
 #endif
 #ifndef Blt_ApplyColorToPicture_DECLARED
 #define Blt_ApplyColorToPicture_DECLARED
-/* 59 */
+/* 60 */
 BLT_EXTERN void		Blt_ApplyColorToPicture(Blt_Picture pict,
 				Blt_Pixel *colorPtr);
 #endif
 #ifndef Blt_SizeOfPicture_DECLARED
 #define Blt_SizeOfPicture_DECLARED
-/* 60 */
+/* 61 */
 BLT_EXTERN void		Blt_SizeOfPicture(Blt_Picture pict, int *wPtr,
 				int *hPtr);
 #endif
 #ifndef Blt_PictureToDBuffer_DECLARED
 #define Blt_PictureToDBuffer_DECLARED
-/* 61 */
+/* 62 */
 BLT_EXTERN Blt_DBuffer	Blt_PictureToDBuffer(Blt_Picture picture,
 				int numComp);
 #endif
 #ifndef Blt_ResetPicture_DECLARED
 #define Blt_ResetPicture_DECLARED
-/* 62 */
+/* 63 */
 BLT_EXTERN int		Blt_ResetPicture(Tcl_Interp *interp,
 				const char *imageName, Blt_Picture picture);
 #endif
 #ifndef Blt_MapColors_DECLARED
 #define Blt_MapColors_DECLARED
-/* 63 */
+/* 64 */
 BLT_EXTERN void		Blt_MapColors(Blt_Picture dest, Blt_Picture src,
 				Blt_ColorLookupTable clut);
 #endif
 #ifndef Blt_GetColorLookupTable_DECLARED
 #define Blt_GetColorLookupTable_DECLARED
-/* 64 */
+/* 65 */
 BLT_EXTERN Blt_ColorLookupTable Blt_GetColorLookupTable(
 				struct _Blt_Chain *chainPtr,
 				int numReqColors);
 #endif
 #ifndef Blt_FadePictureWithGradient_DECLARED
 #define Blt_FadePictureWithGradient_DECLARED
-/* 65 */
+/* 66 */
 BLT_EXTERN void		Blt_FadePictureWithGradient(Blt_Picture picture,
 				int side, double low, double high, int scale,
 				Blt_Jitter *jitterPtr);
 #endif
 #ifndef Blt_ReflectPicture2_DECLARED
 #define Blt_ReflectPicture2_DECLARED
-/* 66 */
+/* 67 */
 BLT_EXTERN Blt_Picture	Blt_ReflectPicture2(Blt_Picture picture, int side);
 #endif
 #ifndef Blt_SubtractColor_DECLARED
 #define Blt_SubtractColor_DECLARED
-/* 67 */
+/* 68 */
 BLT_EXTERN void		Blt_SubtractColor(Blt_Picture picture,
 				Blt_Pixel *colorPtr);
 #endif
 #ifndef Blt_PhotoToPicture_DECLARED
 #define Blt_PhotoToPicture_DECLARED
-/* 68 */
+/* 69 */
 BLT_EXTERN Blt_Picture	Blt_PhotoToPicture(Tk_PhotoHandle photo);
 #endif
 #ifndef Blt_PhotoAreaToPicture_DECLARED
 #define Blt_PhotoAreaToPicture_DECLARED
-/* 69 */
+/* 70 */
 BLT_EXTERN Blt_Picture	Blt_PhotoAreaToPicture(Tk_PhotoHandle photo, int x,
 				int y, int w, int h);
 #endif
 #ifndef Blt_DrawableToPicture_DECLARED
 #define Blt_DrawableToPicture_DECLARED
-/* 70 */
+/* 71 */
 BLT_EXTERN Blt_Picture	Blt_DrawableToPicture(Tk_Window tkwin,
 				Drawable drawable, int x, int y, int w,
 				int h, float gamma);
 #endif
 #ifndef Blt_WindowToPicture_DECLARED
 #define Blt_WindowToPicture_DECLARED
-/* 71 */
+/* 72 */
 BLT_EXTERN Blt_Picture	Blt_WindowToPicture(Display *display,
 				Drawable drawable, int x, int y, int w,
 				int h, float gamma);
 #endif
 #ifndef Blt_PictureToPhoto_DECLARED
 #define Blt_PictureToPhoto_DECLARED
-/* 72 */
+/* 73 */
 BLT_EXTERN void		Blt_PictureToPhoto(Blt_Picture picture,
 				Tk_PhotoHandle photo);
 #endif
 #ifndef Blt_SnapPhoto_DECLARED
 #define Blt_SnapPhoto_DECLARED
-/* 73 */
+/* 74 */
 BLT_EXTERN int		Blt_SnapPhoto(Tcl_Interp *interp, Tk_Window tkwin,
 				Drawable drawable, int sx, int sy, int w,
 				int h, int dw, int dh, const char *photoName,
@@ -449,7 +456,7 @@ BLT_EXTERN int		Blt_SnapPhoto(Tcl_Interp *interp, Tk_Window tkwin,
 #endif
 #ifndef Blt_SnapPicture_DECLARED
 #define Blt_SnapPicture_DECLARED
-/* 74 */
+/* 75 */
 BLT_EXTERN int		Blt_SnapPicture(Tcl_Interp *interp, Tk_Window tkwin,
 				Drawable drawable, int sx, int sy, int w,
 				int h, int dw, int dh, const char *imageName,
@@ -457,119 +464,142 @@ BLT_EXTERN int		Blt_SnapPicture(Tcl_Interp *interp, Tk_Window tkwin,
 #endif
 #ifndef Blt_XColorToPixel_DECLARED
 #define Blt_XColorToPixel_DECLARED
-/* 75 */
+/* 76 */
 BLT_EXTERN unsigned int	 Blt_XColorToPixel(XColor *colorPtr);
 #endif
 #ifndef Blt_PixelToXColor_DECLARED
 #define Blt_PixelToXColor_DECLARED
-/* 76 */
+/* 77 */
 BLT_EXTERN void		Blt_PixelToXColor(Blt_Pixel *pixelPtr,
 				XColor *colorPtr);
 #endif
 #ifndef Blt_IsPicture_DECLARED
 #define Blt_IsPicture_DECLARED
-/* 77 */
+/* 78 */
 BLT_EXTERN int		Blt_IsPicture(Tk_Image tkImage);
 #endif
 #ifndef Blt_GetPicturesFromPictureImage_DECLARED
 #define Blt_GetPicturesFromPictureImage_DECLARED
-/* 78 */
+/* 79 */
 BLT_EXTERN struct _Blt_Chain * Blt_GetPicturesFromPictureImage(
 				Tcl_Interp *interp, Tk_Image tkImage);
 #endif
 #ifndef Blt_GetPictureFromTkImage_DECLARED
 #define Blt_GetPictureFromTkImage_DECLARED
-/* 79 */
+/* 80 */
 BLT_EXTERN Blt_Picture	Blt_GetPictureFromTkImage(Tcl_Interp *interp,
 				Tk_Image tkImage);
 #endif
 #ifndef Blt_GetPictureFromPicture_DECLARED
 #define Blt_GetPictureFromPicture_DECLARED
-/* 80 */
+/* 81 */
 BLT_EXTERN Blt_Picture	Blt_GetPictureFromPicture(Tk_Image tkImage);
 #endif
 #ifndef Blt_GetPictureFromPhoto_DECLARED
 #define Blt_GetPictureFromPhoto_DECLARED
-/* 81 */
+/* 82 */
 BLT_EXTERN Blt_Picture	Blt_GetPictureFromPhoto(Tk_Image tkImage);
 #endif
 #ifndef Blt_GetPictureFromBitmap_DECLARED
 #define Blt_GetPictureFromBitmap_DECLARED
-/* 82 */
+/* 83 */
 BLT_EXTERN Blt_Picture	Blt_GetPictureFromBitmap(Tk_Image tkImage);
 #endif
 #ifndef Blt_CanvasToPicture_DECLARED
 #define Blt_CanvasToPicture_DECLARED
-/* 83 */
+/* 84 */
 BLT_EXTERN Blt_Picture	Blt_CanvasToPicture(Tcl_Interp *interp,
 				Tk_Window tkwin, float gamma);
 #endif
 #ifndef Blt_GraphToPicture_DECLARED
 #define Blt_GraphToPicture_DECLARED
-/* 84 */
+/* 85 */
 BLT_EXTERN Blt_Picture	Blt_GraphToPicture(Tcl_Interp *interp,
 				Tk_Window tkwin, float gamma);
 #endif
+#ifndef Blt_BitmapToPicture_DECLARED
+#define Blt_BitmapToPicture_DECLARED
+/* 86 */
+BLT_EXTERN Blt_Picture	Blt_BitmapToPicture(Tk_Window tkwin, Pixmap bitmap,
+				int w, int h);
+#endif
+#ifndef Blt_ChangeBitmapColors_DECLARED
+#define Blt_ChangeBitmapColors_DECLARED
+/* 87 */
+BLT_EXTERN void		Blt_ChangeBitmapColors(Blt_Picture picture,
+				XColor *bgColor, XColor *fgColor);
+#endif
+#ifndef Blt_ChangeBitmapColors2_DECLARED
+#define Blt_ChangeBitmapColors2_DECLARED
+/* 88 */
+BLT_EXTERN void		Blt_ChangeBitmapColors2(Blt_Picture picture, int bg,
+				int fg);
+#endif
 #ifndef Blt_PictureRegisterProc_DECLARED
 #define Blt_PictureRegisterProc_DECLARED
-/* 85 */
+/* 89 */
 BLT_EXTERN int		Blt_PictureRegisterProc(Tcl_Interp *interp,
 				const char *name, Tcl_ObjCmdProc *proc);
 #endif
 #ifndef Blt_Shadow_Set_DECLARED
 #define Blt_Shadow_Set_DECLARED
-/* 86 */
+/* 90 */
 BLT_EXTERN void		Blt_Shadow_Set(Blt_Shadow *sPtr, int width,
 				int offset, int color, int alpha);
 #endif
 #ifndef Blt_EmbossPicture_DECLARED
 #define Blt_EmbossPicture_DECLARED
-/* 87 */
+/* 91 */
 BLT_EXTERN Blt_Picture	Blt_EmbossPicture(Blt_Picture picture,
 				double azimuth, double elevation,
 				unsigned short width45);
 #endif
 #ifndef Blt_FadeColor_DECLARED
 #define Blt_FadeColor_DECLARED
-/* 88 */
+/* 92 */
 BLT_EXTERN void		Blt_FadeColor(Blt_Pixel *colorPtr,
 				unsigned int alpha);
 #endif
 #ifndef Blt_Dissolve2_DECLARED
 #define Blt_Dissolve2_DECLARED
-/* 89 */
+/* 93 */
 BLT_EXTERN long		Blt_Dissolve2(Blt_Picture dest, Blt_Picture src,
 				long start, long finish);
 #endif
 #ifndef Blt_CrossFadePictures_DECLARED
 #define Blt_CrossFadePictures_DECLARED
-/* 90 */
+/* 94 */
 BLT_EXTERN void		Blt_CrossFadePictures(Blt_Picture dest,
 				Blt_Picture from, Blt_Picture to,
 				double opacity);
 #endif
 #ifndef Blt_FadeFromColor_DECLARED
 #define Blt_FadeFromColor_DECLARED
-/* 91 */
+/* 95 */
 BLT_EXTERN void		Blt_FadeFromColor(Blt_Picture dest, Blt_Picture to,
 				Blt_Pixel *colorPtr, double opacity);
 #endif
 #ifndef Blt_FadeToColor_DECLARED
 #define Blt_FadeToColor_DECLARED
-/* 92 */
+/* 96 */
 BLT_EXTERN void		Blt_FadeToColor(Blt_Picture dest, Blt_Picture from,
 				Blt_Pixel *colorPtr, double opacity);
 #endif
 #ifndef Blt_WipePictures_DECLARED
 #define Blt_WipePictures_DECLARED
-/* 93 */
+/* 97 */
 BLT_EXTERN void		Blt_WipePictures(Blt_Picture dest, Blt_Picture from,
 				Blt_Picture to, int orientation,
 				double position);
 #endif
+#ifndef Blt_PictureFlags_DECLARED
+#define Blt_PictureFlags_DECLARED
+/* 98 */
+BLT_EXTERN void		Blt_PictureFlags(Blt_Picture picture);
+#endif
 #ifndef Blt_PictureRegisterFormat_DECLARED
 #define Blt_PictureRegisterFormat_DECLARED
-/* 94 */
+/* 99 */
 BLT_EXTERN int		Blt_PictureRegisterFormat(Tcl_Interp *interp,
 				const char *name,
 				Blt_PictureIsFmtProc *isFmtProc,
@@ -580,14 +610,32 @@ BLT_EXTERN int		Blt_PictureRegisterFormat(Tcl_Interp *interp,
 #endif
 #ifndef Blt_GetNthPicture_DECLARED
 #define Blt_GetNthPicture_DECLARED
-/* 95 */
+/* 100 */
 BLT_EXTERN Blt_Picture	Blt_GetNthPicture(Blt_Chain chain, size_t index);
+#endif
+#ifndef Blt_SetPictureInfo_DECLARED
+#define Blt_SetPictureInfo_DECLARED
+/* 101 */
+BLT_EXTERN int		Blt_SetPictureInfo(Tcl_Interp *interp,
+				const char *fieldName, Tcl_Obj *valueObjPtr);
+#endif
+#ifndef Blt_UnsetPictureInfo_DECLARED
+#define Blt_UnsetPictureInfo_DECLARED
+/* 102 */
+BLT_EXTERN int		Blt_UnsetPictureInfo(Tcl_Interp *interp,
+				const char *fieldName);
 #endif
 #ifndef Blt_FindPictureFormat_DECLARED
 #define Blt_FindPictureFormat_DECLARED
-/* 96 */
+/* 103 */
 BLT_EXTERN Blt_PictFormat * Blt_FindPictureFormat(Tcl_Interp *interp,
 				const char *ext);
+#endif
+#ifndef Blt_PictureToFormat_DECLARED
+#define Blt_PictureToFormat_DECLARED
+/* 104 */
+BLT_EXTERN Tcl_Obj *	Blt_PictureToFormat(Tcl_Interp *interp,
+				Blt_Picture picture, Blt_PictFormat *fmtPtr);
 #endif
 
 typedef struct BltTkStubHooks {
@@ -641,60 +689,68 @@ typedef struct BltTkProcs {
     int (*blt_AdjustAreaToPicture) (Blt_Picture picture, PictArea *areaPtr); /* 40 */
     int (*blt_GetPixelFromObj) (Tcl_Interp *interp, Tcl_Obj *objPtr, Blt_Pixel *pixelPtr); /* 41 */
     int (*blt_GetPixel) (Tcl_Interp *interp, const char *string, Blt_Pixel *pixelPtr); /* 42 */
-    const char * (*blt_NameOfPixel) (Blt_Pixel *pixelPtr); /* 43 */
-    void (*blt_NotifyImageChanged) (Blt_PictureImage image); /* 44 */
-    int (*blt_QueryColors) (Blt_Picture picture, Blt_HashTable *tablePtr); /* 45 */
-    void (*blt_ClassifyPicture) (Blt_Picture picture); /* 46 */
-    void (*blt_TentHorizontally) (Blt_Picture dest, Blt_Picture src); /* 47 */
-    void (*blt_TentVertically) (Blt_Picture dest, Blt_Picture src); /* 48 */
-    void (*blt_ZoomHorizontally) (Blt_Picture dest, Blt_Picture src, Blt_ResampleFilter filter); /* 49 */
-    void (*blt_ZoomVertically) (Blt_Picture dest, Blt_Picture src, Blt_ResampleFilter filter); /* 50 */
-    void (*blt_CompositeArea) (Blt_Picture dest, Blt_Picture src, int sx, int sy, int w, int h, int dx, int dy); /* 51 */
-    void (*blt_CompositePictures) (Blt_Picture dest, Blt_Picture src); /* 52 */
-    void (*blt_ColorBlendPictures) (Blt_Picture dest, Blt_Picture src, Blt_BlendingMode mode); /* 53 */
-    void (*blt_FadePicture) (Blt_Picture picture, int x, int y, int w, int h, double factor); /* 54 */
-    void (*blt_CopyArea) (Blt_Picture dest, Blt_Picture src, int sx, int sy, int w, int h, int dx, int dy); /* 55 */
-    void (*blt_CopyPictureBits) (Blt_Picture dest, Blt_Picture src); /* 56 */
-    void (*blt_GammaCorrectPicture) (Blt_Picture dest, Blt_Picture src, float gamma); /* 57 */
-    void (*blt_SharpenPicture) (Blt_Picture dest, Blt_Picture src); /* 58 */
-    void (*blt_ApplyColorToPicture) (Blt_Picture pict, Blt_Pixel *colorPtr); /* 59 */
-    void (*blt_SizeOfPicture) (Blt_Picture pict, int *wPtr, int *hPtr); /* 60 */
-    Blt_DBuffer (*blt_PictureToDBuffer) (Blt_Picture picture, int numComp); /* 61 */
-    int (*blt_ResetPicture) (Tcl_Interp *interp, const char *imageName, Blt_Picture picture); /* 62 */
-    void (*blt_MapColors) (Blt_Picture dest, Blt_Picture src, Blt_ColorLookupTable clut); /* 63 */
-    Blt_ColorLookupTable (*blt_GetColorLookupTable) (struct _Blt_Chain *chainPtr, int numReqColors); /* 64 */
-    void (*blt_FadePictureWithGradient) (Blt_Picture picture, int side, double low, double high, int scale, Blt_Jitter *jitterPtr); /* 65 */
-    Blt_Picture (*blt_ReflectPicture2) (Blt_Picture picture, int side); /* 66 */
-    void (*blt_SubtractColor) (Blt_Picture picture, Blt_Pixel *colorPtr); /* 67 */
-    Blt_Picture (*blt_PhotoToPicture) (Tk_PhotoHandle photo); /* 68 */
-    Blt_Picture (*blt_PhotoAreaToPicture) (Tk_PhotoHandle photo, int x, int y, int w, int h); /* 69 */
-    Blt_Picture (*blt_DrawableToPicture) (Tk_Window tkwin, Drawable drawable, int x, int y, int w, int h, float gamma); /* 70 */
-    Blt_Picture (*blt_WindowToPicture) (Display *display, Drawable drawable, int x, int y, int w, int h, float gamma); /* 71 */
-    void (*blt_PictureToPhoto) (Blt_Picture picture, Tk_PhotoHandle photo); /* 72 */
-    int (*blt_SnapPhoto) (Tcl_Interp *interp, Tk_Window tkwin, Drawable drawable, int sx, int sy, int w, int h, int dw, int dh, const char *photoName, float gamma); /* 73 */
-    int (*blt_SnapPicture) (Tcl_Interp *interp, Tk_Window tkwin, Drawable drawable, int sx, int sy, int w, int h, int dw, int dh, const char *imageName, float gamma); /* 74 */
-    unsigned int (*blt_XColorToPixel) (XColor *colorPtr); /* 75 */
-    void (*blt_PixelToXColor) (Blt_Pixel *pixelPtr, XColor *colorPtr); /* 76 */
-    int (*blt_IsPicture) (Tk_Image tkImage); /* 77 */
-    struct _Blt_Chain * (*blt_GetPicturesFromPictureImage) (Tcl_Interp *interp, Tk_Image tkImage); /* 78 */
-    Blt_Picture (*blt_GetPictureFromTkImage) (Tcl_Interp *interp, Tk_Image tkImage); /* 79 */
-    Blt_Picture (*blt_GetPictureFromPicture) (Tk_Image tkImage); /* 80 */
-    Blt_Picture (*blt_GetPictureFromPhoto) (Tk_Image tkImage); /* 81 */
-    Blt_Picture (*blt_GetPictureFromBitmap) (Tk_Image tkImage); /* 82 */
-    Blt_Picture (*blt_CanvasToPicture) (Tcl_Interp *interp, Tk_Window tkwin, float gamma); /* 83 */
-    Blt_Picture (*blt_GraphToPicture) (Tcl_Interp *interp, Tk_Window tkwin, float gamma); /* 84 */
-    int (*blt_PictureRegisterProc) (Tcl_Interp *interp, const char *name, Tcl_ObjCmdProc *proc); /* 85 */
-    void (*blt_Shadow_Set) (Blt_Shadow *sPtr, int width, int offset, int color, int alpha); /* 86 */
-    Blt_Picture (*blt_EmbossPicture) (Blt_Picture picture, double azimuth, double elevation, unsigned short width45); /* 87 */
-    void (*blt_FadeColor) (Blt_Pixel *colorPtr, unsigned int alpha); /* 88 */
-    long (*blt_Dissolve2) (Blt_Picture dest, Blt_Picture src, long start, long finish); /* 89 */
-    void (*blt_CrossFadePictures) (Blt_Picture dest, Blt_Picture from, Blt_Picture to, double opacity); /* 90 */
-    void (*blt_FadeFromColor) (Blt_Picture dest, Blt_Picture to, Blt_Pixel *colorPtr, double opacity); /* 91 */
-    void (*blt_FadeToColor) (Blt_Picture dest, Blt_Picture from, Blt_Pixel *colorPtr, double opacity); /* 92 */
-    void (*blt_WipePictures) (Blt_Picture dest, Blt_Picture from, Blt_Picture to, int orientation, double position); /* 93 */
-    int (*blt_PictureRegisterFormat) (Tcl_Interp *interp, const char *name, Blt_PictureIsFmtProc *isFmtProc, Blt_PictureReadProc *readProc, Blt_PictureWriteProc *writeProc, Blt_PictureImportProc *importProc, Blt_PictureExportProc *exportProc); /* 94 */
-    Blt_Picture (*blt_GetNthPicture) (Blt_Chain chain, size_t index); /* 95 */
-    Blt_PictFormat * (*blt_FindPictureFormat) (Tcl_Interp *interp, const char *ext); /* 96 */
+    void (*blt_GetShadows) (Blt_Pixel color, Blt_Pixel *lightColorPtr, Blt_Pixel *darkColorPtr); /* 43 */
+    const char * (*blt_NameOfPixel) (Blt_Pixel *pixelPtr); /* 44 */
+    void (*blt_NotifyImageChanged) (Blt_PictureImage image); /* 45 */
+    int (*blt_QueryColors) (Blt_Picture picture, Blt_HashTable *tablePtr); /* 46 */
+    void (*blt_ClassifyPicture) (Blt_Picture picture); /* 47 */
+    void (*blt_TentHorizontally) (Blt_Picture dest, Blt_Picture src); /* 48 */
+    void (*blt_TentVertically) (Blt_Picture dest, Blt_Picture src); /* 49 */
+    void (*blt_ZoomHorizontally) (Blt_Picture dest, Blt_Picture src, Blt_ResampleFilter filter); /* 50 */
+    void (*blt_ZoomVertically) (Blt_Picture dest, Blt_Picture src, Blt_ResampleFilter filter); /* 51 */
+    void (*blt_CompositeArea) (Blt_Picture dest, Blt_Picture src, int sx, int sy, int w, int h, int dx, int dy); /* 52 */
+    void (*blt_CompositePictures) (Blt_Picture dest, Blt_Picture src); /* 53 */
+    void (*blt_ColorBlendPictures) (Blt_Picture dest, Blt_Picture src, Blt_BlendingMode mode); /* 54 */
+    void (*blt_FadePicture) (Blt_Picture picture, int x, int y, int w, int h, double factor); /* 55 */
+    void (*blt_CopyArea) (Blt_Picture dest, Blt_Picture src, int sx, int sy, int w, int h, int dx, int dy); /* 56 */
+    void (*blt_CopyPictureBits) (Blt_Picture dest, Blt_Picture src); /* 57 */
+    void (*blt_GammaCorrectPicture) (Blt_Picture dest, Blt_Picture src, float gamma); /* 58 */
+    void (*blt_SharpenPicture) (Blt_Picture dest, Blt_Picture src); /* 59 */
+    void (*blt_ApplyColorToPicture) (Blt_Picture pict, Blt_Pixel *colorPtr); /* 60 */
+    void (*blt_SizeOfPicture) (Blt_Picture pict, int *wPtr, int *hPtr); /* 61 */
+    Blt_DBuffer (*blt_PictureToDBuffer) (Blt_Picture picture, int numComp); /* 62 */
+    int (*blt_ResetPicture) (Tcl_Interp *interp, const char *imageName, Blt_Picture picture); /* 63 */
+    void (*blt_MapColors) (Blt_Picture dest, Blt_Picture src, Blt_ColorLookupTable clut); /* 64 */
+    Blt_ColorLookupTable (*blt_GetColorLookupTable) (struct _Blt_Chain *chainPtr, int numReqColors); /* 65 */
+    void (*blt_FadePictureWithGradient) (Blt_Picture picture, int side, double low, double high, int scale, Blt_Jitter *jitterPtr); /* 66 */
+    Blt_Picture (*blt_ReflectPicture2) (Blt_Picture picture, int side); /* 67 */
+    void (*blt_SubtractColor) (Blt_Picture picture, Blt_Pixel *colorPtr); /* 68 */
+    Blt_Picture (*blt_PhotoToPicture) (Tk_PhotoHandle photo); /* 69 */
+    Blt_Picture (*blt_PhotoAreaToPicture) (Tk_PhotoHandle photo, int x, int y, int w, int h); /* 70 */
+    Blt_Picture (*blt_DrawableToPicture) (Tk_Window tkwin, Drawable drawable, int x, int y, int w, int h, float gamma); /* 71 */
+    Blt_Picture (*blt_WindowToPicture) (Display *display, Drawable drawable, int x, int y, int w, int h, float gamma); /* 72 */
+    void (*blt_PictureToPhoto) (Blt_Picture picture, Tk_PhotoHandle photo); /* 73 */
+    int (*blt_SnapPhoto) (Tcl_Interp *interp, Tk_Window tkwin, Drawable drawable, int sx, int sy, int w, int h, int dw, int dh, const char *photoName, float gamma); /* 74 */
+    int (*blt_SnapPicture) (Tcl_Interp *interp, Tk_Window tkwin, Drawable drawable, int sx, int sy, int w, int h, int dw, int dh, const char *imageName, float gamma); /* 75 */
+    unsigned int (*blt_XColorToPixel) (XColor *colorPtr); /* 76 */
+    void (*blt_PixelToXColor) (Blt_Pixel *pixelPtr, XColor *colorPtr); /* 77 */
+    int (*blt_IsPicture) (Tk_Image tkImage); /* 78 */
+    struct _Blt_Chain * (*blt_GetPicturesFromPictureImage) (Tcl_Interp *interp, Tk_Image tkImage); /* 79 */
+    Blt_Picture (*blt_GetPictureFromTkImage) (Tcl_Interp *interp, Tk_Image tkImage); /* 80 */
+    Blt_Picture (*blt_GetPictureFromPicture) (Tk_Image tkImage); /* 81 */
+    Blt_Picture (*blt_GetPictureFromPhoto) (Tk_Image tkImage); /* 82 */
+    Blt_Picture (*blt_GetPictureFromBitmap) (Tk_Image tkImage); /* 83 */
+    Blt_Picture (*blt_CanvasToPicture) (Tcl_Interp *interp, Tk_Window tkwin, float gamma); /* 84 */
+    Blt_Picture (*blt_GraphToPicture) (Tcl_Interp *interp, Tk_Window tkwin, float gamma); /* 85 */
+    Blt_Picture (*blt_BitmapToPicture) (Tk_Window tkwin, Pixmap bitmap, int w, int h); /* 86 */
+    void (*blt_ChangeBitmapColors) (Blt_Picture picture, XColor *bgColor, XColor *fgColor); /* 87 */
+    void (*blt_ChangeBitmapColors2) (Blt_Picture picture, int bg, int fg); /* 88 */
+    int (*blt_PictureRegisterProc) (Tcl_Interp *interp, const char *name, Tcl_ObjCmdProc *proc); /* 89 */
+    void (*blt_Shadow_Set) (Blt_Shadow *sPtr, int width, int offset, int color, int alpha); /* 90 */
+    Blt_Picture (*blt_EmbossPicture) (Blt_Picture picture, double azimuth, double elevation, unsigned short width45); /* 91 */
+    void (*blt_FadeColor) (Blt_Pixel *colorPtr, unsigned int alpha); /* 92 */
+    long (*blt_Dissolve2) (Blt_Picture dest, Blt_Picture src, long start, long finish); /* 93 */
+    void (*blt_CrossFadePictures) (Blt_Picture dest, Blt_Picture from, Blt_Picture to, double opacity); /* 94 */
+    void (*blt_FadeFromColor) (Blt_Picture dest, Blt_Picture to, Blt_Pixel *colorPtr, double opacity); /* 95 */
+    void (*blt_FadeToColor) (Blt_Picture dest, Blt_Picture from, Blt_Pixel *colorPtr, double opacity); /* 96 */
+    void (*blt_WipePictures) (Blt_Picture dest, Blt_Picture from, Blt_Picture to, int orientation, double position); /* 97 */
+    void (*blt_PictureFlags) (Blt_Picture picture); /* 98 */
+    int (*blt_PictureRegisterFormat) (Tcl_Interp *interp, const char *name, Blt_PictureIsFmtProc *isFmtProc, Blt_PictureReadProc *readProc, Blt_PictureWriteProc *writeProc, Blt_PictureImportProc *importProc, Blt_PictureExportProc *exportProc); /* 99 */
+    Blt_Picture (*blt_GetNthPicture) (Blt_Chain chain, size_t index); /* 100 */
+    int (*blt_SetPictureInfo) (Tcl_Interp *interp, const char *fieldName, Tcl_Obj *valueObjPtr); /* 101 */
+    int (*blt_UnsetPictureInfo) (Tcl_Interp *interp, const char *fieldName); /* 102 */
+    Blt_PictFormat * (*blt_FindPictureFormat) (Tcl_Interp *interp, const char *ext); /* 103 */
+    Tcl_Obj * (*blt_PictureToFormat) (Tcl_Interp *interp, Blt_Picture picture, Blt_PictFormat *fmtPtr); /* 104 */
 } BltTkProcs;
 
 #ifdef __cplusplus
@@ -880,221 +936,253 @@ extern BltTkProcs *bltTkProcsPtr;
 #define Blt_GetPixel \
 	(bltTkProcsPtr->blt_GetPixel) /* 42 */
 #endif
+#ifndef Blt_GetShadows
+#define Blt_GetShadows \
+	(bltTkProcsPtr->blt_GetShadows) /* 43 */
+#endif
 #ifndef Blt_NameOfPixel
 #define Blt_NameOfPixel \
-	(bltTkProcsPtr->blt_NameOfPixel) /* 43 */
+	(bltTkProcsPtr->blt_NameOfPixel) /* 44 */
 #endif
 #ifndef Blt_NotifyImageChanged
 #define Blt_NotifyImageChanged \
-	(bltTkProcsPtr->blt_NotifyImageChanged) /* 44 */
+	(bltTkProcsPtr->blt_NotifyImageChanged) /* 45 */
 #endif
 #ifndef Blt_QueryColors
 #define Blt_QueryColors \
-	(bltTkProcsPtr->blt_QueryColors) /* 45 */
+	(bltTkProcsPtr->blt_QueryColors) /* 46 */
 #endif
 #ifndef Blt_ClassifyPicture
 #define Blt_ClassifyPicture \
-	(bltTkProcsPtr->blt_ClassifyPicture) /* 46 */
+	(bltTkProcsPtr->blt_ClassifyPicture) /* 47 */
 #endif
 #ifndef Blt_TentHorizontally
 #define Blt_TentHorizontally \
-	(bltTkProcsPtr->blt_TentHorizontally) /* 47 */
+	(bltTkProcsPtr->blt_TentHorizontally) /* 48 */
 #endif
 #ifndef Blt_TentVertically
 #define Blt_TentVertically \
-	(bltTkProcsPtr->blt_TentVertically) /* 48 */
+	(bltTkProcsPtr->blt_TentVertically) /* 49 */
 #endif
 #ifndef Blt_ZoomHorizontally
 #define Blt_ZoomHorizontally \
-	(bltTkProcsPtr->blt_ZoomHorizontally) /* 49 */
+	(bltTkProcsPtr->blt_ZoomHorizontally) /* 50 */
 #endif
 #ifndef Blt_ZoomVertically
 #define Blt_ZoomVertically \
-	(bltTkProcsPtr->blt_ZoomVertically) /* 50 */
+	(bltTkProcsPtr->blt_ZoomVertically) /* 51 */
 #endif
 #ifndef Blt_CompositeArea
 #define Blt_CompositeArea \
-	(bltTkProcsPtr->blt_CompositeArea) /* 51 */
+	(bltTkProcsPtr->blt_CompositeArea) /* 52 */
 #endif
 #ifndef Blt_CompositePictures
 #define Blt_CompositePictures \
-	(bltTkProcsPtr->blt_CompositePictures) /* 52 */
+	(bltTkProcsPtr->blt_CompositePictures) /* 53 */
 #endif
 #ifndef Blt_ColorBlendPictures
 #define Blt_ColorBlendPictures \
-	(bltTkProcsPtr->blt_ColorBlendPictures) /* 53 */
+	(bltTkProcsPtr->blt_ColorBlendPictures) /* 54 */
 #endif
 #ifndef Blt_FadePicture
 #define Blt_FadePicture \
-	(bltTkProcsPtr->blt_FadePicture) /* 54 */
+	(bltTkProcsPtr->blt_FadePicture) /* 55 */
 #endif
 #ifndef Blt_CopyArea
 #define Blt_CopyArea \
-	(bltTkProcsPtr->blt_CopyArea) /* 55 */
+	(bltTkProcsPtr->blt_CopyArea) /* 56 */
 #endif
 #ifndef Blt_CopyPictureBits
 #define Blt_CopyPictureBits \
-	(bltTkProcsPtr->blt_CopyPictureBits) /* 56 */
+	(bltTkProcsPtr->blt_CopyPictureBits) /* 57 */
 #endif
 #ifndef Blt_GammaCorrectPicture
 #define Blt_GammaCorrectPicture \
-	(bltTkProcsPtr->blt_GammaCorrectPicture) /* 57 */
+	(bltTkProcsPtr->blt_GammaCorrectPicture) /* 58 */
 #endif
 #ifndef Blt_SharpenPicture
 #define Blt_SharpenPicture \
-	(bltTkProcsPtr->blt_SharpenPicture) /* 58 */
+	(bltTkProcsPtr->blt_SharpenPicture) /* 59 */
 #endif
 #ifndef Blt_ApplyColorToPicture
 #define Blt_ApplyColorToPicture \
-	(bltTkProcsPtr->blt_ApplyColorToPicture) /* 59 */
+	(bltTkProcsPtr->blt_ApplyColorToPicture) /* 60 */
 #endif
 #ifndef Blt_SizeOfPicture
 #define Blt_SizeOfPicture \
-	(bltTkProcsPtr->blt_SizeOfPicture) /* 60 */
+	(bltTkProcsPtr->blt_SizeOfPicture) /* 61 */
 #endif
 #ifndef Blt_PictureToDBuffer
 #define Blt_PictureToDBuffer \
-	(bltTkProcsPtr->blt_PictureToDBuffer) /* 61 */
+	(bltTkProcsPtr->blt_PictureToDBuffer) /* 62 */
 #endif
 #ifndef Blt_ResetPicture
 #define Blt_ResetPicture \
-	(bltTkProcsPtr->blt_ResetPicture) /* 62 */
+	(bltTkProcsPtr->blt_ResetPicture) /* 63 */
 #endif
 #ifndef Blt_MapColors
 #define Blt_MapColors \
-	(bltTkProcsPtr->blt_MapColors) /* 63 */
+	(bltTkProcsPtr->blt_MapColors) /* 64 */
 #endif
 #ifndef Blt_GetColorLookupTable
 #define Blt_GetColorLookupTable \
-	(bltTkProcsPtr->blt_GetColorLookupTable) /* 64 */
+	(bltTkProcsPtr->blt_GetColorLookupTable) /* 65 */
 #endif
 #ifndef Blt_FadePictureWithGradient
 #define Blt_FadePictureWithGradient \
-	(bltTkProcsPtr->blt_FadePictureWithGradient) /* 65 */
+	(bltTkProcsPtr->blt_FadePictureWithGradient) /* 66 */
 #endif
 #ifndef Blt_ReflectPicture2
 #define Blt_ReflectPicture2 \
-	(bltTkProcsPtr->blt_ReflectPicture2) /* 66 */
+	(bltTkProcsPtr->blt_ReflectPicture2) /* 67 */
 #endif
 #ifndef Blt_SubtractColor
 #define Blt_SubtractColor \
-	(bltTkProcsPtr->blt_SubtractColor) /* 67 */
+	(bltTkProcsPtr->blt_SubtractColor) /* 68 */
 #endif
 #ifndef Blt_PhotoToPicture
 #define Blt_PhotoToPicture \
-	(bltTkProcsPtr->blt_PhotoToPicture) /* 68 */
+	(bltTkProcsPtr->blt_PhotoToPicture) /* 69 */
 #endif
 #ifndef Blt_PhotoAreaToPicture
 #define Blt_PhotoAreaToPicture \
-	(bltTkProcsPtr->blt_PhotoAreaToPicture) /* 69 */
+	(bltTkProcsPtr->blt_PhotoAreaToPicture) /* 70 */
 #endif
 #ifndef Blt_DrawableToPicture
 #define Blt_DrawableToPicture \
-	(bltTkProcsPtr->blt_DrawableToPicture) /* 70 */
+	(bltTkProcsPtr->blt_DrawableToPicture) /* 71 */
 #endif
 #ifndef Blt_WindowToPicture
 #define Blt_WindowToPicture \
-	(bltTkProcsPtr->blt_WindowToPicture) /* 71 */
+	(bltTkProcsPtr->blt_WindowToPicture) /* 72 */
 #endif
 #ifndef Blt_PictureToPhoto
 #define Blt_PictureToPhoto \
-	(bltTkProcsPtr->blt_PictureToPhoto) /* 72 */
+	(bltTkProcsPtr->blt_PictureToPhoto) /* 73 */
 #endif
 #ifndef Blt_SnapPhoto
 #define Blt_SnapPhoto \
-	(bltTkProcsPtr->blt_SnapPhoto) /* 73 */
+	(bltTkProcsPtr->blt_SnapPhoto) /* 74 */
 #endif
 #ifndef Blt_SnapPicture
 #define Blt_SnapPicture \
-	(bltTkProcsPtr->blt_SnapPicture) /* 74 */
+	(bltTkProcsPtr->blt_SnapPicture) /* 75 */
 #endif
 #ifndef Blt_XColorToPixel
 #define Blt_XColorToPixel \
-	(bltTkProcsPtr->blt_XColorToPixel) /* 75 */
+	(bltTkProcsPtr->blt_XColorToPixel) /* 76 */
 #endif
 #ifndef Blt_PixelToXColor
 #define Blt_PixelToXColor \
-	(bltTkProcsPtr->blt_PixelToXColor) /* 76 */
+	(bltTkProcsPtr->blt_PixelToXColor) /* 77 */
 #endif
 #ifndef Blt_IsPicture
 #define Blt_IsPicture \
-	(bltTkProcsPtr->blt_IsPicture) /* 77 */
+	(bltTkProcsPtr->blt_IsPicture) /* 78 */
 #endif
 #ifndef Blt_GetPicturesFromPictureImage
 #define Blt_GetPicturesFromPictureImage \
-	(bltTkProcsPtr->blt_GetPicturesFromPictureImage) /* 78 */
+	(bltTkProcsPtr->blt_GetPicturesFromPictureImage) /* 79 */
 #endif
 #ifndef Blt_GetPictureFromTkImage
 #define Blt_GetPictureFromTkImage \
-	(bltTkProcsPtr->blt_GetPictureFromTkImage) /* 79 */
+	(bltTkProcsPtr->blt_GetPictureFromTkImage) /* 80 */
 #endif
 #ifndef Blt_GetPictureFromPicture
 #define Blt_GetPictureFromPicture \
-	(bltTkProcsPtr->blt_GetPictureFromPicture) /* 80 */
+	(bltTkProcsPtr->blt_GetPictureFromPicture) /* 81 */
 #endif
 #ifndef Blt_GetPictureFromPhoto
 #define Blt_GetPictureFromPhoto \
-	(bltTkProcsPtr->blt_GetPictureFromPhoto) /* 81 */
+	(bltTkProcsPtr->blt_GetPictureFromPhoto) /* 82 */
 #endif
 #ifndef Blt_GetPictureFromBitmap
 #define Blt_GetPictureFromBitmap \
-	(bltTkProcsPtr->blt_GetPictureFromBitmap) /* 82 */
+	(bltTkProcsPtr->blt_GetPictureFromBitmap) /* 83 */
 #endif
 #ifndef Blt_CanvasToPicture
 #define Blt_CanvasToPicture \
-	(bltTkProcsPtr->blt_CanvasToPicture) /* 83 */
+	(bltTkProcsPtr->blt_CanvasToPicture) /* 84 */
 #endif
 #ifndef Blt_GraphToPicture
 #define Blt_GraphToPicture \
-	(bltTkProcsPtr->blt_GraphToPicture) /* 84 */
+	(bltTkProcsPtr->blt_GraphToPicture) /* 85 */
+#endif
+#ifndef Blt_BitmapToPicture
+#define Blt_BitmapToPicture \
+	(bltTkProcsPtr->blt_BitmapToPicture) /* 86 */
+#endif
+#ifndef Blt_ChangeBitmapColors
+#define Blt_ChangeBitmapColors \
+	(bltTkProcsPtr->blt_ChangeBitmapColors) /* 87 */
+#endif
+#ifndef Blt_ChangeBitmapColors2
+#define Blt_ChangeBitmapColors2 \
+	(bltTkProcsPtr->blt_ChangeBitmapColors2) /* 88 */
 #endif
 #ifndef Blt_PictureRegisterProc
 #define Blt_PictureRegisterProc \
-	(bltTkProcsPtr->blt_PictureRegisterProc) /* 85 */
+	(bltTkProcsPtr->blt_PictureRegisterProc) /* 89 */
 #endif
 #ifndef Blt_Shadow_Set
 #define Blt_Shadow_Set \
-	(bltTkProcsPtr->blt_Shadow_Set) /* 86 */
+	(bltTkProcsPtr->blt_Shadow_Set) /* 90 */
 #endif
 #ifndef Blt_EmbossPicture
 #define Blt_EmbossPicture \
-	(bltTkProcsPtr->blt_EmbossPicture) /* 87 */
+	(bltTkProcsPtr->blt_EmbossPicture) /* 91 */
 #endif
 #ifndef Blt_FadeColor
 #define Blt_FadeColor \
-	(bltTkProcsPtr->blt_FadeColor) /* 88 */
+	(bltTkProcsPtr->blt_FadeColor) /* 92 */
 #endif
 #ifndef Blt_Dissolve2
 #define Blt_Dissolve2 \
-	(bltTkProcsPtr->blt_Dissolve2) /* 89 */
+	(bltTkProcsPtr->blt_Dissolve2) /* 93 */
 #endif
 #ifndef Blt_CrossFadePictures
 #define Blt_CrossFadePictures \
-	(bltTkProcsPtr->blt_CrossFadePictures) /* 90 */
+	(bltTkProcsPtr->blt_CrossFadePictures) /* 94 */
 #endif
 #ifndef Blt_FadeFromColor
 #define Blt_FadeFromColor \
-	(bltTkProcsPtr->blt_FadeFromColor) /* 91 */
+	(bltTkProcsPtr->blt_FadeFromColor) /* 95 */
 #endif
 #ifndef Blt_FadeToColor
 #define Blt_FadeToColor \
-	(bltTkProcsPtr->blt_FadeToColor) /* 92 */
+	(bltTkProcsPtr->blt_FadeToColor) /* 96 */
 #endif
 #ifndef Blt_WipePictures
 #define Blt_WipePictures \
-	(bltTkProcsPtr->blt_WipePictures) /* 93 */
+	(bltTkProcsPtr->blt_WipePictures) /* 97 */
+#endif
+#ifndef Blt_PictureFlags
+#define Blt_PictureFlags \
+	(bltTkProcsPtr->blt_PictureFlags) /* 98 */
 #endif
 #ifndef Blt_PictureRegisterFormat
 #define Blt_PictureRegisterFormat \
-	(bltTkProcsPtr->blt_PictureRegisterFormat) /* 94 */
+	(bltTkProcsPtr->blt_PictureRegisterFormat) /* 99 */
 #endif
 #ifndef Blt_GetNthPicture
 #define Blt_GetNthPicture \
-	(bltTkProcsPtr->blt_GetNthPicture) /* 95 */
+	(bltTkProcsPtr->blt_GetNthPicture) /* 100 */
+#endif
+#ifndef Blt_SetPictureInfo
+#define Blt_SetPictureInfo \
+	(bltTkProcsPtr->blt_SetPictureInfo) /* 101 */
+#endif
+#ifndef Blt_UnsetPictureInfo
+#define Blt_UnsetPictureInfo \
+	(bltTkProcsPtr->blt_UnsetPictureInfo) /* 102 */
 #endif
 #ifndef Blt_FindPictureFormat
 #define Blt_FindPictureFormat \
-	(bltTkProcsPtr->blt_FindPictureFormat) /* 96 */
+	(bltTkProcsPtr->blt_FindPictureFormat) /* 103 */
+#endif
+#ifndef Blt_PictureToFormat
+#define Blt_PictureToFormat \
+	(bltTkProcsPtr->blt_PictureToFormat) /* 104 */
 #endif
 
 #endif /* defined(USE_BLT_STUBS) && !defined(BUILD_BLT_TK_PROCS) */

@@ -1765,30 +1765,6 @@ Blt_PaintPolygon(Pict *destPtr, int numVertices, Point2d *vertices,
     Blt_Free(map);
 }
 
-static void
-GetPolygonBoundingBox(size_t numVertices, Point2d *vertices, 
-                      Region2d *regionPtr)
-{
-    int i;
-    
-    regionPtr->left = regionPtr->top = FLT_MAX;
-    regionPtr->right = regionPtr->bottom = -FLT_MAX;
-    for (i = 0; i < numVertices; i++) {
-        Point2d *p;
-
-        p = vertices + i;
-        if (p->x < regionPtr->left) {
-            regionPtr->left = p->x;
-        } else if (p->x > regionPtr->right) {
-            regionPtr->right = p->x;
-        }
-        if (p->y < regionPtr->top) {
-            regionPtr->top = p->y;
-        } else if (p->y > regionPtr->bottom) {
-            regionPtr->bottom = p->y;
-        }
-    }
-}
 
 static void
 TranslatePolygon(Point2d *src, Point2d *dst, size_t numVertices,
@@ -1804,28 +1780,28 @@ TranslatePolygon(Point2d *src, Point2d *dst, size_t numVertices,
 
 static void
 PaintPolygonShadow(Pict *destPtr, size_t numVertices, Point2d *vertices, 
-                   Region2d *regionPtr, Blt_Shadow *shadowPtr)
+                   double sx1, double sy1, double sx2, double sy2,
+                   Blt_Shadow *shadowPtr)
 {
     Blt_PaintBrush brush;
     Blt_Picture blur, tmp;
     Point2d *v;
-    Region2d r2;
     int w, h;
     int x1, x2, y1, y2;
 
     x1 = y1 = 0;
     x2 = destPtr->width, y2 = destPtr->height;
-    if (regionPtr->left > 0) {
-        x1 = (int)regionPtr->left;
+    if (sx1 > 0) {
+        x1 = (int)sx1;
     }
-    if (regionPtr->top > 0) {
-        y1 = (int)regionPtr->top;
+    if (sy1 > 0) {
+        y1 = (int)sy1;
     }
-    if (regionPtr->right < x2) {
-        x2 = (int)ceil(regionPtr->right);
+    if (sx2 < x2) {
+        x2 = (int)ceil(sx2);
     }
-    if (regionPtr->bottom < y2) {
-        y2 = (int)ceil(regionPtr->bottom);
+    if (sy2 < y2) {
+        y2 = (int)ceil(sy2);
     }
     if ((x1 > 0) || (y1 > 0)) {
         v = Blt_AssertMalloc(numVertices * sizeof(Point2d));
@@ -1838,7 +1814,6 @@ PaintPolygonShadow(Pict *destPtr, size_t numVertices, Point2d *vertices,
     tmp = Blt_CreatePicture(w, h);
     Blt_BlankPicture(tmp, 0x0);
     brush = Blt_NewColorBrush(shadowPtr->color.u32);
-    GetPolygonBoundingBox(numVertices, v, &r2);
     Blt_PaintPolygon(tmp, numVertices, v, brush);
     Blt_FreeBrush(brush);
     if (v != vertices) {
@@ -1861,7 +1836,7 @@ PaintPolygonAA2(Pict *destPtr, size_t numVertices, Point2d *vertices,
                 Blt_Shadow *shadowPtr)
 {
     Blt_Picture big, tmp;
-    Region2d r2;
+    double x1, x2, y1, y2;
     /* 
      * Get the minimum size region to draw both a supersized polygon and
      * shadow.
@@ -1875,11 +1850,11 @@ PaintPolygonAA2(Pict *destPtr, size_t numVertices, Point2d *vertices,
     big = Blt_CreatePicture(destPtr->width * 4, destPtr->height * 4);
     TranslatePolygon(vertices, vertices, numVertices, 0.0f, 0.0f, 4.0);
     Blt_BlankPicture(big, 0x0);
-    GetPolygonBoundingBox(numVertices, vertices, &r2);
-    Blt_SetBrushArea(brush, r2.left, r2.top, 
-                     r2.right - r2.left, r2.bottom - r2.top);
+    Blt_GetPolygonBoundingBox(vertices, numVertices, &x1, &y1, &x2, &y2);
+    Blt_SetBrushArea(brush, x1, y1, x2 - x1, y2 - y1);
     if ((shadowPtr != NULL) && (shadowPtr->width > 0)) {
-        PaintPolygonShadow(big, numVertices, vertices, &r2, shadowPtr);
+        PaintPolygonShadow(big, numVertices, vertices, x1, y1, x2, y2,
+                           shadowPtr);
     }
     Blt_PaintPolygon(big, numVertices, vertices, brush);
     tmp = Blt_CreatePicture(destPtr->width, destPtr->height);
@@ -2257,7 +2232,8 @@ Blt_Picture_PolygonOp(ClientData clientData, Tcl_Interp *interp, int objc,
                         switches.brush, &switches.shadow);
             } else {
                 if (switches.shadow.width > 0) {
-                    PaintPolygonShadow(destPtr, numVertices, vertices, &r, 
+                    PaintPolygonShadow(destPtr, numVertices, vertices,
+                                       r.left, r.top, r.right, r.bottom, 
                                        &switches.shadow);
                 }
                 Blt_SetBrushArea(switches.brush, r.left, r.top, 
@@ -2283,9 +2259,8 @@ Blt_Picture_PolygonOp(ClientData clientData, Tcl_Interp *interp, int objc,
  * Side effects:
  *      None.
  *
- *      imageName draw rectangle x y w h ?switches ...?
+ *      imageName draw rectangle x y -width -height  ?switches ...?
  *      imageName draw rectangle x1 y1 x2 y2 ?switches ...?
- *      imageName draw rectangle -coords {x1 y1 x2 y2} ?switches ...?
  *      imageName draw rectangle -coords {x1 y1 x2 y2} ?switches ...?
  *
  *---------------------------------------------------------------------------
@@ -2298,23 +2273,61 @@ Blt_Picture_RectangleOp(ClientData clientData, Tcl_Interp *interp, int objc,
     RectangleSwitches switches;
     Blt_PaintBrush brush;
     int x, y;
-
-    if ((Tcl_GetIntFromObj(interp, objv[3], &x) != TCL_OK) ||
-        (Tcl_GetIntFromObj(interp, objv[4], &y) != TCL_OK)) {
-        return TCL_OK;
+    int i;
+    int numValues;
+    
+    for (i = 3; i < objc; i++) {
+        if (Tcl_GetIntFromObj(NULL, objv[i], &x) != TCL_OK) {
+            break;
+        }
     }
+    numValues = i - 3;
+    memset(&switches, 0, sizeof(switches));
+    switches.width = 10;
+    switches.height = 10;
     if (Blt_GetPaintBrush(interp, "black", &brush) != TCL_OK) {
         return TCL_ERROR;
     }
-    memset(&switches, 0, sizeof(switches));
-    /* Process switches  */
     switches.brush = brush;
     switches.lineWidth = 0;
-    switches.width = 10;
-    switches.height = 10;
-    if (Blt_ParseSwitches(interp, rectangleSwitches, objc - 5, objv + 5, 
+    x = y = 0;                          /* Suppress compiler warning. */
+    if (numValues == 4) {
+        int x1, y1, x2, y2;
+        
+        Tcl_GetIntFromObj(NULL, objv[3], &x1);
+        Tcl_GetIntFromObj(NULL, objv[4], &y1);
+        Tcl_GetIntFromObj(NULL, objv[5], &x2);
+        Tcl_GetIntFromObj(NULL, objv[6], &y2);
+        x = x1;
+        y = y1;
+        switches.width = x2 - x1 ;
+        switches.height = y2 - y1;
+    } else if (numValues == 2) {
+        int x1, y1;
+        
+        Tcl_GetIntFromObj(NULL, objv[3], &x1);
+        Tcl_GetIntFromObj(NULL, objv[4], &y1);
+        x = x1;
+        y = y1;
+    }
+    /* Process switches  */
+    if (Blt_ParseSwitches(interp, rectangleSwitches, objc - i, objv + i, 
         &switches, BLT_SWITCH_DEFAULTS) < 0) {
         return TCL_ERROR;
+    }
+    if (switches.coords.numValues == 4) {
+        int x1, y1, x2, y2;
+        double *values;
+
+        values = switches.coords.values;
+        x1 = values[0];
+        y1 = values[1];
+        x2 = values[2];
+        y2 = values[3];
+        x = x1;
+        y = y1;
+        switches.width = x2 - x1;
+        switches.height = y2 - y1;
     }
     Blt_SetBrushArea(switches.brush, x, y, switches.width, switches.height);
     if (switches.shadow.width > 0) {
@@ -2822,13 +2835,6 @@ Blt_PaintArrowHead2(Blt_Picture picture, int x, int y, int w, int h,
         break;
     }
     brush = Blt_NewColorBrush(color);
-    {
-        int i;
-        
-        for (i = 0; i < 7; i++) {
-            fprintf(stderr, "points[%d] = %g,%g\n", i, points[i].x, points[i].y);
-        }
-    }
     PaintPolygonAA2(picture, 7, points, &reg, brush, NULL);
     Blt_FreeBrush(brush);
     Blt_Picture_SetCompositeFlag(picture);

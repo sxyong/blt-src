@@ -25,34 +25,34 @@ given either a string or file.
 SYNTAX
 ------
 
-**blt::checksum crc32** ?\ *switches* ... ?
-  Computes the cyclic redundancy check (CRC) as a 32-bit interger.
-  The 8 character hexidecimal number representing this checksum is returned.
-  *Switches* control the given input.  Either the **-file** or
-  **-data** switch must be provided, but not both. The following switches are
-  available.
+  **blt::checksum crc32** ?\ *switches* ... ?
+    Computes the cyclic redundancy check (CRC) as a 32-bit interger.
+    The 8 character hexidecimal number representing this checksum is returned.
+    *Switches* control the given input.  Either the **-file** or
+    **-data** switch must be provided, but not both. The following switches are
+    available.
 
-  **-data**  *string*
-    Computes the CRC-32 hash from *string*.
+      **-data**  *string*
+	Computes the CRC-32 hash from *string*.
 
-  **-file**  *fileName*
-    Computes the CRC-32 hash from *fileName*. If *fileName* starts with an
-    '@' character, then what follows is the name of a TCL channel, instead
-    of a file name (such as "@stdin").
+      **-file**  *fileName*
+	Computes the CRC-32 hash from *fileName*. If *fileName* starts with an
+	'@' character, then what follows is the name of a TCL channel, instead
+	of a file name (such as "@stdin").
 
-**blt::checksum md5** ?\ *switches* ... ?
-  Computes the MD5 hash. A 32 character hexidecimal string is returned
-  representing the checksum.  *Switches* control how the data is parsed.
-  Either the **-file** or **-data** switch must be given, but not both. The
-  following switches are available.
+  **blt::checksum md5** ?\ *switches* ... ?
+    Computes the MD5 hash. A 32 character hexidecimal string is returned
+    representing the checksum.  *Switches* control how the data is parsed.
+    Either the **-file** or **-data** switch must be given, but not both. The
+    following switches are available.
 
-  **-data** *string*
-    Computes the md5 hash from *string*.
+      **-data** *string*
+	Computes the md5 hash from *string*.
 
-  **-file**  *fileName*
-    Computes the md5 hash from the contents of *fileName*.  If *fileName*
-    starts with an '@' character, then what follows is the name of a TCL
-    channel, instead of a file name (such as "@stdin"). 
+      **-file**  *fileName*
+	Computes the md5 hash from the contents of *fileName*.  If *fileName*
+	starts with an '@' character, then what follows is the name of a TCL
+	channel, instead of a file name (such as "@stdin"). 
 
 EXAMPLE
 -------

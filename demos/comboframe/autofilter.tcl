@@ -1,5 +1,20 @@
 
+package require Tk
 package require BLT
+
+proc GetPaths {} {
+    global _app
+
+    set file [file normalize [info script]]
+    set _app(program) [info nameofexecutable]
+    set dir [file dirname $file]
+    set _app(home) $dir
+    set _app(root) [file dirname $dir]
+    foreach name { images scripts data bitmaps } {
+        set _app($name) [file join $_app(root) $name]
+    }
+}
+GetPaths
 
 if { [blt::winop xdpi] > 150 } {
   image create picture autofilter::filter \
@@ -27,7 +42,9 @@ namespace eval autofilter {
 	table		""
 	tableview	""
 	showfreq	0
-	selectall	0
+	showtitles	0
+	sortIncreasingIcon  blt::TableView::downarrow
+	sortDecreasingIcon  blt::TableView::uparrow
     }
 }
 
@@ -120,6 +137,27 @@ proc ::autofilter::BuildTextSearchFilterMenu { w menu } {
         -command [list autofilter::BetweenTextSearch $w] 
 }
 
+proc ::autofilter::BuildOptionsFilterMenu { w menu } {
+    variable _private
+
+    blt::combomenu $menu \
+        -textvariable autofilter::_private(textvariable) \
+        -iconvariable autofilter::_private(iconvariable) \
+
+    # FIXME: May be a comboframe someday.
+    if { ![$menu style exists mystyle] } {
+        $menu style create mystyle -font "Arial 9 italic"
+    }
+    $menu add -type checkbutton \
+	-text "Show Heading "  \
+	-variable autofilter::_private(showtitles) \
+	-command [list autofilter::ShowHeading $w]
+    $menu add -type checkbutton \
+	-text "Show Frequency " \
+	-variable autofilter::_private(showfreq) \
+	-command [list autofilter::ShowFrequency $w]
+}
+
 proc autofilter::GetColumnFilterRows { tableview column } {
     variable _private 
     set list {}
@@ -204,7 +242,7 @@ proc autofilter::EqualsNumberSearch { w } {
         set index [$w column index $col]
         set list [list $list]
         set expr "\[info exists ${index}\] &&
-            (\[blt::utils::number inlist \$${index} $list])"
+            (\[blt::number inlist \$${index} $list])"
         $w column configure $col -filterdata $expr
         ApplyFilters $w
     } else {
@@ -266,7 +304,7 @@ proc autofilter::NotEqualsNumberSearch { w } {
         set index [$w column index $col]
         set list [list $list]
         set expr "(!\[info exists ${index}\]) ||
-            (!\[blt::utils::number inlist \$${index} $list])"
+            (!\[blt::number inlist \$${index} $list])"
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w
@@ -317,7 +355,7 @@ proc autofilter::GreaterThanNumberSearch { w } {
         set col $_private(column)
         set index [$w column index $col]
         set expr "\[info exists ${index}\] &&
-            (\[blt::utils::number gt \$${index} $value])"
+            (\[blt::number gt \$${index} $value])"
         $w column configure $col -filterdata $expr
         ApplyFilters $w
     } else {
@@ -366,7 +404,7 @@ proc autofilter::GreaterThanOrEqualToNumberSearch { w } {
         set col $_private(column)
         set index [$w column index $col]
         set expr "\[info exists ${index}\] &&
-            (\[blt::utils::number ge \$${index} $value])"
+            (\[blt::number ge \$${index} $value])"
         $w column configure $col -filterdata $expr
         ApplyFilters $w
     } else {
@@ -416,7 +454,7 @@ proc autofilter::LessThanNumberSearch { w } {
         set col $_private(column)
         set index [$w column index $col]
         set expr "\[info exists ${index}\] &&
-            (\[blt::utils::number lt \$${index} $value])"
+            (\[blt::number lt \$${index} $value])"
         $w column configure $col -filterdata $expr
         ApplyFilters $w
     } else {
@@ -466,7 +504,7 @@ proc autofilter::LessThanOrEqualToNumberSearch { w } {
         set col $_private(column)
         set index [$w column index $col]
         set expr "\[info exists ${index}\] &&
-            (\[blt::utils::number le \$${index} $value])"
+            (\[blt::number le \$${index} $value])"
         $w column configure $col -filterdata $expr
         ApplyFilters $w
     } else {
@@ -526,7 +564,7 @@ proc autofilter::BetweenNumberSearch { w } {
         set col $_private(column)
         set index [$w column index $col]
         set expr "\[info exists ${index}\] &&
-            (\[blt::utils::number between \$${index} $first $last])"
+            (\[blt::number between \$${index} $first $last])"
         $w column configure $col -filterdata $expr
         ApplyFilters $w
     } else {
@@ -601,7 +639,7 @@ proc autofilter::EqualsTextSearch { w } {
 #        set list [split $list]
 #        set list [list $list]
         set expr "\[info exists ${index}\] &&
-            (\[blt::utils::string inlist \$${index} $list $flags])"
+            (\[blt::string inlist \$${index} $list $flags])"
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w
@@ -676,7 +714,7 @@ proc autofilter::NotEqualsTextSearch { w } {
 #        set list [split $list]
 #        set list [list $list]
         set expr "(!\[info exists ${index}\]) ||
-            (!\[blt::utils::string inlist \$${index} $list $flags])"
+            (!\[blt::string inlist \$${index} $list $flags])"
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w
@@ -746,7 +784,7 @@ proc autofilter::BeginsWithTextSearch { w } {
         set index [$w column index $col]
         set value [list $value]
         set expr "(\[info exists ${index}\]) &&
-            (\[blt::utils::string begins \$${index} $value $flags])"
+            (\[blt::string begins \$${index} $value $flags])"
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w
@@ -816,7 +854,7 @@ proc autofilter::EndsWithTextSearch { w } {
         set index [$w column index $col]
         set value [list $value]
         set expr "(\[info exists ${index}\]) &&
-            (\[blt::utils::string ends \$${index} $value $flags])"
+            (\[blt::string ends \$${index} $value $flags])"
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w
@@ -879,7 +917,7 @@ proc autofilter::ContainsTextSearch { w } {
         set index [$w column index $col]
         set value [list $value]
         set expr "(\[info exists ${index}\]) &&
-            (\[blt::utils::string contains \$${index} $value $flags])"
+            (\[blt::string contains \$${index} $value $flags])"
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w
@@ -941,7 +979,7 @@ proc autofilter::NotContainsTextSearch { w } {
         set index [$w column index $col]
         set value [list $value]
         set expr "(!\[info exists ${index}\]) ||
-            (!\[blt::utils::string contains \$${index} $value $flags])"
+            (!\[blt::string contains \$${index} $value $flags])"
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w
@@ -1015,7 +1053,7 @@ proc autofilter::BetweenTextSearch { w } {
         set first [list $first]
         set last [list $last]
         set expr "(\[info exists ${index}\]) &&
-            (\[blt::utils::string between \$${index} $first $last $flags])"
+            (\[blt::string between \$${index} $first $last $flags])"
         #puts stderr expr=$expr
         $w column configure $col -filterdata $expr
         ApplyFilters $w
@@ -1028,6 +1066,19 @@ proc autofilter::BetweenTextSearch { w } {
     }
 }
 
+proc autofilter::SortIncreasing { w tableview } {
+    variable _private
+
+    blt::TableView::SortIncreasing $tableview $_private(column)
+    Ok $w
+}
+
+proc autofilter::SortDecreasing { w tableview } {
+    variable _private
+
+    blt::TableView::SortDecreasing $tableview $_private(column)
+    Ok $w
+}
 proc autofilter::CreateSearchDialog { w } {
     variable _private
     
@@ -1051,7 +1102,7 @@ proc autofilter::CreateSearchDialog { w } {
     wm withdraw $top
     wm protocol $top WM_DELETE { set autofilter::_private(search) 0 }       
 
-    set img autofilter::xbutton
+    set img blt::TableView::xbutton
     blt::tk::button $top.button -image $img -padx 0 -pady 0 \
         -relief flat -bg _srchBg -overrelief flat -highlightthickness 0 \
         -command { set autofilter::_private(search) 0 }
@@ -1113,71 +1164,6 @@ proc autofilter::AllFilter { w } {
 }
 
 
-
-proc autofilter::Top10 { w } {
-    variable _private
-
-    set col $_private(column)
-    set table [$w cget -table]
-    set rows [GetColumnFilterRows $w $col]
-    set rows [$table sort -columns $col -row $rows -nonempty]
-    set numRows [llength $rows]
-    if { $numRows > 10 } {
-        set rows [lrange $rows [expr $numRows - 10] end]
-    }
-    set expr "(\[lsearch {$rows} \${#}\] >= 0)"
-    $w column configure $col -filterdata $expr
-    ApplyFilters $w
-}
-
-proc autofilter::Top100 { w } {
-    variable _private
-
-    set col $_private(column)
-    set table [$w cget -table]
-    set rows [GetColumnFilterRows $w $col]
-    set rows [$table sort -columns $col -row $rows -nonempty]
-    set numRows [llength $rows]
-    if { $numRows > 100 } {
-        set rows [lrange $rows [expr $numRows - 100] end]
-    }
-    set expr "(\[lsearch {$rows} \${#}\] >= 0)"
-    $w column configure $col -filterdata $expr
-    ApplyFilters $w
-}
-
-proc autofilter::Bottom10 { w } {
-    variable _private
-
-    set col $_private(column)
-    set table [$w cget -table]
-    set rows [GetColumnFilterRows $w $col]
-    set rows [$table sort -columns $col -row $rows -decreasing]
-    set numRows [llength $rows]
-    if { $numRows > 10 } {
-        set rows [lrange $rows [expr $numRows - 10] end]
-    }
-    set expr "(\[lsearch {$rows} \${#}\] >= 0)"
-    $w column configure $col -filterdata $expr
-    ApplyFilters $w
-}
-
-proc autofilter::Bottom100 { w } {
-    variable _private
-
-    set col $_private(column)
-    set table [$w cget -table]
-    set rows [GetColumnFilterRows $w $col]
-    set rows [$table sort -columns $col -row $rows -decreasing]
-    set numRows [llength $rows]
-    if { $numRows > 100 } {
-        set rows [lrange $rows [expr $numRows - 100] end]
-    }
-    set expr "(\[lsearch {$rows} \${#}\] >= 0)"
-    $w column configure $col -filterdata $expr
-    ApplyFilters $w
-}
-
 proc autofilter::EmptyFilter { w } {
     variable _private
 
@@ -1228,8 +1214,9 @@ proc autofilter::AutoFilter { w tableview } {
 	-highlightthickness 0 \
 	-bd 1 -relief solid	-fill both \
 	-iconvariable myIcon \
-	-textvariable myText
-
+	-textvariable myText \
+	-height { 1i 5i } 
+    
     set table [$tableview cget -table]
     set _private(table) $table
     set _private(tableview) $tableview
@@ -1241,61 +1228,48 @@ proc autofilter::AutoFilter { w tableview } {
         -iconvariable $_private(iconvariable)  \
         -textvariable $_private(textvariable)  
 
-    set view $f.comboview 
-    $view configure -font "Arial 9"
-    if { ![$view style exists mystyle] } {
-        $view style create mystyle -font "Arial 9 italic"
+    set cv $f.comboview 
+    $cv configure -font "Arial 9"
+    if { ![$cv style exists mystyle] } {
+        $cv style create mystyle -font "Arial 9 italic"
     }
-    $view delete all
-    set top10 $view.top10
-    set search $view.search
-    $view add -text "All" \
-        -command [list autofilter::AllFilter $w] \
-        -style mystyle \
-        -icon $_private(icon) 
-    $view add -text "Empty" \
-        -command [list autofilter::EmptyFilter $w] \
-        -style mystyle \
-        -icon $_private(icon)
-    $view add -text "Nonempty" \
-        -command [list autofilter::NonemptyFilter $w] \
-        -style mystyle \
-        -icon $_private(icon)
-    $view add -type cascade -text "Top 10" \
-        -menu $top10 \
-        -style mystyle \
-        -icon $_private(icon)
-    $view add -type cascade -text "Custom" \
-        -menu $search \
-        -style mystyle \
-        -icon $_private(icon)
-    if { ![winfo exists $top10] } {
-        blt::combomenu $top10 \
-            -textvariable _private(textvariable) \
-            -iconvariable _private(iconvariable) \
-            -command [list autofilter::UpdateFilter $w]
-        if { ![$top10 style exists mystyle] } {
-            $top10 style create mystyle -font "Arial 9 italic"
-        }
-        $top10 add -text "Top 10" \
-            -icon $_private(icon) \
-            -style mystyle \
-            -command [list autofilter::Top10 $w] 
-        $top10 add -text "Top 100" \
-            -icon $_private(icon) \
-            -style mystyle \
-            -command [list autofilter::Top100 $w] 
-        $top10 add -text "Bottom 10" \
-            -icon $_private(icon) \
-            -style mystyle \
-            -command [list autofilter::Bottom10 $w] 
-        $top10 add -text "Bottom 100" \
-            -icon $_private(icon) \
-            -style mystyle \
-            -command [list autofilter::Bottom100 $w] 
-    } 
+    $cv delete all
+    set search $cv.search
+    set options $cv.options
+    $cv add -text "Sort increasing" \
+        -icon $_private(sortIncreasingIcon) \
+        -command [list autofilter::SortIncreasing $w $tableview] 
+    $cv add -text "Sort decreasing" \
+        -icon $_private(sortDecreasingIcon) \
+        -command [list autofilter::SortDecreasing $w $tableview] 
+    $cv add -text "Hide" \
+        -command [list blt::TableView::HideColumn $tableview $_private(column)] 
+    $cv add -text "Show" \
+        -command [list blt::TableView::ShowColumn $tableview $_private(column)] 
+    $cv add -type separator
+    switch [$table column type $_private(column)] {
+        "int" - "long" - "double" {
+	    $cv add -type cascade -text "Numeric Filter" \
+		-menu $search \
+		-style mystyle \
+		-icon $_private(icon)
+	}
+	default {
+x	    $cv add -type cascade -text "Text Filter" \
+		-menu $search \
+		-style mystyle \
+		-icon $_private(icon)
+	}
+    }
+    $cv add -type cascade -text "Filter Options" \
+	-menu $options \
+	-icon $_private(icon)
+
     if { [winfo exists $search] } {
         destroy $search
+    }
+    if { [winfo exists $options] } {
+        destroy $option
     }
     switch [$table column type $_private(column)] {
         "int" - "long" - "double" {
@@ -1305,79 +1279,113 @@ proc autofilter::AutoFilter { w tableview } {
             BuildTextSearchFilterMenu $w $search
         }
     }
+    BuildOptionsFilterMenu $w $options
 
-    set table [blt::datatable create]
-    $table column create -label "Select"  
-    $table column create -label "Value"  
-    $table column create -label "Frequency" 
+    set filterTable [blt::datatable create]
+    $filterTable column create -label "Select"  
+    $filterTable column create -label "Value"  
+    $filterTable column create -label "Number" 
     set values [$_private(table) sort -frequencylist freq \
 		    -column $_private(column) -values -unique] 
-    $table column type "Value" [$_private(table) column type $_private(column)]
-    $table column type "Frequency" integer
-    $table column values "Value" $values
-    $table column values "Frequency" $freq
+    #$filterTable column type "Value" [$_private(table) column type $_private(column)]
+    $filterTable column type "Number" integer
+    $filterTable column values "Value" $values
+    $filterTable column values "Number" $freq
+    $filterTable row create -before 0
+    $filterTable row create -before 0
+    $filterTable set 0 "Value" "(all)"
+    $filterTable set 0 "Number" [$table numrows]
+    $filterTable set 1 "Value" "(empty)"
+    $filterTable set 1 "Number" [$table numrows]
     blt::scrollset $f.ss \
 	-window $f.ss.tableview \
 	-yscrollbar $f.ss.ys \
 	-xscrollbar $f.ss.xs
     blt::tableview $f.ss.tableview \
-	-table $table \
+	-table $filterTable \
+	-titles none \
 	-bd 0 \
 	-width 2i \
-	-height 1i \
-	-highlightthickness 0 \
-	-columntitleborderwidth 0 \
-	-columntitlebackground grey97 \
+	-highlightthickness 0 
 
+    set tv $f.ss.tableview
     blt::tk::scrollbar $f.ss.xs 
     blt::tk::scrollbar $f.ss.ys
-    $f.ss.tableview style configure default -font "Arial 9" -altbg white
-    $f.ss.tableview style create checkbox checkbox -showvalue 0 \
-	-fillcolor "white"  -altbg white
-    $f.ss.tableview configure \
+    $tv style configure default -font "Arial 9" -altbg white
+    $tv style create checkbox checkbox -showvalue 0 \
+	-fillcolor "white"  -altbg white \
+	-command [list autofilter::ToggleValue $tv]
+    $tv style create text italic  \
+	-font "Arial 9 italic" -altbg white
+    $tv configure \
 	-columntitlefont "Arial 8"
-    $f.ss.tableview column configure "Select" \
+    $tv column configure "Select" \
 	-title " " -style checkbox -weight 0.0
-    $f.ss.tableview column configure "Value" \
+    $tv column configure "Value" \
 	-title [$_private(table) column label $_private(column)]
-    $f.ss.tableview column configure "Frequency" -hide yes
-
-    blt::tk::checkbutton $f.all \
-	-text "Select All" -font "Arial 8" -relief flat \
-	-variable autofilter::_private(selectall) \
-	-command [list autofilter::SelectAll $w]
-    blt::tk::checkbutton $f.freq \
-	-text "Show Frequency" -font "Arial 8" -relief flat \
-	-variable autofilter::_private(showfreq) \
-	-command [list autofilter::ShowFrequency $w]
+    $tv column configure "Number" -hide yes
+    $tv style apply italic {0 1} {1 1}
     blt::tk::button $f.cancel -text "Cancel" \
 	-command [list autofilter::Cancel $w] \
-	-font "Arial 10" 
+	-font "Arial 9" 
     blt::tk::button $f.done -text "Done" \
 	-command [list autofilter::Ok $w] \
-	-font "Arial 10" 
+	-font "Arial 9" 
 
     blt::table $f \
-	0,0 $f.comboview -fill both -cspan 2 -pady {0 2} \
+	0,0 $f.comboview -fill both -cspan 2 \
 	1,0 $f.ss -fill both -cspan 2 \
-	2,0 $f.all -cspan 2 -anchor w \
-	3,0 $f.freq -cspan 2 -anchor w \
-	4,0 $f.cancel -width 0.8i -pady 2 \
-	4,1 $f.done -width 0.8i -pady 2 
+	2,0 $f.cancel -width 0.5i -pady 4 \
+	2,1 $f.done -width 0.5i -pady 4 
     #update idletasks
     #update 
 }
     
 proc autofilter::ShowFrequency { w } {
     variable _private
-    $w.frame.ss.tableview column configure Frequency -show $_private(showfreq)
+    $w.frame.ss.tableview column configure Number -show $_private(showfreq)
 }
 
-proc autofilter::SelectAll { w } {
+proc autofilter::ShowHeading { w } {
+    variable _private
+    if { $_private(showtitles) } {
+	$w.frame.ss.tableview configure -titles columns -slide columns
+    } else {
+	$w.frame.ss.tableview configure -titles none -slide columns
+    }	
+}
+
+proc autofilter::ToggleValue { w args } {
+    variable _private
+
+    foreach {row col} $args break
+    set table [$w cget -table]
+    set value [$table get $row "Select"]
+    set label [$table get $row "Value"]
+    switch -- $label {
+	"(all)" {
+	    $table set @all Select $value
+	}
+	"(empty)" {
+	    $table set 0 Select 0
+	    foreach row [$table column empty "Value"] {
+		$table row set "Select" $value
+	    }
+	}
+	default {
+	    $table set 0 Select 0
+	}
+    }
+    global myText myIcon
+    set myText $label
+    set myIcon autofilter::filter
+}
+
+proc autofilter::ToggleEmpty { w } {
     variable _private
 
     set table [$w.frame.ss.tableview cget -table]
-    $table set @all Select $_private(selectall)
+    set value [$table get 1 "Select"]
 }
 
 proc autofilter::Cancel { menu } {
@@ -1394,7 +1402,7 @@ set imgData {
     ZTKAsiCtWq0JADs=
 }
 
-set icon2 [image create picture -file images/blt98.gif]
+set icon2 [image create picture -file $_app(images)/blt98.gif]
 set icon [image create picture -data $imgData]
 set bg white
 
@@ -1418,7 +1426,8 @@ blt::comboentry .e \
 
 
 set table [blt::datatable create]
-$table restore -file ./data/graph4a.tab
+$table restore -file $_app(data)/graph4a.tab
+eval $table column delete [lrange [$table column names] 4 end]
 $table sort -frequencyarray freqArr -column 2
 blt::scrollset .ss \
     -window .ss.tableview \
@@ -1430,7 +1439,6 @@ blt::tableview .ss.tableview \
 blt::tk::scrollbar .ss.xs 
 blt::tk::scrollbar .ss.ys
 
-parray freqArr
 autofilter::AutoFilter .e.autofilter .ss.tableview
 
 blt::table . \

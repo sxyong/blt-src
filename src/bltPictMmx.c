@@ -146,7 +146,7 @@ SelectPixels(Pict *destPtr, Pict *srcPtr, Blt_Pixel *lowerPtr,
     }
     asm volatile ("emms");
     destPtr->flags &= ~BLT_PIC_COMPOSITE;
-    destPtr->flags |= BLT_PIC_MASK;
+    destPtr->flags |= BLT_PIC_MASKED;
 }
 
 static void
@@ -1407,10 +1407,10 @@ BlankPicture(Pict *destPtr, unsigned int colorValue)
         }
         destRowPtr += destPtr->pixelsPerRow * 4;
     }
-    destPtr->flags &= ~(BLT_PIC_COMPOSITE | BLT_PIC_MASK);
+    destPtr->flags &= ~(BLT_PIC_COMPOSITE | BLT_PIC_MASKED);
     destPtr->flags |= (BLT_PIC_DIRTY | BLT_PIC_PREMULT_COLORS);
     if (pixel.Alpha == 0x00) {
-        destPtr->flags |= BLT_PIC_MASK | BLT_PIC_COMPOSITE;
+        destPtr->flags |= BLT_PIC_MASKED | BLT_PIC_COMPOSITE;
     } else if (pixel.Alpha != 0xFF) {
         destPtr->flags |= BLT_PIC_COMPOSITE;
     }

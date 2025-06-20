@@ -4016,6 +4016,19 @@ test tree.762 {tree dir -type link -recurse} {
 0 2 {{} mylink} {size 3353 perms 420 type file} {}
 }}
 
+test tree.762 {tree dir file} {
+    list [catch {
+	set tree [blt::tree create]
+	set file files/null.tcl
+	$tree dir 0 $file -fields { size perms type }
+	set contents [$tree dump 0 -version 2.0]
+	blt::tree destroy $tree
+	set contents
+    } msg] $msg
+} {0 {# V2.0
+-1 0 {{}} {} {}
+0 1 {{} null.tcl} {size 7 perms 420 type file} {}
+}}
 
 test tree.763 {blt::tree diff (diff same tree)} {
     list [catch { blt::tree diff treeA treeA } msg] $msg

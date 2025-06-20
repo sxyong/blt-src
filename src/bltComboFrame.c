@@ -968,7 +968,7 @@ GetAlignFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr, int *alignPtr)
  */
 /*ARGSUSED*/
 static int
-GetBoxFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr, Box2d *boxPtr)
+GetBoxFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr, Box2i *boxPtr)
 {
     int objc;
     Tcl_Obj **objv;
@@ -1132,7 +1132,7 @@ PostBoxSwitchProc(ClientData clientData, Tcl_Interp *interp,
                   int offset, int flags)
 {
     ComboFrame *comboPtr = (ComboFrame *)record;
-    Box2d box;
+    Box2i box;
     
     if (GetBoxFromObj(interp, objPtr, &box) != TCL_OK) {
         return TCL_ERROR;

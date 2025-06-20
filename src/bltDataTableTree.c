@@ -355,6 +355,19 @@ ImportTree(Tcl_Interp *interp, BLT_TABLE table, Blt_Tree tree,
         if (blt_table_extend_rows(interp, table, 1, &row) != TCL_OK) {
             return TCL_ERROR;
         }
+        {
+            const char *label;
+            BLT_TABLE_COLUMN col;
+
+            col = blt_table_column(table, 0);
+            parent = Blt_Tree_ParentNode(node);
+            if (parent != NULL) {
+                label = Blt_Tree_NodeLabel(parent);
+            } else {
+                label = "label";
+            }
+            blt_table_set_column_label(interp, table, col, label);
+        }
         for (parent = node; parent != importPtr->root; 
              parent = Blt_Tree_ParentNode(parent)){
             const char *label;
@@ -557,7 +570,7 @@ blt_table_tree_init(Tcl_Interp *interp)
     };
 #endif
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
 #else

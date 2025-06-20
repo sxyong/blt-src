@@ -60,13 +60,10 @@ SYNTAX
   **-host** *string* 
     Specifies the hostname of the remote SFTP server.
 
-  **-password** *string* 
-    Specifies the password of the user account on the remote SFTP server.
-
-  **-prompt** *cmdString* 
-    Specifies a TCL script to be called whenever the user name or password of
-    the user account on the remote SFTP is required. The script should return a
-    list in the form "*username password*".
+  **-passwordcommand** *cmdString* 
+    Specifies a TCL script to be called whenever the password of the user
+    account on the remote SFTP is required. The script returns the
+    password.
 
   **-publickey** *fileName* 
     Specifies the location of the public key file.  The default location

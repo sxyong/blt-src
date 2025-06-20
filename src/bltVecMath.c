@@ -82,7 +82,7 @@ typedef double (ScalarProc)(VectorObject *vecObjPtr);
 #ifdef __cplusplus
   typedef int (GenericMathProc)(...);
 #else
-  typedef int (GenericMathProc)();
+  typedef int (GenericMathProc)(ClientData clientData, Tcl_Interp *interp, VectorObject *vecObjPtr);
 #endif
 
 /*
@@ -207,6 +207,9 @@ static int NextValue(Tcl_Interp *interp, ParseInfo *piPtr, int prec,
 
 #include <bltMath.h>
 
+#define TOO_SMALL(x)    ((errno == ERANGE) && ((x) == 0.0))
+#define FP_ERROR(x)     ((errno != 0) && !(TOO_SMALL(x)))
+
 /*
  *---------------------------------------------------------------------------
  *
@@ -324,18 +327,35 @@ Mean(VectorObject *vecObjPtr)
     return sum / (double)n;
 }
 
-/*
- *  var = 1/N Sum( (x[i] - mean)^2 )
- */
 static double
-Variance(VectorObject *vecObjPtr)
+MeanDifference(VectorObject *vecObjPtr, long *countPtr)
 {
-    double var, mean;
-    long i, count;
+    double sum, mean;
+    long i, n;
 
     mean = Mean(vecObjPtr);
-    var = 0.0;
-    count = 0;
+    sum = 0.0;
+    n = 0;
+    for (i = 0; i < vecObjPtr->length; i++) {
+        if (!FINITE(vecObjPtr->valueArr[i])) {
+            continue;
+        }
+        sum += fabs(vecObjPtr->valueArr[i] - mean);
+        n++;
+    }
+    *countPtr = n;
+    return sum;
+}
+
+static double
+MeanDifference2(VectorObject *vecObjPtr, long *countPtr)
+{
+    double sum2, mean;
+    long i, n;
+
+    mean = Mean(vecObjPtr);
+    sum2 = 0.0;
+    n = 0;
     for (i = 0; i < vecObjPtr->length; i++) {
         double dx;
 
@@ -343,55 +363,87 @@ Variance(VectorObject *vecObjPtr)
             continue;
         }
         dx = vecObjPtr->valueArr[i] - mean;
-        var += dx * dx;
-        count++;
+        sum2 += (dx * dx);
+        n++;
     }
-    if (count < 2) {
-        return 0.0;
-    }
-    var /= (double)(count - 1);
-    return var;
+    *countPtr = n;
+    return sum2;
 }
 
-/*
- *  skew = Sum( (x[i] - mean)^3 ) / (var^3/2)
- */
 static double
-Skew(VectorObject *vecObjPtr)
+MeanDifference3(VectorObject *vecObjPtr, long *countPtr)
 {
-    double var, skew, mean;
-    long i, count;
+    double sum3, mean;
+    long i, n;
 
     mean = Mean(vecObjPtr);
-    var = skew = 0.0;
-    count = 0;
+    sum3 = 0.0;
+    n = 0;
     for (i = 0; i < vecObjPtr->length; i++) {
-        double dx, dx2;
+        double dx;
 
         if (!FINITE(vecObjPtr->valueArr[i])) {
             continue;
         }
         dx = vecObjPtr->valueArr[i] - mean;
-        dx = FABS(dx);
-        dx2 = dx * dx;
-        var += dx2;
-        skew += dx2 * dx;
-        count++;
+        sum3 += (dx * dx * dx);
+        n++;
     }
-    if (count < 2) {
-        return 0.0;
-    }
-    var /= (double)(count - 1);
-    skew /= count * var * sqrt(var);
-    return skew;
+    *countPtr = n;
+    return sum3;
 }
 
+/*
+ *  var = 1/N Sum( (x[i] - mean)^2 )
+ */
 static double
-StdDeviation(VectorObject *vecObjPtr)
+SampleVariance(VectorObject *vecObjPtr)
+{
+    double sum;
+    long n;
+    
+    sum = MeanDifference2(vecObjPtr, &n);
+    if (n < 2) {
+        return 0.0;
+    }
+    return sum / ((double)(n - 1));
+}
+
+/*
+ *  var = 1/N Sum( (x[i] - mean) )
+ */
+static double
+PopulationVariance(VectorObject *vecObjPtr)
+{
+    double sum;
+    long n;
+
+    sum = MeanDifference2(vecObjPtr, &n);
+    if (n < 2) {
+        return 0.0;
+    }
+    return sum / ((double)n);
+}
+
+
+static double
+PopulationStandardDeviation(VectorObject *vecObjPtr)
 {
     double var;
 
-    var = Variance(vecObjPtr);
+    var = PopulationVariance(vecObjPtr);
+    if (var > 0.0) {
+        return sqrt(var);
+    }
+    return 0.0;
+}
+
+static double
+SampleStandardDeviation(VectorObject *vecObjPtr)
+{
+    double var;
+
+    var = SampleVariance(vecObjPtr);
     if (var > 0.0) {
         return sqrt(var);
     }
@@ -400,30 +452,40 @@ StdDeviation(VectorObject *vecObjPtr)
 
 
 static double
-AvgDeviation(VectorObject *vecObjPtr)
+AverageDeviation(VectorObject *vecObjPtr)
 {
-    double sum, mean;
-    long i, count;
+    double sum, var;
+    long n;
 
-    mean = Mean(vecObjPtr);
-    sum = 0.0;
-    count = 0;
-    for (i = 0; i < vecObjPtr->length; i++) {
-        double dx;
-
-        if (!FINITE(vecObjPtr->valueArr[i])) {
-            continue;
-        }
-        dx = vecObjPtr->valueArr[i] - mean;
-        sum += FABS(dx);
-        count++;
-    }
-    if (count < 2) {
+    sum = MeanDifference(vecObjPtr, &n);
+    if (n < 2) {
         return 0.0;
     }
-    return sum / (double)count;
+    var = sum / ((double)(n));
+    if (var > 0.0) {
+        return var;
+    }
+    return 0.0;
 }
 
+
+/*
+ *  skew = Sum( (x[i] - mean)^3 ) / (n-1)(var^3/2)
+ */
+static double
+Skew(VectorObject *vecObjPtr)
+{
+    double skew, sum3, std;
+    long n;
+
+    sum3 = MeanDifference3(vecObjPtr, &n);
+    if (n < 2) {
+        return 0.0;
+    }
+    std = PopulationStandardDeviation(vecObjPtr);
+    skew = sum3 / ((n - 1) * (std * std * std));
+    return skew;
+}
 
 static double
 Kurtosis(VectorObject *vecObjPtr)
@@ -459,7 +521,7 @@ Kurtosis(VectorObject *vecObjPtr)
 
 
 static double
-Median(VectorObject *vecObjPtr)
+Q2(VectorObject *vecObjPtr)
 {
     double q2;
     long mid;
@@ -471,7 +533,6 @@ Median(VectorObject *vecObjPtr)
     }
     sortLength = Blt_VecObj_NonemptySortMap(vecObjPtr, &map);
     mid = (sortLength - 1) / 2;
-
     /*  
      * Determine Q2 by checking if the number of elements [0..n-1] is odd
      * or even.  If even, we must take the average of the two middle
@@ -819,7 +880,7 @@ ParseString(
 
     value = strtod(string, (char **)&endPtr);
     if ((endPtr != string) && (*endPtr == '\0')) {
-        if (errno != 0) {
+        if (FP_ERROR(value)) {
             Tcl_ResetResult(interp);
             MathConvertError(interp, string, value);
             return TCL_ERROR;
@@ -1002,7 +1063,7 @@ NextToken(
         errno = 0;
         value = strtod(p, (char **)&endPtr);
         if (endPtr != p) {
-            if (errno != 0) {
+            if (FP_ERROR(value)) {
                 MathConvertError(interp, p, value);
                 return TCL_ERROR;
             }
@@ -1375,7 +1436,7 @@ NextValue(
                         continue;
                     }
                     values[i] *= scalar;
-                    if ((!FINITE(values[i])) || (errno != 0)) {
+                    if ((!FINITE(values[i])) || (FP_ERROR(values[i]))) {
                         MathError(interp, values[i]);
                         goto error;
                     }
@@ -1390,7 +1451,7 @@ NextValue(
                 for (i = 0; i < vecObjPtr->length; i++) {
                     if (FINITE(values[i])) {
                         values[i] /= scalar;
-                        if ((!FINITE(values[i])) || (errno != 0)) {
+                        if ((!FINITE(values[i])) || (FP_ERROR(values[i]))) {
                             MathError(interp, values[i]);
                             goto error;
                         }
@@ -1404,7 +1465,7 @@ NextValue(
                         continue;
                     }
                     values[i] += scalar;
-                    if ((!FINITE(values[i])) || (errno != 0)) {
+                    if ((!FINITE(values[i])) || (FP_ERROR(values[i]))) {
                         MathError(interp, values[i]);
                         goto error;
                     }
@@ -1417,7 +1478,7 @@ NextValue(
                         continue;
                     }
                     values[i] -= scalar;
-                    if ((!FINITE(values[i])) || (errno != 0)) {
+                    if ((!FINITE(values[i])) || (FP_ERROR(values[i]))) {
                         MathError(interp, values[i]);
                         goto error;
                     }
@@ -1430,7 +1491,7 @@ NextValue(
                         continue;
                     }
                     values[i] = pow(values[i], scalar);
-                    if ((!FINITE(values[i])) || (errno != 0)) {
+                    if ((!FINITE(values[i])) || (FP_ERROR(values[i]))) {
                         MathError(interp, values[i]);
                         goto error;
                     }
@@ -1443,7 +1504,7 @@ NextValue(
                         continue;
                     }
                     values[i] = Fmod(values[i], scalar);
-                    if ((!FINITE(values[i])) || (errno != 0)) {
+                    if ((!FINITE(values[i])) || (FP_ERROR(values[i]))) {
                         MathError(interp, values[i]);
                         goto error;
                     }
@@ -1653,7 +1714,7 @@ NextValue(
                         continue;
                     }
                     values[i] = pow(scalar, values[i]);
-                    if ((!FINITE(values[i])) || (errno != 0)) {
+                    if ((!FINITE(values[i])) || (FP_ERROR(values[i]))) {
                         MathError(interp, values[i]);
                         goto error;
                     }
@@ -1666,7 +1727,7 @@ NextValue(
                         continue;
                     }
                     values[i] = Fmod(scalar, values[i]);
-                    if ((!FINITE(values[i])) || (errno != 0)) {
+                    if ((!FINITE(values[i])) || (FP_ERROR(values[i]))) {
                         MathError(interp, values[i]);
                         goto error;
                     }
@@ -2051,7 +2112,7 @@ PointFunc(
             continue;                   /* There is a hole in the vector. */
         }
         values[i] = (*procPtr) (values[i]);
-        if ((!FINITE(values[i])) || (errno != 0)) {
+        if ((!FINITE(values[i])) || (FP_ERROR(values[i]))) {
             MathError(interp, values[i]);
             Blt_Free(values);
             return TCL_ERROR;
@@ -2110,7 +2171,7 @@ ScalarFunc(ClientData clientData, Tcl_Interp *interp, VectorObject *vecObjPtr)
 
     errno = 0;
     value = (*procPtr) (vecObjPtr);
-    if ((errno != 0) || (!FINITE(value))) {
+    if ((FP_ERROR(value)) || (!FINITE(value))) {
         MathError(interp, value);
         return TCL_ERROR;
     }
@@ -2130,12 +2191,11 @@ VectorFunc(ClientData clientData, Tcl_Interp *interp, VectorObject *vecObjPtr)
     return (*procPtr)(vecObjPtr);
 }
 
-
 static MathFunction mathFunctions[] =
 {
     {"abs",     PointFunc,      Fabs},
     {"acos",    PointFunc,      acos},
-    {"adev",    ScalarFunc,     AvgDeviation},
+    {"adev",    ScalarFunc,     AverageDeviation},
     {"asin",    PointFunc,      asin},
     {"asinh",   PointFunc,      asinh},
     {"atan",    PointFunc,      atan},
@@ -2150,18 +2210,20 @@ static MathFunction mathFunctions[] =
     {"log10",   PointFunc,      log10},
     {"max",     ScalarFunc,     Blt_VecMax},
     {"mean",    ScalarFunc,     Mean},
-    {"median",  ScalarFunc,     Median},
+    {"median",  ScalarFunc,     Q2},
     {"min",     ScalarFunc,     Blt_VecMin},
     {"nonempty",ScalarFunc,     Count},
     {"nonzero", ScalarFunc,     Nonzeros},
     {"norm",    VectorFunc,     Norm},
+    {"pdev",    ScalarFunc,     PopulationStandardDeviation},
     {"prod",    ScalarFunc,     Product},
+    {"pvar",    ScalarFunc,     PopulationVariance},
     {"q1",      ScalarFunc,     Q1},
-    {"q2",      ScalarFunc,     Mean},
+    {"q2",      ScalarFunc,     Q2},
     {"q3",      ScalarFunc,     Q3},
     {"random",  PointNoArgsFunc ,drand48},
     {"round",   PointFunc,      Round},
-    {"sdev",    ScalarFunc,     StdDeviation},
+    {"sdev",    ScalarFunc,     SampleStandardDeviation},
     {"sin",     PointFunc,      sin},
     {"sinh",    PointFunc,      sinh},
     {"skew",    ScalarFunc,     Skew},
@@ -2170,7 +2232,7 @@ static MathFunction mathFunctions[] =
     {"sum",     ScalarFunc,     Sum},
     {"tan",     PointFunc,      tan},
     {"tanh",    PointFunc,      tanh},
-    {"var",     ScalarFunc,     Variance},
+    {"var",     ScalarFunc,     SampleVariance},
     {(char *)NULL,},
 };
 

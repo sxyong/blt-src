@@ -44,8 +44,9 @@ struct _Blt_Ps {
     Tcl_Interp *interp;                 /* Interpreter to report errors to. */
     Blt_DBuffer dbuffer;                /* Dynamic buffer used to hold the
                                          * generated PostScript. */
-    PageSetup *setupPtr;
-
+    Page *pagePtr;
+    ClientData clientData;
+    
 #define POSTSCRIPT_BUFSIZ       ((BUFSIZ*2)-1)
     /*
      * Utility space for building strings.  Currently used to create

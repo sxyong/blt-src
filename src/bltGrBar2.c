@@ -47,7 +47,9 @@
 #include <X11/Xutil.h>
 #include "bltMath.h"
 #include "bltBind.h"
+#include "bltPdf.h"
 #include "bltPs.h"
+#include "bltSvg.h"
 #include "bltBg.h"
 #include "bltPalette.h"
 #include "bltPicture.h"
@@ -63,7 +65,8 @@ typedef struct {
 } BarRegion;
 
 #define PLAYING(g,i) \
-    ((!(g)->play.enabled) || (((i) >= (g)->play.t1) && ((i) <= (g)->play.t2)))
+    ((!(g)->subset.enabled) || (((i) >= (g)->subset.t1) && \
+                                ((i) <= (g)->subset.t2)))
 
 #define PointInBarSegment(s,x,y) \
         (((x) <= (int)((s)->x2 - 1)) && ((x) >= (int)(s)->x1) && \
@@ -153,7 +156,7 @@ typedef struct _BarSegment {
 } BarSegment;
 
 typedef struct {
-    GraphObj obj;                       /* Must be first field in element. */
+    GraphObject obj;                  /* Must be first field in element. */
     unsigned int flags;         
     Blt_HashEntry *hashPtr;
 
@@ -945,7 +948,7 @@ InitPen(BarPen *penPtr)
 }
 
 Pen *
-Blt_CreateBarPen(Graph *graphPtr, Blt_HashEntry *hPtr)
+Blt_Graph_CreateBarPen(Graph *graphPtr, Blt_HashEntry *hPtr)
 {
     BarPen *penPtr;
 
@@ -1058,9 +1061,9 @@ ConfigureProc(Graph *graphPtr, Element *basePtr)
 
     if (Blt_ConfigModified(elemPtr->configSpecs, "-barwidth", "-*data",
             "-map*", "-label", "-hide", "-x", "-y", (char *)NULL)) {
-        elemPtr->flags |= MAP_ITEM;
+        elemPtr->flags |= MAP_PENDING;
         graphPtr->flags |= RESET_AXES;
-        Blt_EventuallyRedrawGraph(graphPtr);
+        Blt_Graph_EventuallyRedraw(graphPtr);
     }
     if (((elemPtr->xHigh.numValues > 0) && (elemPtr->xLow.numValues > 0)) ||
         (elemPtr->xError.numValues > 0)) {
@@ -1117,7 +1120,7 @@ ExtentsProc(Element *basePtr)
     }
     /* Warning: You get what you deserve if the x-axis is logScale */
     if (IsLogScale(elemPtr->axes.x)) {
-        exts.left = Blt_FindElemValuesMinimum(&elemPtr->x, DBL_MIN) + 
+        exts.left = Blt_Graph_FindElemValuesMinimum(&elemPtr->x, DBL_MIN) + 
             middle;
     }
     /* Fix y-min limits for barchart */
@@ -1166,7 +1169,7 @@ ExtentsProc(Element *basePtr)
             double left;
             
             if ((elemPtr->xLow.min <= 0.0) && (IsLogScale(elemPtr->axes.x))) {
-                left = Blt_FindElemValuesMinimum(&elemPtr->xLow, DBL_MIN);
+                left = Blt_Graph_FindElemValuesMinimum(&elemPtr->xLow, DBL_MIN);
             } else {
                 left = elemPtr->xLow.min;
             }
@@ -1208,7 +1211,7 @@ ExtentsProc(Element *basePtr)
             double top;
             
             if ((elemPtr->yLow.min <= 0.0) && (IsLogScale(elemPtr->axes.y))) {
-                top = Blt_FindElemValuesMinimum(&elemPtr->yLow, DBL_MIN);
+                top = Blt_Graph_FindElemValuesMinimum(&elemPtr->yLow, DBL_MIN);
             } else {
                 top = elemPtr->yLow.min;
             }
@@ -1653,10 +1656,10 @@ MapProc(Graph *graphPtr, Element *basePtr)
          * Get the two corners of the bar segment and compute the rectangle.
          */
         ybot = c2.y;
-        c1 = Blt_Map2D(graphPtr, c1.x, c1.y, &elemPtr->axes);
-        c2 = Blt_Map2D(graphPtr, c2.x, c2.y, &elemPtr->axes);
+        c1 = Blt_Graph_Map2D(graphPtr, c1.x, c1.y, &elemPtr->axes);
+        c2 = Blt_Graph_Map2D(graphPtr, c2.x, c2.y, &elemPtr->axes);
         if ((ybot == 0.0) && (IsLogScale(elemPtr->axes.y))) {
-            c2.y = Blt_VMap(elemPtr->axes.y, 1.0);
+            c2.y = Blt_Graph_VMap(elemPtr->axes.y, 1.0);
             /*graphPtr->y2 - graphPtr->plotBorderWidth;*/
         }
             
@@ -1790,7 +1793,7 @@ GradientCalcProc(ClientData clientData, int x, int y, double *valuePtr)
     
     graphPtr = elemPtr->obj.graphPtr;
     axisPtr = elemPtr->zAxisPtr;
-    p = Blt_InvMap2D(graphPtr, x, y, &elemPtr->axes);
+    p = Blt_Graph_InvMap2D(graphPtr, x, y, &elemPtr->axes);
     if (axisPtr->obj.classId == CID_AXIS_Y) {
         s = p.y;
     } else if (axisPtr->obj.classId == CID_AXIS_X) {
@@ -2022,8 +2025,8 @@ DrawXErrorBar(Graph *graphPtr, Drawable drawable, BarElement *elemPtr,
         Point2d p, q;
         Point2d minErr, maxErr;
 
-        p = maxErr = Blt_Map2D(graphPtr, high, y, &elemPtr->axes);
-        q = minErr = Blt_Map2D(graphPtr, low, y, &elemPtr->axes);
+        p = maxErr = Blt_Graph_Map2D(graphPtr, high, y, &elemPtr->axes);
+        q = minErr = Blt_Graph_Map2D(graphPtr, low, y, &elemPtr->axes);
         if (Blt_LineRectClip(&reg, &p, &q)) {
             xSegments[numSegments].x1 = p.x;
             xSegments[numSegments].x2 = q.x;
@@ -2088,8 +2091,8 @@ DrawYErrorBar(Graph *graphPtr, Drawable drawable, BarElement *elemPtr,
         Point2d p, q;
         Point2d minErr, maxErr;
 
-        p = maxErr = Blt_Map2D(graphPtr, x, high, &elemPtr->axes);
-        q = minErr = Blt_Map2D(graphPtr, x, low, &elemPtr->axes);
+        p = maxErr = Blt_Graph_Map2D(graphPtr, x, high, &elemPtr->axes);
+        q = minErr = Blt_Graph_Map2D(graphPtr, x, low, &elemPtr->axes);
         if (Blt_LineRectClip(&reg, &p, &q)) {
             xSegments[numSegments].x1 = p.x;
             xSegments[numSegments].x2 = q.x;
@@ -2300,18 +2303,21 @@ SymbolToPostScriptProc(Graph *graphPtr, Blt_Ps ps, Element *basePtr,
      * symbol after the path of the symbol shape has been formed.
      */
     Blt_Ps_Append(ps, "\n"
-                  "/DrawSymbolProc {\n"
-                  "gsave\n    ");
+                  "/Sy {\n"
+                  "  gsave\n    ");
     if (penPtr->stipple != None) {
         if (penPtr->fillBg != NULL) {
             Blt_Ps_XSetBackground(ps, Blt_Bg_BorderColor(penPtr->fillBg));
-            Blt_Ps_Append(ps, "    gsave fill grestore\n    ");
+            Blt_Ps_Append(ps,
+                          "    gsave\n"
+                          "      fill\n"
+                          "    grestore\n");
         }
         if (penPtr->outlineBorder != NULL) {
             Blt_Ps_XSetForeground(ps, Tk_3DBorderColor(penPtr->outlineBorder));        } else {
             Blt_Ps_XSetForeground(ps, Blt_Bg_BorderColor(penPtr->fillBg));
         }
-        Blt_Ps_XSetStipple(ps, graphPtr->display, penPtr->stipple);
+        Blt_Ps_StippleFill(ps, graphPtr->display, penPtr->stipple);
     } else if (penPtr->outlineBorder != NULL) {
         Blt_Ps_XSetForeground(ps, Tk_3DBorderColor(penPtr->outlineBorder));
         Blt_Ps_Append(ps, "    fill\n");
@@ -2332,8 +2338,9 @@ RectangleToPostScript(Graph *graphPtr, Blt_Ps ps, BarPen *penPtr,
         return;
     }
     if (penPtr->stipple != None) {
-        Blt_Ps_Rectangle(ps, segPtr->x1, segPtr->y1, segPtr->x2 - segPtr->x1, 
-                         segPtr->y2 - segPtr->y1-1);
+        Blt_Ps_Rectangle(ps, (double)segPtr->x1, (double)segPtr->y1,
+                         (double)(segPtr->x2 - segPtr->x1), 
+                         (double)(segPtr->y2 - segPtr->y1));
         if (penPtr->fillBg != NULL) {
             Blt_Ps_XSetBackground(ps, Blt_Bg_BorderColor(penPtr->fillBg));
             Blt_Ps_Append(ps, "gsave fill grestore\n");
@@ -2343,17 +2350,19 @@ RectangleToPostScript(Graph *graphPtr, Blt_Ps ps, BarPen *penPtr,
         } else {
             Blt_Ps_XSetForeground(ps,Blt_Bg_BorderColor(penPtr->fillBg));
         }
-        Blt_Ps_XSetStipple(ps, graphPtr->display, penPtr->stipple);
+        Blt_Ps_StippleFill(ps, graphPtr->display, penPtr->stipple);
     } else if (penPtr->outlineBorder != NULL) {
         Blt_Ps_XSetForeground(ps, Tk_3DBorderColor(penPtr->outlineBorder));
-        Blt_Ps_XFillRectangle(ps, segPtr->x1, segPtr->y1,
-               segPtr->x2 - segPtr->x1, segPtr->y2 - segPtr->y1);
+        Blt_Ps_FillRectangle(ps, (double)segPtr->x1, (double)segPtr->y1,
+                             (double)(segPtr->x2 - segPtr->x1),
+                             (double)(segPtr->y2 - segPtr->y1));
     }
     if ((penPtr->fillBg != NULL) && (penPtr->borderWidth > 0) && 
         (penPtr->relief != TK_RELIEF_FLAT)) {
         Blt_Ps_Draw3DRectangle(ps, Blt_Bg_Border(penPtr->fillBg), 
-                segPtr->x1, segPtr->y1, 
-                segPtr->x2 - segPtr->x1, segPtr->y2 - segPtr->y1,
+                (double)segPtr->x1, (double)segPtr->y1, 
+                (double)(segPtr->x2 - segPtr->x1),
+                (double)(segPtr->y2 - segPtr->y1),
                 penPtr->borderWidth, penPtr->relief);
     }
 }
@@ -2392,8 +2401,8 @@ XErrorBarToPostScript(Graph *graphPtr, Blt_Ps ps, BarElement *elemPtr,
         Point2d p, q;
         Point2d minErr, maxErr;
 
-        p = maxErr = Blt_Map2D(graphPtr, high, y, &elemPtr->axes);
-        q = minErr = Blt_Map2D(graphPtr, low, y, &elemPtr->axes);
+        p = maxErr = Blt_Graph_Map2D(graphPtr, high, y, &elemPtr->axes);
+        q = minErr = Blt_Graph_Map2D(graphPtr, low, y, &elemPtr->axes);
         if (Blt_LineRectClip(&reg, &p, &q)) {
             Blt_Ps_Format(ps, "  %g %g moveto %g %g lineto\n", 
                           p.x, p.y, q.x, q.y);
@@ -2454,8 +2463,8 @@ YErrorBarToPostScript(Graph *graphPtr, Blt_Ps ps, BarElement *elemPtr,
         Point2d p, q;
         Point2d minErr, maxErr;
 
-        p = maxErr = Blt_Map2D(graphPtr, x, high, &elemPtr->axes);
-        q = minErr = Blt_Map2D(graphPtr, x, low, &elemPtr->axes);
+        p = maxErr = Blt_Graph_Map2D(graphPtr, x, high, &elemPtr->axes);
+        q = minErr = Blt_Graph_Map2D(graphPtr, x, low, &elemPtr->axes);
         if (Blt_LineRectClip(&reg, &p, &q)) {
             Blt_Ps_Format(ps, "  %g %g moveto %g %g lineto\n", 
                           p.x, p.y, q.x, q.y);
@@ -2630,11 +2639,11 @@ DestroyProc(Graph *graphPtr, Element *basePtr)
 
     DestroyPen(graphPtr, elemPtr->builtinPenPtr);
     if (elemPtr->activePenPtr != NULL) {
-        Blt_FreePen((Pen *)elemPtr->activePenPtr);
+        Blt_Graph_FreePen((Pen *)elemPtr->activePenPtr);
     }
     ResetElement(elemPtr);
     if (elemPtr->styles != NULL) {
-        Blt_FreeStyles(elemPtr->styles);
+        Blt_Graph_FreeStyles(elemPtr->styles);
         Blt_Chain_Destroy(elemPtr->styles);
     }
 }
@@ -2680,7 +2689,7 @@ Blt_BarElement(Graph *graphPtr, Blt_HashEntry *hPtr)
     elemPtr->procsPtr = &barProcs;
     elemPtr->configSpecs = barElemConfigSpecs;
     elemPtr->legendRelief = TK_RELIEF_FLAT;
-    Blt_GraphSetObjectClass(&elemPtr->obj, CID_ELEM_BAR);
+    Blt_Graph_SetObjectClass(&elemPtr->obj, CID_ELEM_BAR);
     elemPtr->obj.name = Blt_GetHashKey(&graphPtr->elements.nameTable, hPtr);
     elemPtr->obj.graphPtr = graphPtr;
     /* By default, an element's name and label are the same. */

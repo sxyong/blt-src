@@ -196,10 +196,6 @@ static Tcl_ObjType bltDoubleObjType = {
                                          * string representation. */
 };
 
-static const Tcl_ObjType *tclIntObjTypePtr;
-static const Tcl_ObjType *tclDoubleObjTypePtr;
-static const Tcl_ObjType *tclWideIntObjTypePtr;
-
 INLINE static void
 FreeInternalRep(Tcl_Obj *objPtr)
 {
@@ -899,7 +895,7 @@ Blt_GetDoubleFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr, double *valuePtr)
         *valuePtr = objPtr->internalRep.doubleValue;
         return TCL_OK;
     }
-    if (objPtr->typePtr == tclDoubleObjTypePtr) {
+    if (objPtr->typePtr == Tcl_GetObjType("double")) {
         *valuePtr = objPtr->internalRep.doubleValue;
         return TCL_OK;
     }
@@ -945,9 +941,6 @@ Blt_IsDoubleObj(Tcl_Obj *objPtr)
 void
 Blt_RegisterObjTypes(void)
 {
-    tclIntObjTypePtr = Tcl_GetObjType("int");
-    tclDoubleObjTypePtr = Tcl_GetObjType("double");
-    tclWideIntObjTypePtr = Tcl_GetObjType("wideInt");
     Tcl_RegisterObjType(&bltInt64ObjType);
     Tcl_RegisterObjType(&bltArrayObjType);
     Tcl_RegisterObjType(&bltLongObjType);

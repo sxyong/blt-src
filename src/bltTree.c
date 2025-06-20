@@ -215,7 +215,7 @@ typedef struct {
  *
  *      Creates or retrieves data associated with tree data objects for a
  *      particular thread.  We're using Tcl_GetAssocData rather than the
- *      Tcl thread routines so BLT can work with pre-8.0 TCL versions that
+ *      TCL thread routines so BLT can work with pre-8.0 TCL versions that
  *      don't have thread support.
  *
  * Results:
@@ -1522,7 +1522,6 @@ NextVariable(
 static Variable *
 FindVariable(Node *nodePtr, Blt_TreeUid uid)
 {
-
     if (nodePtr->varTable != NULL) {
         Variable *bucket, *varPtr;
         size_t mask;
@@ -1542,7 +1541,7 @@ FindVariable(Node *nodePtr, Blt_TreeUid uid)
         Variable *varPtr;
 
         /* Linear search through node's variable list. */
-        for (varPtr = nodePtr->firstVarPtr; varPtr != NULL ; 
+        for (varPtr = nodePtr->firstVarPtr; varPtr != NULL; 
              varPtr = varPtr->nextPtr) {
             if (varPtr->uid == uid) {
                 return varPtr;

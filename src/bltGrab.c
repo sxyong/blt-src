@@ -231,16 +231,15 @@ GetGrabEntry(GrabCmdInterpData *dataPtr, Tk_Window tkwin)
 static void
 PopGrab(GrabCmdInterpData *dataPtr, Grab *grabPtr)
 {
-    if (grabPtr->link != NULL) {
-        Blt_Chain_DeleteLink(dataPtr->chain, grabPtr->link);
-    }
     if (grabPtr->entryPtr != NULL) {
         if (grabPtr->entryPtr->tkwin != NULL) {
             Tk_Ungrab(grabPtr->entryPtr->tkwin);
         }
         FreeGrabEntry(grabPtr->entryPtr);
     }
-    Blt_Free(grabPtr);
+    if (grabPtr->link != NULL) {
+        Blt_Chain_DeleteLink(dataPtr->chain, grabPtr->link);
+    }
 }
 
 /*
@@ -265,14 +264,17 @@ static int
 PushGrab(GrabCmdInterpData *dataPtr, Tk_Window tkwin, unsigned int flags)
 {
     Grab *grabPtr;
-
+    Blt_ChainLink link;
+    
     if (Tk_Grab(dataPtr->interp, tkwin, flags) != TCL_OK) {
         return TCL_ERROR;
     }
-    grabPtr = Blt_AssertCalloc(1, sizeof(Grab));
+    link = Blt_Chain_AllocLink(sizeof(Grab));
+    grabPtr = Blt_Chain_GetValue(link);
     grabPtr->flags = flags;
     grabPtr->entryPtr = GetGrabEntry(dataPtr, tkwin);
-    grabPtr->link = Blt_Chain_Prepend(dataPtr->chain, grabPtr);
+    grabPtr->link = link;
+    Blt_Chain_PrependLink(dataPtr->chain, link);
     return TCL_OK;
 }
 
@@ -419,7 +421,6 @@ GrabCmdInterpDeleteProc(
     ClientData clientData,              /* Interpreter-specific data. */
     Tcl_Interp *interp)
 {
-    Blt_ChainLink link, next;
     Blt_HashEntry *hPtr;
     Blt_HashSearch iter;
     GrabCmdInterpData *dataPtr = clientData;
@@ -433,14 +434,6 @@ GrabCmdInterpDeleteProc(
         Tk_DeleteEventHandler(entryPtr->tkwin, StructureNotifyMask, 
                 GrabEntryEventProc, entryPtr);
         Blt_Free(entryPtr);
-    }
-    for (link = Blt_Chain_FirstLink(dataPtr->chain); link != NULL;
-         link = next) {
-        Grab *grabPtr;
-
-        next = Blt_Chain_NextLink(link);
-        grabPtr = Blt_Chain_GetValue(link);
-        Blt_Free(grabPtr);
     }
     Blt_Chain_Destroy(dataPtr->chain);
     Blt_DeleteHashTable(&dataPtr->entryTable);

@@ -38,6 +38,11 @@
  *
  */
 
+/* 
+ * Using a pattern brush for stippling with monochrome bitmaps requires 
+ *      1) convert to 32-bit bitmap for a pattern,
+ *      2) manually set foreground and transparency color.
+ */
 #define BUILD_BLT_TK_PROCS 1
 #include <bltInt.h>
 #include <X11/Xutil.h>
@@ -114,6 +119,7 @@ static int tkpWinRopModes[] =
 #define MASKPAT         0x00E20746 /* dest = (src & pat) | (!src & dst) */
 #define COPYFG          0x00CA0749 /* dest = (pat & src) | (!pat & dst) */
 #define COPYBG          0x00AC0744 /* dest = (!pat & src) | (pat & dst) */
+
 /*
  * Translation table between X gc functions and Win32 BitBlt op modes.  Some
  * of the operations defined in X don't have names, so we have to construct
@@ -169,6 +175,287 @@ typedef struct {
 #if (_TCL_VERSION <  _VERSION(8,1,0)) 
 typedef void *Tcl_Encoding;            /* Make up dummy type for encoding.  */
 #endif
+
+static XGCValuesEx *
+CreateGC()
+{
+    XGCValuesEx *gcPtr;
+
+    /* Tk will deallocate the GC with XFreeGC. So use TCL memry allocator. */
+    gcPtr = (XGCValuesEx *)TclpAlloc(sizeof(XGCValuesEx));
+    if (gcPtr == NULL) {
+        return NULL;
+    }
+    gcPtr->arc_mode = ArcPieSlice;
+    gcPtr->background = 0xffffff;
+    gcPtr->cap_style = CapNotLast;
+    gcPtr->clip_mask = None;
+    gcPtr->clip_x_origin = gcPtr->clip_y_origin = 0;
+    gcPtr->dash_offset  = 0;
+    gcPtr->fill_rule = WindingRule;
+    gcPtr->fill_style = FillSolid;
+    gcPtr->font = None;
+    gcPtr->foreground = 0;
+    gcPtr->function = GXcopy;
+    gcPtr->graphics_exposures = True;
+    gcPtr->join_style = JoinMiter;
+    gcPtr->line_style = LineSolid;
+    gcPtr->line_width = 0;
+    gcPtr->plane_mask = ~0;
+    gcPtr->stipple = None;
+    gcPtr->subwindow_mode = ClipByChildren;
+    gcPtr->tile = None;
+    gcPtr->ts_x_origin = gcPtr->ts_y_origin = 0;
+
+    gcPtr->dashes = EXT_GC;             /* Mark that this an extended GC */
+    gcPtr->numDashValues = 0;
+    memset(gcPtr->dashValues, 0, 12);
+    return gcPtr;
+}
+
+static int
+GetDashInfo(HDC hDC, GC gc, DashInfo *infoPtr)
+{
+    int dashOffset, dashValue;
+
+    dashValue = 0;
+    dashOffset = gc->dash_offset;
+    if (gc->dashes == EXT_GC) {
+        XGCValuesEx *gcPtr = (XGCValuesEx *)gc;
+
+        /* This is an extended GC. */
+        if (gcPtr->numDashValues == 1) {
+            dashValue = gcPtr->dashValues[0];
+        }
+    } else if (gc->dashes > 0) {
+        dashValue = (int)gc->dashes;
+    }
+    if (dashValue == 0) {
+        return FALSE;
+    }
+    infoPtr->dc = hDC;
+    infoPtr->numBits = dashValue;
+    infoPtr->offset = dashOffset;
+    infoPtr->count = 0;
+    infoPtr->color = gc->foreground;
+    return TRUE;
+}
+
+
+static void
+StippleArea(Display *display,
+    HDC hDC,                    /* Device context: For polygons, clip
+                                 * region will be installed. */
+    GC gc,
+    int x, int y, int w, int h)
+{
+    BITMAP bm;
+    HBITMAP hOldBitmap;
+    HDC hMaskDC, hMemDC;
+    Pixmap mask;
+    TkWinDCState maskState;
+    TkWinDrawable *twdPtr;
+    int dx, dy;
+    int left, top, right, bottom;
+    int startX, startY;         /* Starting upper left corner of region. */
+    
+    twdPtr = (TkWinDrawable *)gc->stipple;
+    GetObject(twdPtr->bitmap.handle, sizeof(BITMAP), &bm);
+
+    startX = x;
+    if (x < gc->ts_x_origin) {
+        dx = (gc->ts_x_origin - x) % bm.bmWidth;
+        if (dx > 0) {
+            startX -= (bm.bmWidth - dx);
+        }
+    } else if (x > gc->ts_x_origin) {
+        dx = (x - gc->ts_x_origin) % bm.bmWidth;
+        if (dx > 0) {
+            startX -= dx;
+        }
+    }
+    startY = y;
+    if (y < gc->ts_y_origin) {
+        dy = (gc->ts_y_origin - y) % bm.bmHeight;
+        if (dy > 0) {
+            startY -= (bm.bmHeight - dy);
+        }
+    } else if (y > gc->ts_y_origin) {
+        dy = (y - gc->ts_y_origin) % bm.bmHeight;
+        if (dy > 0) {
+            startY -= dy;
+        }
+    }
+    left = x;
+    right = x + w;
+    top = y;
+    bottom = y + h;
+
+    hMaskDC = hMemDC = CreateCompatibleDC(hDC);
+    hOldBitmap = SelectBitmap(hMemDC, twdPtr->bitmap.handle);
+    mask = gc->stipple;
+    if (gc->fill_style == FillStippled) { /* With transparency. */
+        if (gc->clip_mask != None) {
+            TkpClipMask *clipPtr;
+            
+            mask = gc->stipple;
+            clipPtr = (TkpClipMask *)gc->clip_mask;
+            if  (clipPtr->type == TKP_CLIP_PIXMAP) {
+                mask = clipPtr->value.pixmap;
+            }
+        }
+        if (mask != gc->stipple) {
+            hMaskDC = TkWinGetDrawableDC(display, mask, &maskState);
+        }
+    }
+
+    for (y = startY; y < bottom; y += bm.bmHeight) {
+        int srcY;
+        int destY, destHeight;
+
+        srcY = 0;
+        destY = y;
+        destHeight = bm.bmHeight;
+        if (y < top) {
+            srcY = (top - y);
+            destHeight = bm.bmHeight - srcY;
+            destY = top;
+        } 
+        if ((destY + destHeight) > bottom) {
+            destHeight = (bottom - destY);
+        }
+        for (x = startX; x < right; x += bm.bmWidth) {
+            int srcX;
+            int destX, destWidth;
+
+            srcX = 0;
+            destX = x;
+            destWidth = bm.bmWidth;
+            if (x < left) {
+                srcX = (left - x);
+                destWidth = bm.bmWidth - srcX;
+                destX = left;
+            } 
+            if ((destX + destWidth) > right) {
+                destWidth = (right - destX);
+            }
+            if (gc->fill_style == FillStippled) { /* With transparency. */
+                SetBkMode(hDC, OPAQUE);
+                SetTextColor(hDC, gc->background);
+                SetBkColor(hDC, gc->foreground);
+                BitBlt(hDC, destX, destY, destWidth, destHeight, hMemDC, 
+                       srcX, srcY, SRCINVERT);
+                SetTextColor(hDC, RGB(255,255,255));
+                SetBkColor(hDC, RGB(0,0,0));
+                BitBlt(hDC, destX, destY, destWidth, destHeight, hMaskDC, 
+                       srcX, srcY, SRCAND);
+                SetTextColor(hDC, gc->background);
+                SetBkColor(hDC, gc->foreground);
+                BitBlt(hDC, destX, destY, destWidth, destHeight, hMemDC, 
+                       srcX, srcY, SRCINVERT);
+            } else if (gc->fill_style == FillOpaqueStippled) { /* Opaque. */
+                SetBkColor(hDC, gc->foreground);
+                SetTextColor(hDC, gc->background);
+                BitBlt(hDC, destX, destY, destWidth, destHeight, hMemDC, 
+                        srcX, srcY, SRCCOPY);
+            }
+        }
+    }
+    (void)SelectBitmap(hMemDC, hOldBitmap);
+    if (hMaskDC != hMemDC) {
+        TkWinReleaseDrawableDC(mask, hMaskDC, &maskState);
+    }
+    DeleteDC(hMemDC);
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TileArea --
+ *
+ *      Helper routine to tile rectangular areas.  Used to tile rectangles
+ *      and polygons (clip mask needed for polygons).
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      Paints the specified src DC across the destination DC.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+TileArea(HDC hDestDC, HDC hSrcDC, int tileOriginX, int tileOriginY, 
+        int tileWidth,  int tileHeight, int x, int y, int width, int height)
+{
+    int destX;
+    int destWidth;
+    int srcX;
+    int xOrigin, yOrigin;
+    int delta;
+    int left, top, right, bottom;
+
+    xOrigin = x, yOrigin = y;
+    if (x < tileOriginX) {
+        delta = (tileOriginX - x) % tileWidth;
+        if (delta > 0) {
+            xOrigin -= (tileWidth - delta);
+        }
+    } else if (x > tileOriginX) {
+        delta = (x - tileOriginX) % tileWidth;
+        if (delta > 0) {
+            xOrigin -= delta;
+        }
+    }
+    if (y < tileOriginY) {
+        delta = (tileOriginY - y) % tileHeight;
+        if (delta > 0) {
+            yOrigin -= (tileHeight - delta);
+        }
+    } else if (y > tileOriginY) {
+        delta = (y - tileOriginY) % tileHeight;
+        if (delta > 0) {
+            yOrigin -= delta;
+        }
+    }
+    left = x;
+    right = x + width;
+    top = y;
+    bottom = y + height;
+    for (y = yOrigin; y < bottom; y += tileHeight) {
+        int destY;
+        int destHeight;
+        int srcY;
+
+        srcY = 0;
+        destY = y;
+        destHeight = tileHeight;
+        if (y < top) {
+            srcY = (top - y);
+            destHeight = tileHeight - srcY;
+            destY = top;
+        } 
+        if ((destY + destHeight) > bottom) {
+            destHeight = (bottom - destY);
+        }
+        for (x = xOrigin; x < right; x += tileWidth) {
+            srcX = 0;
+            destX = x;
+            destWidth = tileWidth;
+            if (x < left) {
+                srcX = (left - x);
+                destWidth = tileWidth - srcX;
+                destX = left;
+            } 
+            if ((destX + destWidth) > right) {
+                destWidth = (right - destX);
+            }
+            BitBlt(hDestDC, destX, destY, destWidth, destHeight, 
+                hSrcDC, srcX, srcY, SRCCOPY);
+        }
+    }
+}
 
 HPALETTE
 Blt_GetSystemPalette(void)
@@ -241,7 +528,7 @@ Blt_GetBitmapData(
     int w, int h,               /* Dimensions of bitmap */
     int *pitchPtr)              /* (out) Number of bytes per row */
 {                       
-    BITMAPINFOHEADER *bmihPtr;
+    BITMAPINFOHEADER *bmiPtr;
     HANDLE hMem, hMem2;
     HBITMAP hBitmap;
     HDC hDC;
@@ -253,17 +540,17 @@ Blt_GetBitmapData(
 
     size = sizeof(BITMAPINFOHEADER) + 2 * sizeof(RGBQUAD);
     hMem = GlobalAlloc(GHND, size);
-    bmihPtr = (BITMAPINFOHEADER *)GlobalLock(hMem);
-    bmihPtr->biSize = sizeof(BITMAPINFOHEADER);
-    bmihPtr->biPlanes = 1;
-    bmihPtr->biBitCount = 1;
-    bmihPtr->biCompression = BI_RGB;
-    bmihPtr->biWidth = w;
-    bmihPtr->biHeight = h;
+    bmiPtr = (BITMAPINFOHEADER *)GlobalLock(hMem);
+    bmiPtr->biSize = sizeof(BITMAPINFOHEADER);
+    bmiPtr->biPlanes = 1;
+    bmiPtr->biBitCount = 1;
+    bmiPtr->biCompression = BI_RGB;
+    bmiPtr->biWidth = w;
+    bmiPtr->biHeight = h;
 
     hBitmap = ((TkWinDrawable *)bitmap)->bitmap.handle;
     hDC = TkWinGetDrawableDC(display, bitmap, &state);
-    result = GetDIBits(hDC, hBitmap, 0, h, (LPVOID)NULL, (BITMAPINFO *)bmihPtr, 
+    result = GetDIBits(hDC, hBitmap, 0, h, (LPVOID)NULL, (BITMAPINFO *)bmiPtr, 
         DIB_RGB_COLORS);
     TkWinReleaseDrawableDC(bitmap, hDC, &state);
     if (!result) {
@@ -271,7 +558,7 @@ Blt_GetBitmapData(
         GlobalFree(hMem);
         return NULL;
     }
-    imageSize = bmihPtr->biSizeImage;
+    imageSize = bmiPtr->biSizeImage;
     GlobalUnlock(hMem);
     bytesPerRow = ((w + 31) & ~31) / 8;
     if (imageSize == 0) {
@@ -283,10 +570,10 @@ Blt_GetBitmapData(
         return NULL;
     }
     hMem = hMem2;
-    bmihPtr = (BITMAPINFOHEADER *)GlobalLock(hMem);
+    bmiPtr = (BITMAPINFOHEADER *)GlobalLock(hMem);
     hDC = TkWinGetDrawableDC(display, bitmap, &state);
-    result = GetDIBits(hDC, hBitmap, 0, h, (unsigned char *)bmihPtr + size,
-        (BITMAPINFO *)bmihPtr, DIB_RGB_COLORS);
+    result = GetDIBits(hDC, hBitmap, 0, h, (unsigned char *)bmiPtr + size,
+        (BITMAPINFO *)bmiPtr, DIB_RGB_COLORS);
     TkWinReleaseDrawableDC(bitmap, hDC, &state);
     bits = NULL;
     if (!result) {
@@ -294,7 +581,7 @@ Blt_GetBitmapData(
     } else {
         bits = Blt_Malloc(imageSize);
         if (bits != NULL) {
-            memcpy (bits, (unsigned char *)bmihPtr + size, imageSize);
+            memcpy (bits, (unsigned char *)bmiPtr + size, imageSize);
         }
     }
     GlobalUnlock(hMem);
@@ -451,34 +738,6 @@ Blt_SetDashes(Display *display, GC gc, Blt_Dashes *dashesPtr)
     gcPtr->dash_offset = dashesPtr->offset;
 }
 
-static int
-GetDashInfo(HDC hDC, GC gc, DashInfo *infoPtr)
-{
-    int dashOffset, dashValue;
-
-    dashValue = 0;
-    dashOffset = gc->dash_offset;
-    if (gc->dashes == EXT_GC) {
-        XGCValuesEx *gcPtr = (XGCValuesEx *)gc;
-
-        /* This is an extended GC. */
-        if (gcPtr->numDashValues == 1) {
-            dashValue = gcPtr->dashValues[0];
-        }
-    } else if (gc->dashes > 0) {
-        dashValue = (int)gc->dashes;
-    }
-    if (dashValue == 0) {
-        return FALSE;
-    }
-    infoPtr->dc = hDC;
-    infoPtr->numBits = dashValue;
-    infoPtr->offset = dashOffset;
-    infoPtr->count = 0;
-    infoPtr->color = gc->foreground;
-    return TRUE;
-}
-
 #ifdef notdef
 void
 Blt_SetROP2(HDC hDC, int function)
@@ -486,42 +745,6 @@ Blt_SetROP2(HDC hDC, int function)
     SetROP2(hDC, tkpWinRopModes[function]);
 }
 #endif
-
-static XGCValuesEx *
-CreateGC()
-{
-    XGCValuesEx *gcPtr;
-
-    gcPtr = Blt_Malloc(sizeof(XGCValuesEx));
-    if (gcPtr == NULL) {
-        return NULL;
-    }
-    gcPtr->arc_mode = ArcPieSlice;
-    gcPtr->background = 0xffffff;
-    gcPtr->cap_style = CapNotLast;
-    gcPtr->clip_mask = None;
-    gcPtr->clip_x_origin = gcPtr->clip_y_origin = 0;
-    gcPtr->dash_offset  = 0;
-    gcPtr->fill_rule = WindingRule;
-    gcPtr->fill_style = FillSolid;
-    gcPtr->font = None;
-    gcPtr->foreground = 0;
-    gcPtr->function = GXcopy;
-    gcPtr->graphics_exposures = True;
-    gcPtr->join_style = JoinMiter;
-    gcPtr->line_style = LineSolid;
-    gcPtr->line_width = 0;
-    gcPtr->plane_mask = ~0;
-    gcPtr->stipple = None;
-    gcPtr->subwindow_mode = ClipByChildren;
-    gcPtr->tile = None;
-    gcPtr->ts_x_origin = gcPtr->ts_y_origin = 0;
-
-    gcPtr->dashes = EXT_GC;             /* Mark that this an extended GC */
-    gcPtr->numDashValues = 0;
-    memset(gcPtr->dashValues, 0, 12);
-    return gcPtr;
-}
 
 /*
  *---------------------------------------------------------------------------
@@ -617,7 +840,9 @@ Blt_EmulateXCreateGC(Display *display, Drawable drawable, unsigned long mask,
     if (mask & GCClipMask) {
         TkpClipMask *clipPtr;
 
-        clipPtr = Blt_AssertCalloc(1, sizeof(TkpClipMask));
+	/* Tk will deallocate the clip mask, so use TCL memory allocator. */
+        clipPtr = (TkpClipMask *)Tcl_Alloc(sizeof(TkpClipMask));
+	memset(clipPtr, 0, sizeof(TkpClipMask));
         clipPtr->type = TKP_CLIP_PIXMAP;
         clipPtr->value.pixmap = srcPtr->clip_mask;
         destPtr->clip_mask = (Pixmap) clipPtr;
@@ -927,8 +1152,8 @@ DrawMiniArc(HDC hDC,int width, int x, int y, int mask, COLORREF inner,
  *
  * DrawArc --
  *
- *      This procedure handles the rendering of drawn or filled
- *      arcs and chords.
+ *      This procedure handles the rendering of drawn or filled arcs and
+ *      chords.
  *
  * Results:
  *      None.
@@ -1089,9 +1314,9 @@ void
 Blt_EmulateXFillArcs(Display *display, Drawable drawable, GC gc, XArc *xArcArr,
                      int numArcs)
 {
-    HBRUSH hBrush, hOldBrush;
+    HBRUSH hSolidBrush, hStippledBrush, hOldBrush;
     HPEN hPen, hOldPen;
-    HDC hDC;
+    HDC hDC, hMemDC;
     DCState state;
     int i;
 
@@ -1101,13 +1326,112 @@ Blt_EmulateXFillArcs(Display *display, Drawable drawable, GC gc, XArc *xArcArr,
     }
     hDC = Blt_GetDCAndState(display, drawable, gc, &state);
     hPen = Blt_GCToPen(hDC, gc);
-    hOldPen = SelectPen(hDC, hPen);
-    hBrush = CreateSolidBrush(gc->foreground);
-    hOldBrush = SelectBrush(hDC, hBrush);
-    for (i = 0; i < numArcs; i++) {
-        DrawArc(hDC, gc->arc_mode, xArcArr + i, hPen, hBrush);
+    hStippledBrush = NULL;
+    hMemDC = CreateCompatibleDC(hDC);
+    if (gc->stipple != None) {
+        TkWinDrawable *twdPtr;
+
+        twdPtr = (TkWinDrawable *)gc->stipple;
+        if (twdPtr->type != TWD_BITMAP) {
+            panic("unexpected drawable type in stipple");
+        }
+        hStippledBrush = CreatePatternBrush(twdPtr->bitmap.handle);
+        SetTextColor(hMemDC, gc->foreground);
+        SetBkColor(hMemDC, gc->background);
+        SetBrushOrgEx(hMemDC, gc->ts_x_origin, gc->ts_y_origin, NULL);
     }
-    DeleteBrush(SelectBrush(hDC, hOldBrush));
+    hOldPen = SelectPen(hMemDC, hPen);
+    hSolidBrush = CreateSolidBrush(gc->foreground);
+    hOldBrush = SelectBrush(hMemDC, hSolidBrush);
+    for (i = 0; i < numArcs; i++) {
+        if ((gc->fill_style == FillOpaqueStippled) ||
+            (gc->fill_style == FillSolid)) {
+            SelectBrush(hMemDC, hSolidBrush);
+            DrawArc(hDC, gc->arc_mode, xArcArr + i, hPen, hSolidBrush);
+        }
+        if (((gc->fill_style == FillStippled) ||
+             (gc->fill_style == FillOpaqueStippled)) && 
+            (hStippledBrush != NULL)) {
+            SelectBrush(hMemDC, hStippledBrush);
+            DrawArc(hMemDC, gc->arc_mode, xArcArr + i, hPen, hStippledBrush);
+        }
+    }
+    SelectBrush(hDC, hOldBrush);
+    DeleteBrush(hSolidBrush);
+    DeleteDC(hMemDC);
+    if (hStippledBrush != NULL) {
+        DeleteBrush(hStippledBrush);
+    }
+    DeletePen(SelectPen(hDC, hOldPen));
+    Blt_ReleaseDCAndState(&state);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_EmulateXFillArc --
+ *
+ *      Draw a filled arc.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      Draws a filled arc for each array element on the specified drawable.
+ *
+ *---------------------------------------------------------------------------
+ */
+void
+Blt_EmulateXFillArc(Display *display, Drawable drawable, GC gc,
+                    int x, int y, int width, int height,
+                    unsigned int angle1, unsigned int angle2)
+{
+    HBRUSH hSolidBrush, hOldBrush;
+    HPEN hPen, hOldPen;
+    HDC hDC;
+    DCState state;
+        
+    display->request++;
+    if (drawable == None) {
+        return;
+    }
+    hDC = Blt_GetDCAndState(display, drawable, gc, &state);
+    hPen = Blt_GCToPen(hDC, gc);
+    hOldPen = SelectPen(hDC, hPen);
+    hSolidBrush = CreateSolidBrush(gc->foreground);
+    hOldBrush = SelectBrush(hDC, hSolidBrush);
+    if ((gc->fill_style == FillOpaqueStippled) ||
+        (gc->fill_style == FillSolid)) {
+        XArc xArc;
+
+        xArc.x = x;
+        xArc.y = y;
+        xArc.width = width;
+        xArc.height = height;
+        xArc.angle1 = angle1;
+        xArc.angle2 = angle2;
+        SelectBrush(hDC, hSolidBrush);
+        DrawArc(hDC, gc->arc_mode, &xArc, hPen, hSolidBrush);
+    }
+    if (((gc->fill_style == FillStippled) ||
+         (gc->fill_style == FillOpaqueStippled)) &&
+        (gc->stipple != None)) {
+
+        if ((angle1 == 0) && (angle2 == 23040)) {
+            /* Handle special case of circle or ellipse */
+            HRGN hRgn;
+	
+            hRgn = CreateEllipticRgn(0, 0, width + 1, height + 1);
+            SelectClipRgn(hDC, hRgn);
+            OffsetClipRgn(hDC, x, y);
+            
+            /* Stipple the bounding box. */
+            StippleArea(display, hDC, gc, x, y, width, height);
+            SelectClipRgn(hDC, NULL), DeleteRgn(hRgn);
+        }
+    }
+    SelectBrush(hDC, hOldBrush);
+    DeleteBrush(hSolidBrush);
     DeletePen(SelectPen(hDC, hOldPen));
     Blt_ReleaseDCAndState(&state);
 }
@@ -1563,94 +1887,6 @@ Blt_EmulateXDrawString(Display *display, Drawable drawable, GC gc,
 /*
  *---------------------------------------------------------------------------
  *
- * TileArea --
- *
- *      Helper routine to tile rectangular areas.  Used to tile rectangles
- *      and polygons (clip mask needed for polygons).
- *
- * Results:
- *      None.
- *
- * Side effects:
- *      Paints the specified src DC across the destination DC.
- *
- *---------------------------------------------------------------------------
- */
-static void
-TileArea(HDC hDestDC, HDC hSrcDC, int tileOriginX, int tileOriginY, 
-        int tileWidth,  int tileHeight, int x, int y, int width, int height)
-{
-    int destX;
-    int destWidth;
-    int srcX;
-    int xOrigin, yOrigin;
-    int delta;
-    int left, top, right, bottom;
-
-    xOrigin = x, yOrigin = y;
-    if (x < tileOriginX) {
-        delta = (tileOriginX - x) % tileWidth;
-        if (delta > 0) {
-            xOrigin -= (tileWidth - delta);
-        }
-    } else if (x > tileOriginX) {
-        delta = (x - tileOriginX) % tileWidth;
-        if (delta > 0) {
-            xOrigin -= delta;
-        }
-    }
-    if (y < tileOriginY) {
-        delta = (tileOriginY - y) % tileHeight;
-        if (delta > 0) {
-            yOrigin -= (tileHeight - delta);
-        }
-    } else if (y > tileOriginY) {
-        delta = (y - tileOriginY) % tileHeight;
-        if (delta > 0) {
-            yOrigin -= delta;
-        }
-    }
-    left = x;
-    right = x + width;
-    top = y;
-    bottom = y + height;
-    for (y = yOrigin; y < bottom; y += tileHeight) {
-        int destY;
-        int destHeight;
-        int srcY;
-
-        srcY = 0;
-        destY = y;
-        destHeight = tileHeight;
-        if (y < top) {
-            srcY = (top - y);
-            destHeight = tileHeight - srcY;
-            destY = top;
-        } 
-        if ((destY + destHeight) > bottom) {
-            destHeight = (bottom - destY);
-        }
-        for (x = xOrigin; x < right; x += tileWidth) {
-            srcX = 0;
-            destX = x;
-            destWidth = tileWidth;
-            if (x < left) {
-                srcX = (left - x);
-                destWidth = tileWidth - srcX;
-                destX = left;
-            } 
-            if ((destX + destWidth) > right) {
-                destWidth = (right - destX);
-            }
-            BitBlt(hDestDC, destX, destY, destWidth, destHeight, 
-                hSrcDC, srcX, srcY, SRCCOPY);
-        }
-    }
-}
-
-/*
- *---------------------------------------------------------------------------
- *
  * Blt_EmulateXFillRectangles --
  *
  *      Fill multiple rectangular areas in the given drawable.
@@ -2082,132 +2318,6 @@ Blt_EmulateXCopyPlane(
     TkWinReleaseDrawableDC(src, hSrcDC, &srcState);
 }
 
-static void
-StippleArea(Display *display,
-    HDC hDC,                    /* Device context: For polygons, clip
-                                 * region will be installed. */
-    GC gc,
-    int x, int y, int w, int h)
-{
-    BITMAP bm;
-    HBITMAP hOldBitmap;
-    HDC hMaskDC, hMemDC;
-    Pixmap mask;
-    TkWinDCState maskState;
-    TkWinDrawable *twdPtr;
-    int dx, dy;
-    int left, top, right, bottom;
-    int startX, startY;         /* Starting upper left corner of region. */
-    
-    twdPtr = (TkWinDrawable *)gc->stipple;
-    GetObject(twdPtr->bitmap.handle, sizeof(BITMAP), &bm);
-
-    startX = x;
-    if (x < gc->ts_x_origin) {
-        dx = (gc->ts_x_origin - x) % bm.bmWidth;
-        if (dx > 0) {
-            startX -= (bm.bmWidth - dx);
-        }
-    } else if (x > gc->ts_x_origin) {
-        dx = (x - gc->ts_x_origin) % bm.bmWidth;
-        if (dx > 0) {
-            startX -= dx;
-        }
-    }
-    startY = y;
-    if (y < gc->ts_y_origin) {
-        dy = (gc->ts_y_origin - y) % bm.bmHeight;
-        if (dy > 0) {
-            startY -= (bm.bmHeight - dy);
-        }
-    } else if (y > gc->ts_y_origin) {
-        dy = (y - gc->ts_y_origin) % bm.bmHeight;
-        if (dy > 0) {
-            startY -= dy;
-        }
-    }
-    left = x;
-    right = x + w;
-    top = y;
-    bottom = y + h;
-
-    hMaskDC = hMemDC = CreateCompatibleDC(hDC);
-    hOldBitmap = SelectBitmap(hMemDC, twdPtr->bitmap.handle);
-    mask = gc->stipple;
-    if (gc->fill_style == FillStippled) { /* With transparency. */
-        if (gc->clip_mask != None) {
-            TkpClipMask *clipPtr;
-            
-            mask = gc->stipple;
-            clipPtr = (TkpClipMask *)gc->clip_mask;
-            if  (clipPtr->type == TKP_CLIP_PIXMAP) {
-                mask = clipPtr->value.pixmap;
-            }
-        }
-        if (mask != gc->stipple) {
-            hMaskDC = TkWinGetDrawableDC(display, mask, &maskState);
-        }
-    }
-
-    for (y = startY; y < bottom; y += bm.bmHeight) {
-        int srcY;
-        int destY, destHeight;
-
-        srcY = 0;
-        destY = y;
-        destHeight = bm.bmHeight;
-        if (y < top) {
-            srcY = (top - y);
-            destHeight = bm.bmHeight - srcY;
-            destY = top;
-        } 
-        if ((destY + destHeight) > bottom) {
-            destHeight = (bottom - destY);
-        }
-        for (x = startX; x < right; x += bm.bmWidth) {
-            int srcX;
-            int destX, destWidth;
-
-            srcX = 0;
-            destX = x;
-            destWidth = bm.bmWidth;
-            if (x < left) {
-                srcX = (left - x);
-                destWidth = bm.bmWidth - srcX;
-                destX = left;
-            } 
-            if ((destX + destWidth) > right) {
-                destWidth = (right - destX);
-            }
-            if (gc->fill_style == FillStippled) { /* With transparency. */
-                SetBkMode(hDC, OPAQUE);
-                SetTextColor(hDC, gc->background);
-                SetBkColor(hDC, gc->foreground);
-                BitBlt(hDC, destX, destY, destWidth, destHeight, hMemDC, 
-                       srcX, srcY, SRCINVERT);
-                SetTextColor(hDC, RGB(255,255,255));
-                SetBkColor(hDC, RGB(0,0,0));
-                BitBlt(hDC, destX, destY, destWidth, destHeight, hMaskDC, 
-                       srcX, srcY, SRCAND);
-                SetTextColor(hDC, gc->background);
-                SetBkColor(hDC, gc->foreground);
-                BitBlt(hDC, destX, destY, destWidth, destHeight, hMemDC, 
-                       srcX, srcY, SRCINVERT);
-            } else if (gc->fill_style == FillOpaqueStippled) { /* Opaque. */
-                SetBkColor(hDC, gc->foreground);
-                SetTextColor(hDC, gc->background);
-                BitBlt(hDC, destX, destY, destWidth, destHeight, hMemDC, 
-                        srcX, srcY, SRCCOPY);
-            }
-        }
-    }
-    (void)SelectBitmap(hMemDC, hOldBitmap);
-    if (hMaskDC != hMemDC) {
-        TkWinReleaseDrawableDC(mask, hMaskDC, &maskState);
-    }
-    DeleteDC(hMemDC);
-}
-
 /*
  *---------------------------------------------------------------------------
  *
@@ -2549,5 +2659,3 @@ Blt_EmulateXPolygonRegion(XPoint xPointArr[], int numPoints, int rule)
     }
     return (Region)hRgn;
 }
-
-

@@ -49,8 +49,6 @@
 #  endif
 #endif
 
-double bltNaN;
-
 BLT_EXTERN Tcl_AppInitProc Blt_TclInit;
 BLT_EXTERN Tcl_AppInitProc Blt_TclSafeInit;
 
@@ -188,12 +186,6 @@ static Tcl_AppInitProc *cmdProcs[] =
 double 
 Blt_NaN(void)
 {
-    return bltNaN;
-}
-
-static double
-MakeNaN(void)
-{
     union DoubleValue {
         unsigned int words[2];
         double value;
@@ -310,36 +302,13 @@ SetLibraryPath(Tcl_Interp *interp)
     return TCL_OK;
 }
 
-/*LINTLIBRARY*/
 int
-Blt_TclInit(Tcl_Interp *interp) /* Interpreter to add extra commands */
+Blt_InitTclRelatedFeatures(Tcl_Interp *interp) 
 {
-    Tcl_AppInitProc **p;
+    Tcl_AppInitProc **procPtr;
     Tcl_Namespace *nsPtr;
     Tcl_ValueType args[2];
     const char *mesg;
-#ifdef USE_BLT_STUBS
-    extern BltTclProcs bltTclProcs;
-#endif  /* USE_Blt_STUBS */
-    int result;
-
-#ifdef USE_TCL_STUBS
-    if (Tcl_InitStubs(interp, TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
-        return TCL_ERROR;
-    };
-#else
-    /*
-     * Check that the versions of TCL that have been loaded are the same ones
-     * that BLT was compiled against.
-     */
-    if (Tcl_PkgRequire(interp, "Tcl", TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
-        return TCL_ERROR;
-    }
-#endif  /* USE_TCL_STUBS */
-
-    if (Tcl_Init(interp) != TCL_OK) {
-        return TCL_ERROR;
-    }
 
     /* Set the "blt_version", "blt_patchLevel", and "blt_libPath" Tcl
      * variables. We'll use them in the following script. */
@@ -367,16 +336,9 @@ Blt_TclInit(Tcl_Interp *interp) /* Interpreter to add extra commands */
             return TCL_ERROR;
         }
     }
-#ifdef USE_BLT_STUBS
-    result = Tcl_PkgProvideEx(interp, "blt_tcl", BLT_VERSION, &bltTclProcs);
-    Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT);
-#else 
-    result = Tcl_PkgProvide(interp, "blt_tcl", BLT_VERSION);
-#endif  /* USE_BLT_STUBS */
-    Blt_AllocInit(NULL, NULL, NULL);
     /* Initialize the BLT commands that only require Tcl. */
-    for (p = cmdProcs; *p != NULL; p++) {
-        if ((**p) (interp) != TCL_OK) {
+    for (procPtr = cmdProcs; *procPtr != NULL; procPtr++) {
+        if ((**procPtr) (interp) != TCL_OK) {
             Tcl_DeleteNamespace(nsPtr);
             return TCL_ERROR;
         }
@@ -385,9 +347,40 @@ Blt_TclInit(Tcl_Interp *interp) /* Interpreter to add extra commands */
     Tcl_CreateMathFunc(interp, "min", 2, args, MinMathProc, (ClientData)0);
     Tcl_CreateMathFunc(interp, "max", 2, args, MaxMathProc, (ClientData)0);
     Blt_RegisterObjTypes();
-    bltNaN = MakeNaN();
+    return TCL_OK;
+}
 
-    return result;
+/* This is for dynamically loading BLT TCL commands into wish or tclsh.  */
+/*LINTLIBRARY*/
+int
+Blt_TclInit(Tcl_Interp *interp) /* Interpreter to add extra commands */
+{
+    extern BltTclProcs bltTclProcs;
+
+#ifdef USE_TCL_STUBS
+    if (Tcl_InitStubs(interp, TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
+        return TCL_ERROR;
+    };
+#else
+    /*
+     * Check that the versions of TCL that have been loaded are the same ones
+     * that BLT was compiled against.
+     */
+    if (Tcl_PkgRequire(interp, "Tcl", TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
+        return TCL_ERROR;
+    }
+#endif  /* USE_TCL_STUBS */
+    if (Tcl_Init(interp) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (Blt_InitTclRelatedFeatures(interp) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (Tcl_PkgProvideEx(interp, "blt_tcl", BLT_VERSION, &bltTclProcs)
+        != TCL_OK) {
+        return TCL_ERROR;
+    }
+    return TCL_OK;
 }
 
 /*LINTLIBRARY*/

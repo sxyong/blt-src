@@ -1,5 +1,21 @@
+package require Tk
 package require BLT
-source ./data/dentalscan.tcl 
+
+proc GetPaths {} {
+    global _app
+
+    set file [file normalize [info script]]
+    set _app(program) [info nameofexecutable]
+    set dir [file dirname $file]
+    set _app(home) $dir
+    set _app(root) [file dirname $dir]
+    foreach name { images scripts data bitmaps } {
+        set _app($name) [file join $_app(root) $name]
+    }
+}
+GetPaths
+
+source [file join $_app(data) dentalscan.tcl]
 
 #option add *Axis.tickDirection in
 
@@ -11,8 +27,10 @@ set mesh [blt::mesh create regular regular -x "0 512 512" -y "0 512 512"]
 blt::contour .g -highlightthickness 0
 
 set palette spectral.rgb
-.g element create myContour -values dentalscan -mesh $mesh 
-.g isoline steps 6 -element myContour
+.g element create myContour \
+	-values dentalscan \
+	-mesh $mesh \
+	-isolines [.g isoline steps 6]
 .g legend configure -hide yes
 .g axis configure z \
 	-palette $palette \
@@ -106,6 +124,7 @@ foreach key [array names show] {
 }
 
 Blt_ZoomStack .g
+Blt_PrintKey .g
 
 set numBins 256
 set min [dentalscan min]
@@ -125,9 +144,15 @@ blt::graph .g2 \
 .g2 element create hist -x $x -y $freq -colormap x  -symbol scross -pixels 1
 .g2 legend configure -hide yes
 Blt_ZoomStack .g2
-
+Blt_PrintKey .g2
 blt::table . \
     11,0 .g2 -fill both 
 
 blt::table configure . r* c* -resize none
 blt::table configure . c0 r10 r11 -resize both
+
+after 2000 {
+   set img [image create picture] 
+  .g snap $img
+  $img export png -file dental.png
+}

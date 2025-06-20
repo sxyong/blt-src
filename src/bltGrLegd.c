@@ -54,12 +54,15 @@
 #include "bltChain.h"
 #include "bltBind.h"
 #include "bltPicture.h"
+#include "bltPdf.h"
 #include "bltPs.h"
+#include "bltSvg.h"
 #include "bltBg.h"
 #include "bltGraph.h"
 #include "bltGrAxis.h"
 #include "bltGrLegd.h"
 #include "bltGrElem.h"
+#include "bltGrIsoline.h"
 
 /*
  *  Selection related flags:
@@ -97,12 +100,32 @@
 #define SELECT_MODE_MULTIPLE    (1<<1)
 
 /*
+ * LegendEntry --
+ *
+ *      Contains information specific to how the legend will be displayed.
+ */
+struct _LegendEntry {
+    GraphObject obj;
+    const char *label;
+    Symbol *symbolPtr;
+    Element *elemPtr;
+    Blt_ChainLink link;
+    unsigned short row, col;            /* Position of the entry in the
+                                         * legend. */
+    Pen *penPtr;
+    ClientData clientData;
+};
+
+typedef struct _LegendEntry LegendEntry;
+
+
+/*
  * Legend --
  *
  *      Contains information specific to how the legend will be displayed.
  */
 struct _Legend {
-    GraphObj obj;                       /* Must be first field in
+    GraphObject obj;                    /* Must be first field in
                                          * marker. */
     unsigned int flags;
     int numEntries;                     /* # of element entries in
@@ -126,16 +149,14 @@ struct _Legend {
                                          *command. */
     int reqColumns, reqRows;
 
-    Blt_Pad iPadX, iPadY;               /* # of pixels interior padding
+    Blt_Pad ipadX, ipadY;               /* # of pixels interior padding
                                          * around legend entries */
     Blt_Pad padX, padY;                 /* # of pixels padding to exterior
                                          * of legend */
     Tk_Window tkwin;                    /* If non-NULL, external window to
                                          * draw legend. */
     TextStyle style;
-    int maxSymSize;                     /* Size of largest symbol to be
-                                         * displayed.  Used to calculate
-                                         * size of legend */
+    int symbolSize;
     XColor *fgColor;
     Blt_Bg activeBg;                    /* Active legend entry background
                                          * color. */
@@ -165,19 +186,19 @@ struct _Legend {
     short int cursorWidth;              /* Size of the insertion cursor
                                          * symbol. */
     short int cursorHeight;
-    Element *focusPtr;                  /* Element that currently has the
+    LegendEntry *focusPtr;              /* Entry that currently has the
                                          * focus. If NULL, no legend entry has
                                          * the focus. */
-    Element *selAnchorPtr;              /* Fixed end of selection. Used to
+    LegendEntry *selAnchorPtr;          /* Fixed end of selection. Used to
                                          * extend the selection while
                                          * maintaining the other end of the
                                          * selection. */
-    Element *selMarkPtr;
-    Element *selFirstPtr;               /* First element selected in
+    LegendEntry *selMarkPtr;
+    LegendEntry *selFirstPtr;           /* First element selected in
                                          * current pick. */
-    Element *selLastPtr;                /* Last element selected in current
+    LegendEntry *selLastPtr;            /* Last element selected in current
                                          * pick. */
-    Element *activePtr;                 /* Element whose label is active in
+    LegendEntry *activePtr;             /* Entry whose label is active in
                                          * the legend. */
     Tcl_Obj *selCmdObjPtr;              /* TCL script that's invoked
                                          * whenever the selection
@@ -196,9 +217,10 @@ struct _Legend {
                                          * changed. This is used to keep
                                          * and external legend in sync with
                                          * the graph. */
+    Blt_Chain entries;
 };
 
-#define LABEL_PAD       2
+#define LABEL_PAD       4
 
 #define DEF_ACTIVEBACKGROUND    RGB_SKYBLUE4
 #define DEF_ACTIVEBORDERWIDTH    "2"
@@ -206,7 +228,7 @@ struct _Legend {
 #define DEF_ACTIVERELIEF        "flat"
 #define DEF_ANCHOR              "n"
 #define DEF_BACKGROUND          (char *)NULL
-#define DEF_BORDERWIDTH         STD_BORDERWIDTH
+#define DEF_BORDERWIDTH         "0"
 #define DEF_COMMAND             (char *)NULL
 #define DEF_COLUMNS             "0"
 #define DEF_EXPORTSELECTION     "no"
@@ -299,10 +321,10 @@ static Blt_ConfigSpec configSpecs[] =
     {BLT_CONFIG_BITMASK, "-hide", "hide", "Hide", DEF_HIDE, 
         Blt_Offset(Legend, flags), BLT_CONFIG_DONT_SET_DEFAULT, 
         (Blt_CustomOption *)HIDDEN},
-    {BLT_CONFIG_PAD, "-ipadx", "iPadX", "Pad", DEF_IPADX, 
-        Blt_Offset(Legend, iPadX), BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_PAD, "-ipady", "iPadY", "Pad", DEF_IPADY, 
-        Blt_Offset(Legend, iPadY), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PAD, "-ipadx", "ipadX", "Pad", DEF_IPADX, 
+        Blt_Offset(Legend, ipadX), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PAD, "-ipady", "ipadY", "Pad", DEF_IPADY, 
+        Blt_Offset(Legend, ipadY), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_BACKGROUND, "-nofocusselectbackground", 
         "noFocusSelectBackground", "NoFocusSelectBackground", 
         DEF_SELECTBACKGROUND, Blt_Offset(Legend, selOutFocusBg), 0},
@@ -322,10 +344,9 @@ static Blt_ConfigSpec configSpecs[] =
     {BLT_CONFIG_RELIEF, "-relief", "relief", "Relief", DEF_RELIEF, 
         Blt_Offset(Legend, relief), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_INT_NNEG, "-rows", "rows", "rows", DEF_ROWS, 
-        Blt_Offset(Legend, reqRows),
-        BLT_CONFIG_DONT_SET_DEFAULT},
+        Blt_Offset(Legend, reqRows), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_BACKGROUND, "-selectbackground", "selectBackground", 
-        "Background", DEF_SELECTBACKGROUND, 
+        "Background", DEF_SELECTBACKGROUND,
         Blt_Offset(Legend, selInFocusBg), 0},
     {BLT_CONFIG_PIXELS_NNEG, "-selectborderwidth", "selectBorderWidth", 
         "BorderWidth", DEF_SELECTBORDERWIDTH, 
@@ -375,17 +396,23 @@ static Tk_EventProc LegendEventProc;
 static Tk_LostSelProc LostSelectionProc;
 static Tk_SelectionProc SelectionProc;
 
-BLT_EXTERN Tcl_ObjCmdProc Blt_GraphInstCmdProc;
+BLT_EXTERN Tcl_ObjCmdProc Blt_Graph_InstCmdProc;
+
+ClientData
+Blt_Graph_MakeLegendTag(Graph *graphPtr, const char *tagName)
+{
+    Blt_HashEntry *hPtr;
+    int isNew;
+
+    hPtr = Blt_CreateHashEntry(&graphPtr->legend.bindTagTable, tagName, &isNew);
+    return Blt_GetHashKey(&graphPtr->legend.bindTagTable, hPtr);
+}
+
 
 /*
  *---------------------------------------------------------------------------
  *
- * SelectCmdProc --
- *
- *      Invoked at the next idle point whenever the current selection
- *      changes.  Executes some application-specific code in the
- *      -selectcommand option.  This provides a way for applications to
- *      handle selection changes.
+ * LegendChangedProc --
  *
  * Results:
  *      None.
@@ -443,7 +470,7 @@ EventuallyInvokeChangeCmd(Legend *legendPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_Legend_EventuallyRedraw --
+ * Blt_Graph_EventuallyRedrawLegend --
  *
  *      Tells the Tk dispatcher to call the graph display routine at the
  *      next idle point.  This request is made only if the window is
@@ -457,9 +484,9 @@ EventuallyInvokeChangeCmd(Legend *legendPtr)
  *---------------------------------------------------------------------------
  */
 void
-Blt_Legend_EventuallyRedraw(Graph *graphPtr) 
+Blt_Graph_EventuallyRedrawLegend(Graph *graphPtr) 
 {
-    Legend *legendPtr = graphPtr->legend;
+    Legend *legendPtr = graphPtr->legendPtr;
 
     if (legendPtr->cmdObjPtr != NULL) {
         EventuallyInvokeChangeCmd(legendPtr);
@@ -539,7 +566,7 @@ ClearSelection(Legend *legendPtr)
     Blt_DeleteHashTable(&legendPtr->selTable);
     Blt_InitHashTable(&legendPtr->selTable, BLT_ONE_WORD_KEYS);
     Blt_Chain_Reset(legendPtr->selected);
-    Blt_Legend_EventuallyRedraw(legendPtr->obj.graphPtr);
+    Blt_Graph_EventuallyRedrawLegend(legendPtr->obj.graphPtr);
     if (legendPtr->selCmdObjPtr != NULL) {
         EventuallyInvokeSelectCmd(legendPtr);
     }
@@ -596,10 +623,10 @@ LegendEventProc(ClientData clientData, XEvent *eventPtr)
     Graph *graphPtr = clientData;
     Legend *legendPtr;
 
-    legendPtr = graphPtr->legend;
+    legendPtr = graphPtr->legendPtr;
     if (eventPtr->type == Expose) {
         if (eventPtr->xexpose.count == 0) {
-            Blt_Legend_EventuallyRedraw(graphPtr);
+            Blt_Graph_EventuallyRedrawLegend(graphPtr);
         }
     } else if ((eventPtr->type == FocusIn) || (eventPtr->type == FocusOut)) {
         if (eventPtr->xfocus.detail == NotifyInferior) {
@@ -610,7 +637,7 @@ LegendEventProc(ClientData clientData, XEvent *eventPtr)
         } else {
             legendPtr->flags &= ~FOCUS;
         }
-        Blt_Legend_EventuallyRedraw(graphPtr);
+        Blt_Graph_EventuallyRedrawLegend(graphPtr);
     } else if (eventPtr->type == DestroyNotify) {
         Graph *graphPtr = legendPtr->obj.graphPtr;
 
@@ -635,9 +662,9 @@ LegendEventProc(ClientData clientData, XEvent *eventPtr)
         legendPtr->flags |= HIDDEN;
         graphPtr->flags |= (MAP_WORLD | REDRAW_WORLD);
         Blt_MoveBindingTable(legendPtr->bindTable, graphPtr->tkwin);
-        Blt_EventuallyRedrawGraph(graphPtr);
+        Blt_Graph_EventuallyRedraw(graphPtr);
     } else if (eventPtr->type == ConfigureNotify) {
-        Blt_Legend_EventuallyRedraw(graphPtr);
+        Blt_Graph_EventuallyRedrawLegend(graphPtr);
     }
 }
 
@@ -663,7 +690,7 @@ CreateLegendWindow(Tcl_Interp *interp, Legend *legendPtr, const char *pathName)
     /* Create a command by the same name as the legend window so that Legend
      * bindings can use %W interchangably.  */
     legendPtr->cmdToken = Tcl_CreateObjCommand(interp, pathName, 
-        Blt_GraphInstCmdProc, graphPtr, NULL);
+        Blt_Graph_InstCmdProc, graphPtr, NULL);
     legendPtr->tkwin = tkwin;
     legendPtr->site = LEGEND_WINDOW;
     return TCL_OK;
@@ -735,7 +762,7 @@ ObjToPosition(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
         if (CreateLegendWindow(interp, legendPtr, string) != TCL_OK) {
             return TCL_ERROR;
         }
-        Blt_Legend_EventuallyRedraw(graphPtr);
+        Blt_Graph_EventuallyRedrawLegend(graphPtr);
     } else {
         Tcl_AppendResult(interp, "bad position \"", string, "\": should be  "
                 "left, right, top, bottom, plotarea, windowName or @x,y",
@@ -743,7 +770,7 @@ ObjToPosition(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
         return TCL_ERROR;
     }
     graphPtr->flags |= RESET_WORLD;
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return TCL_OK;
 }
 
@@ -1006,35 +1033,35 @@ SetLegendOrigin(Legend *legendPtr)
 }
 
 static int
-EntryIsSelected(Legend *legendPtr, Element *elemPtr)
+EntryIsSelected(Legend *legendPtr, LegendEntry *entryPtr)
 {
     Blt_HashEntry *hPtr;
 
-    hPtr = Blt_FindHashEntry(&legendPtr->selTable, (char *)elemPtr);
+    hPtr = Blt_FindHashEntry(&legendPtr->selTable, (char *)entryPtr);
     return (hPtr != NULL);
 }
 
 static void
-SelectElement(Legend *legendPtr, Element *elemPtr)
+SelectEntry(Legend *legendPtr, LegendEntry *entryPtr)
 {
     int isNew;
     Blt_HashEntry *hPtr;
 
-    hPtr = Blt_CreateHashEntry(&legendPtr->selTable, (char *)elemPtr,&isNew);
+    hPtr = Blt_CreateHashEntry(&legendPtr->selTable, (char *)entryPtr, &isNew);
     if (isNew) {
         Blt_ChainLink link;
 
-        link = Blt_Chain_Append(legendPtr->selected, elemPtr);
+        link = Blt_Chain_Append(legendPtr->selected, entryPtr);
         Blt_SetHashValue(hPtr, link);
     }
 }
 
 static void
-DeselectElement(Legend *legendPtr, Element *elemPtr)
+DeselectEntry(Legend *legendPtr, LegendEntry *entryPtr)
 {
     Blt_HashEntry *hPtr;
 
-    hPtr = Blt_FindHashEntry(&legendPtr->selTable, (char *)elemPtr);
+    hPtr = Blt_FindHashEntry(&legendPtr->selTable, (char *)entryPtr);
     if (hPtr != NULL) {
         Blt_ChainLink link;
 
@@ -1045,33 +1072,33 @@ DeselectElement(Legend *legendPtr, Element *elemPtr)
 }
 
 static void
-SelectEntry(Legend *legendPtr, Element *elemPtr)
+AddEntryToSelection(Legend *legendPtr, LegendEntry *entryPtr)
 {
     Blt_HashEntry *hPtr;
 
     switch (legendPtr->flags & SELECT_MASK) {
     case SELECT_CLEAR:
-        DeselectElement(legendPtr, elemPtr);
+        DeselectEntry(legendPtr, entryPtr);
         break;
 
     case SELECT_SET:
-        SelectElement(legendPtr, elemPtr);
+        SelectEntry(legendPtr, entryPtr);
         break;
 
     case SELECT_TOGGLE:
-        hPtr = Blt_FindHashEntry(&legendPtr->selTable, (char *)elemPtr);
+        hPtr = Blt_FindHashEntry(&legendPtr->selTable, (char *)entryPtr);
         if (hPtr != NULL) {
-            DeselectElement(legendPtr, elemPtr);
+            DeselectEntry(legendPtr, entryPtr);
         } else {
-            SelectElement(legendPtr, elemPtr);
+            SelectEntry(legendPtr, entryPtr);
         }
         break;
     }
 }
 
 #ifdef notdef
-static Element *
-PointerToElement(Legend *legendPtr, int x, int y)
+static LegendEntry *
+PointerToEntry(Legend *legendPtr, int x, int y)
 {
     Graph *graphPtr = legendPtr->obj.graphPtr;
     int w, h;
@@ -1102,18 +1129,18 @@ PointerToElement(Legend *legendPtr, int x, int y)
         int count;
 
         count = 0;
-        for (link = Blt_Chain_FirstLink(graphPtr->elements.displayList);
-             link != NULL; link = Blt_Chain_NextLink(link)) {
-            Element *elemPtr;
+        for (link = Blt_Chain_FirstLink(legendPtr->entries); link != NULL;
+             link = Blt_Chain_NextLink(link)) {
+            LegendEntry *entryPtr;
             
-            elemPtr = Blt_Chain_GetValue(link);
-            if (elemPtr->label == NULL) {
+            entryPtr = Blt_Chain_GetValue(link);
+            if (entryPtr->label == NULL) {
                 continue;
             }
             if (count > n) {
                 return NULL;
             } else if (count == n) {
-                return elemPtr;
+                return entryPtr;
             }
             count++;
         }             
@@ -1130,7 +1157,7 @@ PickEntryProc(ClientData clientData, int x, int y, ClientData *contextPtr)
     Legend *legendPtr;
     int w, h;
 
-    legendPtr = graphPtr->legend;
+    legendPtr = graphPtr->legendPtr;
     w = legendPtr->width;
     h = legendPtr->height;
 
@@ -1158,14 +1185,14 @@ PickEntryProc(ClientData clientData, int x, int y, ClientData *contextPtr)
 
             /* Legend entries are stored in bottom-to-top. */
             count = 0;
-            for (link = Blt_Chain_FirstLink(graphPtr->elements.displayList);
-                 link != NULL; link = Blt_Chain_NextLink(link)) {
-                Element *elemPtr;
+            for (link = Blt_Chain_FirstLink(legendPtr->entries); link != NULL;
+                 link = Blt_Chain_NextLink(link)) {
+                LegendEntry *entryPtr;
 
-                elemPtr = Blt_Chain_GetValue(link);
-                if (elemPtr->label != NULL) {
+                entryPtr = Blt_Chain_GetValue(link);
+                if (entryPtr->label != NULL) {
                     if (count == n) {
-                        return elemPtr;
+                        return entryPtr;
                     }
                     count++;
                 }
@@ -1178,10 +1205,86 @@ PickEntryProc(ClientData clientData, int x, int y, ClientData *contextPtr)
     return NULL;
 }
 
+static void
+FreeLegendEntries(Graph *graphPtr, Legend *legendPtr)
+{
+    Blt_Chain_Destroy(legendPtr->entries);
+    legendPtr->entries = NULL;
+}
+
+static void
+GetLegendEntries(Graph *graphPtr, Legend *legendPtr)
+{
+    Blt_ChainLink elemLink;
+    
+    if (legendPtr->entries != NULL) {
+        FreeLegendEntries(graphPtr, legendPtr);
+    }
+    legendPtr->entries = Blt_Chain_Create();
+    for (elemLink = Blt_Chain_LastLink(graphPtr->elements.displayList);
+         elemLink != NULL; elemLink = Blt_Chain_PrevLink(elemLink)) {
+        Element *elemPtr;
+            
+        elemPtr = Blt_Chain_GetValue(elemLink);
+        if (elemPtr->obj.classId == CID_ELEM_CONTOUR) {
+            Blt_Chain chain;
+            Blt_ChainLink isoLink;
+
+            chain = Blt_Graph_GetIsolines(graphPtr, elemPtr);
+            for (isoLink = Blt_Chain_FirstLink(chain); isoLink != NULL;
+                 isoLink = Blt_Chain_NextLink(isoLink)) {
+                void *contIsoPtr;
+                const char *label;
+                
+                contIsoPtr = Blt_Chain_GetValue(isoLink);
+                label = Blt_Graph_GetLabel(contIsoPtr);
+                if (label != NULL) {
+                    LegendEntry *entryPtr;
+                    Blt_ChainLink entryLink;
+                    Pen *penPtr;
+                    
+                    entryLink = Blt_Chain_AllocLink(sizeof(LegendEntry));
+                    entryPtr = Blt_Chain_GetValue(entryLink);
+                    memset(entryPtr, 0, sizeof(LegendEntry));
+                    Blt_Graph_SetObjectClass(&entryPtr->obj, CID_LEGEND_ENTRY);
+                    entryPtr->obj.name = label;
+                    entryPtr->obj.graphPtr = graphPtr;
+                    entryPtr->obj.classId = CID_LEGEND_ENTRY;
+                    entryPtr->elemPtr = elemPtr;
+                    entryPtr->label = label;
+                    entryPtr->link = entryLink;
+                    penPtr = Blt_Graph_GetPen(contIsoPtr);
+                    entryPtr->penPtr = (penPtr != NULL)
+                        ? penPtr : elemPtr->normalPenPtr;
+                    entryPtr->clientData = contIsoPtr;
+                    Blt_Chain_LinkBefore(legendPtr->entries, entryLink, NULL);
+                }
+            }
+        } else if (elemPtr->label != NULL) {
+            Blt_ChainLink entryLink;
+            LegendEntry *entryPtr;
+                            
+            entryLink = Blt_Chain_AllocLink(sizeof(LegendEntry));
+            entryPtr = Blt_Chain_GetValue(entryLink);
+            memset(entryPtr, 0, sizeof(LegendEntry));
+            Blt_Graph_SetObjectClass(&entryPtr->obj, CID_LEGEND_ENTRY);
+            entryPtr->obj.name = elemPtr->label;
+            entryPtr->obj.graphPtr = graphPtr;
+            entryPtr->elemPtr = elemPtr;
+            entryPtr->label = elemPtr->label;
+            entryPtr->obj.classId = CID_LEGEND_ENTRY;
+            entryPtr->link = entryLink;
+            entryPtr->elemPtr = elemPtr;
+            entryPtr->penPtr = NORMALPEN(elemPtr);
+            Blt_Chain_LinkBefore(legendPtr->entries, entryLink, NULL);
+        }            
+    }
+}
+
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_MapLegend --
+ * Blt_Graph_MapLegend --
  *
  *      Calculates the dimensions (width and height) needed for the legend.
  *      Also determines the number of rows and columns necessary to list all
@@ -1202,10 +1305,26 @@ PickEntryProc(ClientData clientData, int x, int y, ClientData *contextPtr)
  *      height      - width of legend (includes borders and padding)
  *      width       - height of legend (includes borders and padding)
  *
+ *
+ *      lbw|padx|ipadx|PAD|2xsymbolsize|PAD|maxlabelw|PAD|ipadx||padx|lbw
+ *
+ *      legend title        
+ *      legend borderwidth
+ *      legend pady
+        ...
+ *      entry borderwidth
+ *      legend ipady.side1
+ *      entry
+ *      legend ipad.side2 
+ *      entry borderwidth
+ *      ...
+ *      legend pady
+ *      legend borderwidth
+ *
  *---------------------------------------------------------------------------
  */
 void
-Blt_MapLegend(
+Blt_Graph_MapLegend(
     Graph *graphPtr,
     int plotWidth,                      /* Maximum width available in
                                          * window to draw the legend. Will
@@ -1216,15 +1335,17 @@ Blt_MapLegend(
                                          * calculate # of rows from
                                          * this. */
 {
-    Legend *legendPtr = graphPtr->legend;
+    Legend *legendPtr = graphPtr->legendPtr;
     Blt_ChainLink link;
     int numRows, numColumns, numEntries;
     int cavityWidth, cavityHeight;
     int maxEntryWidth, maxEntryHeight;
-    int symbolWidth;
-    Blt_FontMetrics fontMetrics;
     unsigned int tw, th;
+    Blt_FontMetrics fm;
 
+    if (legendPtr->flags & HIDDEN) {
+        return;
+    }
     /* Initialize legend values to default (no legend displayed) */
     legendPtr->entryWidth = legendPtr->entryHeight = 0;
     legendPtr->numRows = legendPtr->numColumns = legendPtr->numEntries = 0;
@@ -1241,43 +1362,46 @@ Blt_MapLegend(
     Blt_Ts_GetExtents(&legendPtr->titleStyle, legendPtr->title, &tw, &th);
     legendPtr->titleWidth = tw;
     legendPtr->titleHeight = th;
-    /*   
-     * Count the number of legend entries and determine the widest and
-     * tallest label.  The number of entries would normally be the number
-     * of elements, but elements can have no legend entry (-label "").
-     */
-    numEntries = 0;
-    maxEntryWidth = maxEntryHeight = 0;
-    for (link = Blt_Chain_FirstLink(graphPtr->elements.displayList);
-        link != NULL; link = Blt_Chain_NextLink(link)) {
-        unsigned int w, h;
-        Element *elemPtr;
 
-        elemPtr = Blt_Chain_GetValue(link);
-        if (elemPtr->label == NULL) {
-            continue;                   /* Element has no legend entry. */
-        }
-        Blt_Ts_GetExtents(&legendPtr->style, elemPtr->label, &w, &h);
+    GetLegendEntries(graphPtr, legendPtr);
+    numEntries = Blt_Chain_GetLength(legendPtr->entries);
+    if (numEntries == 0) {
+        return;                         /* No visible legend entries. */
+    }
+
+    /*   
+     * Determine the widest and tallest entry based on its text size.  
+     */
+    
+    maxEntryWidth = maxEntryHeight = 0;
+    Blt_Font_GetMetrics(legendPtr->style.font, &fm);
+    maxEntryHeight = fm.linespace;
+
+    for (link = Blt_Chain_FirstLink(legendPtr->entries); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        unsigned int w, h;
+        LegendEntry *entryPtr;
+
+        entryPtr = Blt_Chain_GetValue(link);
+        Blt_Ts_GetExtents(&legendPtr->style, entryPtr->label, &w, &h);
         if (maxEntryWidth < w) {
             maxEntryWidth = w;
         }
         if (maxEntryHeight < h) {
             maxEntryHeight = h;
         }
-        numEntries++;
     }
-    if (numEntries == 0) {
-        return;                         /* No visible legend entries. */
+    Blt_Font_GetMetrics(legendPtr->style.font, &fm);
+    legendPtr->symbolSize = fm.ascent;
+
+    if (maxEntryHeight < legendPtr->symbolSize) {
+        maxEntryHeight = legendPtr->symbolSize;
     }
-
-
-    Blt_Font_GetMetrics(legendPtr->style.font, &fontMetrics);
-    symbolWidth = 2 * fontMetrics.ascent;
-
-    maxEntryWidth += 2 * legendPtr->entryBorderWidth +
-        PADDING(legendPtr->iPadX) + symbolWidth + 3 * LABEL_PAD;
+    maxEntryWidth += (2 * legendPtr->entryBorderWidth) +
+        PADDING(legendPtr->ipadX) + (2 * legendPtr->symbolSize) +
+        (3 * LABEL_PAD);
     maxEntryHeight += 2 * legendPtr->entryBorderWidth +
-        PADDING(legendPtr->iPadY);
+        PADDING(legendPtr->ipadY);
 
     /* Make entry width and height odd so that dotted lines mesh. */
     maxEntryWidth |= 0x01;              
@@ -1361,14 +1485,14 @@ Blt_MapLegend(
         int row, col, count;
 
         row = col = count = 0;
-        for (link = Blt_Chain_FirstLink(graphPtr->elements.displayList);
-             link != NULL; link = Blt_Chain_NextLink(link)) {
-            Element *elemPtr;
+        for (link = Blt_Chain_FirstLink(legendPtr->entries); link != NULL;
+             link = Blt_Chain_NextLink(link)) {
+            LegendEntry *entryPtr;
             
-            elemPtr = Blt_Chain_GetValue(link);
+            entryPtr = Blt_Chain_GetValue(link);
             count++;
-            elemPtr->row = row;
-            elemPtr->col = col;
+            entryPtr->row = row;
+            entryPtr->col = col;
             row++;
             if ((count % numRows) == 0) {
                 col++;
@@ -1385,16 +1509,15 @@ Blt_MapLegend(
 }
 
 void
-Blt_DrawLegend(Graph *graphPtr, Drawable drawable)
+Blt_Graph_DrawLegend(Graph *graphPtr, Drawable drawable)
 {
     Blt_Bg bg;
     Blt_ChainLink link;
-    Blt_FontMetrics fontMetrics;
-    Legend *legendPtr = graphPtr->legend;
+    Legend *legendPtr = graphPtr->legendPtr;
     Pixmap pixmap;
     Tk_Window tkwin;
     int count;
-    int symbolSize, xMid, yMid;
+    int xMid, yMid;
     int x, y, w, h;
     int xLabel, yStart, xSymbol, ySymbol;
 
@@ -1445,35 +1568,29 @@ Blt_DrawLegend(Graph *graphPtr, Drawable drawable)
                 w, h, 0, TK_RELIEF_FLAT);
         Blt_Bg_SetOrigin(tkwin, graphPtr->normalBg, x0, y0);
     }
-    Blt_Font_GetMetrics(legendPtr->style.font, &fontMetrics);
-
-    symbolSize = fontMetrics.ascent;
-    xMid = symbolSize + 1 + legendPtr->entryBorderWidth;
-    yMid = (symbolSize / 2) + 1 + legendPtr->entryBorderWidth;
-    xLabel = 2 * symbolSize + legendPtr->entryBorderWidth + 
-        legendPtr->iPadX.side1 + 2 * LABEL_PAD;
-    ySymbol = yMid + legendPtr->iPadY.side1; 
+    xMid = legendPtr->symbolSize + 1 + legendPtr->entryBorderWidth;
+    yMid = (legendPtr->entryHeight / 2);
+    xLabel = legendPtr->entryBorderWidth + legendPtr->padX.side1 +
+        legendPtr->ipadX.side1 + 2 * (legendPtr->symbolSize +  LABEL_PAD);
+    ySymbol = yMid + legendPtr->ipadY.side1; 
     xSymbol = xMid + LABEL_PAD;
 
-    x = legendPtr->padLeft + legendPtr->borderWidth;
-    y = legendPtr->padTop + legendPtr->borderWidth;
+    x = legendPtr->padX.side1 + legendPtr->borderWidth;
+    y = legendPtr->padY.side1 + legendPtr->borderWidth;
     Blt_DrawText(tkwin, pixmap, legendPtr->title, &legendPtr->titleStyle, x, y);
     if (legendPtr->titleHeight > 0) {
         y += legendPtr->titleHeight + legendPtr->padY.side1;
     }
     count = 0;
     yStart = y;
-    for (link = Blt_Chain_FirstLink(graphPtr->elements.displayList);
-         link != NULL; link = Blt_Chain_NextLink(link)) {
-        Element *elemPtr;
+    for (link = Blt_Chain_FirstLink(legendPtr->entries); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        LegendEntry *entryPtr;
         int isSelected;
 
-        elemPtr = Blt_Chain_GetValue(link);
-        if (elemPtr->label == NULL) {
-            continue;                   /* Skip this entry */
-        }
-        isSelected = EntryIsSelected(legendPtr, elemPtr);
-        if (elemPtr == legendPtr->activePtr) {
+        entryPtr = Blt_Chain_GetValue(link);
+        isSelected = EntryIsSelected(legendPtr, entryPtr);
+        if (entryPtr == legendPtr->activePtr) {
             int x0, y0;
 
             Blt_Bg_GetOrigin(legendPtr->activeBg, &x0, &y0);
@@ -1502,20 +1619,16 @@ Blt_DrawLegend(Graph *graphPtr, Drawable drawable)
             Blt_Bg_SetOrigin(tkwin, bg, x0, y0);
         } else {
             Blt_Ts_SetForeground(legendPtr->style, legendPtr->fgColor);
-            if (elemPtr->legendRelief != TK_RELIEF_FLAT) {
-                Blt_Bg_FillRectangle(tkwin, pixmap, graphPtr->normalBg, 
-                        x, y, legendPtr->entryWidth, 
-                        legendPtr->entryHeight, legendPtr->entryBorderWidth, 
-                        elemPtr->legendRelief);
-            }
         }
-        (*elemPtr->procsPtr->drawSymbolProc) (graphPtr, pixmap, elemPtr,
-                x + xSymbol, y + ySymbol, symbolSize);
-        Blt_DrawText(tkwin, pixmap, elemPtr->label, &legendPtr->style, 
+        (*entryPtr->elemPtr->procsPtr->drawSymbolProc) (graphPtr, pixmap,
+                x + xSymbol, y + ySymbol, entryPtr->penPtr, 
+                legendPtr->symbolSize,
+                entryPtr->clientData);
+        Blt_DrawText(tkwin, pixmap, entryPtr->label, &legendPtr->style, 
                 x + xLabel, 
-                y + legendPtr->entryBorderWidth + legendPtr->iPadY.side1);
+                y + legendPtr->entryBorderWidth + legendPtr->ipadY.side1);
         count++;
-        if (legendPtr->focusPtr == elemPtr) { /* Focus outline */
+        if (legendPtr->focusPtr == entryPtr) { /* Focus outline */
             if (isSelected) {
                 XColor *color;
 
@@ -1550,7 +1663,7 @@ Blt_DrawLegend(Graph *graphPtr, Drawable drawable)
     }
     /* Disable crosshairs before redisplaying to the screen */
     if (legendPtr->site & LEGEND_PLOTAREA_MASK) {
-        Blt_DisableCrosshairs(graphPtr);
+        Blt_Graph_DisableCrosshairs(graphPtr);
     }
     if ((w > 0) && (h > 0)) {
         Blt_Bg_DrawRectangle(tkwin, pixmap, bg, 0, 0, w, h, 
@@ -1559,7 +1672,7 @@ Blt_DrawLegend(Graph *graphPtr, Drawable drawable)
                   w, h, legendPtr->x, legendPtr->y);
     }
     if (legendPtr->site & LEGEND_PLOTAREA_MASK) {
-        Blt_EnableCrosshairs(graphPtr);
+        Blt_Graph_EnableCrosshairs(graphPtr);
     }
     Tk_FreePixmap(graphPtr->display, pixmap);
     graphPtr->flags &= ~DRAW_LEGEND;
@@ -1568,100 +1681,348 @@ Blt_DrawLegend(Graph *graphPtr, Drawable drawable)
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_LegendToPostScript --
+ * Blt_Graph_LegendToPostScript --
  *
+ *      padx|lbw|ipadx|PAD|2xsymbolsize|PAD|label|PAD|ipadx|lbw|padx
+ *
+ *      legend title        
+ *      legend pady
+ *      legend borderwidth
+ *      ...
+ *      entry borderwidth
+ *      legend ipady.side1
+ *      entry
+ *      legend ipad.side2 
+ *      entry borderwidth
+ *      ...
+ *      legend borderwidth
+ *      legend pady
  *---------------------------------------------------------------------------
  */
 void
-Blt_LegendToPostScript(Graph *graphPtr, Blt_Ps ps)
+Blt_Graph_LegendToPostScript(Graph *graphPtr, Blt_Ps ps)
 {
-    Legend *legendPtr = graphPtr->legend;
+    Legend *legendPtr = graphPtr->legendPtr;
     double x, y, yStart;
-    int xLabel, xSymbol, ySymbol;
     int count;
     Blt_ChainLink link;
-    int symbolSize, xMid, yMid;
-    int width, height;
-    Blt_FontMetrics fontMetrics;
+    int xLabelOffset, yLabelOffset;
+    int xSymbolOffset, ySymbolOffset;
+    double w, h;
 
     if ((legendPtr->flags & HIDDEN) || (legendPtr->numEntries == 0)) {
         return;
     }
     SetLegendOrigin(legendPtr);
 
-    x = legendPtr->x, y = legendPtr->y;
-    width = legendPtr->width - PADDING(legendPtr->padX);
-    height = legendPtr->height - PADDING(legendPtr->padY);
+    x = legendPtr->x + legendPtr->padX.side1;
+    y = legendPtr->y + legendPtr->padY.side1;
+    w = legendPtr->width  - PADDING(legendPtr->padX);
+    h = legendPtr->height - PADDING(legendPtr->padY);
 
     Blt_Ps_Append(ps, "% Legend\n");
+
     graphPtr = legendPtr->obj.graphPtr;
-    if (graphPtr->pageSetup->flags & PS_DECORATIONS) {
+    if ((legendPtr->borderWidth > 0) &&
+        (graphPtr->psPage.flags & PS_DECORATIONS)) {
         if (legendPtr->normalBg != NULL) {
             Tk_3DBorder border;
 
             border = Blt_Bg_Border(legendPtr->normalBg);
-            Blt_Ps_Fill3DRectangle(ps, border, x, y, width, height, 
+            Blt_Ps_Fill3DRectangle(ps, border, x, y, w, h,
                 legendPtr->borderWidth, legendPtr->relief);
         } else {
             Tk_3DBorder border;
 
             border = Blt_Bg_Border(graphPtr->normalBg);
-            Blt_Ps_Draw3DRectangle(ps, border, x, y, width, height, 
+            Blt_Ps_Draw3DRectangle(ps, border, x, y, w, h,
                 legendPtr->borderWidth, legendPtr->relief);
         }
     } else {
         Blt_Ps_SetClearBackground(ps);
-        Blt_Ps_XFillRectangle(ps, x, y, width, height);
+        Blt_Ps_FillRectangle(ps, x, y, w, h);
     }
-    Blt_Font_GetMetrics(legendPtr->style.font, &fontMetrics);
-    symbolSize = fontMetrics.ascent;
-    xMid = symbolSize + 1 + legendPtr->entryBorderWidth;
-    yMid = (symbolSize / 2) + 1 + legendPtr->entryBorderWidth;
-    xLabel = 2 * symbolSize + legendPtr->entryBorderWidth +
-        legendPtr->iPadX.side1 + 5;
-    xSymbol = xMid + legendPtr->iPadX.side1;
-    ySymbol = yMid + legendPtr->iPadY.side1;
 
     x += legendPtr->borderWidth;
     y += legendPtr->borderWidth;
-    Blt_Ps_DrawText(ps, legendPtr->title, &legendPtr->titleStyle, x, y);
+
+    /* Legend title */
     if (legendPtr->titleHeight > 0) {
+        Blt_Ps_DrawText(ps, legendPtr->title, &legendPtr->titleStyle, x, y);
         y += legendPtr->titleHeight + legendPtr->padY.side1;
     }
 
     count = 0;
     yStart = y;
-    for (link = Blt_Chain_FirstLink(graphPtr->elements.displayList);
-        link != NULL; link = Blt_Chain_NextLink(link)) {
+    /* The length of the line drawn is twice the symbol size. */
+    /* Symbol offsets are the center of the symbol. */
+    xSymbolOffset = legendPtr->entryBorderWidth + legendPtr->ipadX.side1 +
+        LABEL_PAD + legendPtr->symbolSize;
+    ySymbolOffset = legendPtr->entryHeight / 2;
+    xLabelOffset = legendPtr->entryBorderWidth + legendPtr->ipadX.side1 +
+        (2 * LABEL_PAD) + (2 * legendPtr->symbolSize);
+    yLabelOffset = legendPtr->entryBorderWidth + legendPtr->ipadY.side1;
+    for (link = Blt_Chain_FirstLink(legendPtr->entries); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        LegendEntry *entryPtr;
         Element *elemPtr;
-
-        elemPtr = Blt_Chain_GetValue(link);
-        if (elemPtr->label == NULL) {
-            continue;                   /* Skip this label */
-        }
-        if (elemPtr == legendPtr->activePtr) {
+        
+        entryPtr = Blt_Chain_GetValue(link);
+        if (entryPtr == legendPtr->activePtr) {
             Tk_3DBorder border;
             
             border = Blt_Bg_Border(legendPtr->activeBg);
             Blt_Ts_SetForeground(legendPtr->style, legendPtr->activeFgColor);
-            Blt_Ps_Fill3DRectangle(ps, border, x, y, legendPtr->entryWidth, 
-                legendPtr->entryHeight, legendPtr->entryBorderWidth, 
+            Blt_Ps_Fill3DRectangle(ps, border, x, y,
+                                   (double)legendPtr->entryWidth, 
+                                   (double)legendPtr->entryHeight,
+                                   legendPtr->entryBorderWidth, 
+                                   legendPtr->activeRelief);
+        } else {
+            Blt_Ts_SetForeground(legendPtr->style, legendPtr->fgColor);
+        }
+
+        elemPtr = entryPtr->elemPtr;
+        (*elemPtr->procsPtr->psPrintSymbolProc) (ps, x + xSymbolOffset,
+                y + ySymbolOffset, entryPtr->penPtr, legendPtr->symbolSize);
+        Blt_Ps_DrawText(ps, entryPtr->label, &legendPtr->style,
+                x + xLabelOffset, y + yLabelOffset);
+        count++;
+        if ((count % legendPtr->numRows) > 0) {
+            y += legendPtr->entryHeight;
+        } else {
+            x += legendPtr->entryWidth;
+            y = yStart;
+        }
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_Graph_LegendToPdf --
+ *
+ *      padx|lbw|ipadx|PAD|2xsymbolsize|PAD|label|PAD|ipadx|lbw|padx
+ *
+ *      legend title        
+ *      legend pady
+ *      legend borderwidth
+ *      ...
+ *      entry borderwidth
+ *      legend ipady.side1
+ *      entry
+ *      legend ipad.side2 
+ *      entry borderwidth
+ *      ...
+ *      legend borderwidth
+ *      legend pady
+ *---------------------------------------------------------------------------
+ */
+void
+Blt_Graph_LegendToPdf(Graph *graphPtr, Blt_Pdf pdf)
+{
+    Legend *legendPtr = graphPtr->legendPtr;
+    double x, y, yStart;
+    int count;
+    Blt_ChainLink link;
+    int xLabelOffset, yLabelOffset;
+    int xSymbolOffset, ySymbolOffset;
+    double w, h;
+
+    if ((legendPtr->flags & HIDDEN) || (legendPtr->numEntries == 0)) {
+        return;
+    }
+    SetLegendOrigin(legendPtr);
+
+    x = legendPtr->x + legendPtr->padX.side1;
+    y = legendPtr->y + legendPtr->padY.side1;
+    w = legendPtr->width  - PADDING(legendPtr->padX);
+    h = legendPtr->height - PADDING(legendPtr->padY);
+
+    Blt_Pdf_Append(pdf, "% Legend\n");
+
+    graphPtr = legendPtr->obj.graphPtr;
+    if ((legendPtr->borderWidth > 0) &&
+        (graphPtr->pdfPage.flags & PS_DECORATIONS)) {
+        if (legendPtr->normalBg != NULL) {
+            Tk_3DBorder border;
+
+            border = Blt_Bg_Border(legendPtr->normalBg);
+            Blt_Pdf_Fill3DRectangle(pdf, border, x, y, w, h,
+                legendPtr->borderWidth, legendPtr->relief);
+        } else {
+            Tk_3DBorder border;
+
+            border = Blt_Bg_Border(graphPtr->normalBg);
+            Blt_Pdf_Draw3DRectangle(pdf, border, x, y, w, h,
+                legendPtr->borderWidth, legendPtr->relief);
+        }
+    } else {
+        Blt_Pdf_SetClearBackground(pdf);
+        Blt_Pdf_XFillRectangle(pdf, (int)x, (int)y, (int)w, (int)h);
+    }
+    x += legendPtr->borderWidth;
+    y += legendPtr->borderWidth;
+
+    /* Legend title */
+    if (legendPtr->titleHeight > 0) {
+        Blt_Pdf_DrawText(pdf, legendPtr->title, &legendPtr->titleStyle, x, y);
+        y += legendPtr->titleHeight + legendPtr->padY.side1;
+    }
+
+    count = 0;
+    yStart = y;
+    /* The length of the line drawn is twice the symbol size. */
+    /* Symbol offsets are the center of the symbol. */
+    xSymbolOffset = legendPtr->entryBorderWidth + legendPtr->ipadX.side1 +
+        LABEL_PAD + legendPtr->symbolSize;
+    ySymbolOffset = legendPtr->entryHeight / 2;
+    xLabelOffset = legendPtr->entryBorderWidth + legendPtr->ipadX.side1 +
+        (2 * LABEL_PAD) + (2 * legendPtr->symbolSize);
+    yLabelOffset = legendPtr->entryBorderWidth + legendPtr->ipadY.side1;
+    for (link = Blt_Chain_FirstLink(legendPtr->entries); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        LegendEntry *entryPtr;
+        
+        entryPtr = Blt_Chain_GetValue(link);
+        if (entryPtr == legendPtr->activePtr) {
+            Tk_3DBorder border;
+            
+            border = Blt_Bg_Border(legendPtr->activeBg);
+            Blt_Ts_SetForeground(legendPtr->style, legendPtr->activeFgColor);
+            Blt_Pdf_Fill3DRectangle(pdf, border, x, y,
+                                   (double)legendPtr->entryWidth, 
+                                   (double)legendPtr->entryHeight,
+                                   legendPtr->entryBorderWidth, 
                 legendPtr->activeRelief);
         } else {
             Blt_Ts_SetForeground(legendPtr->style, legendPtr->fgColor);
-            if (elemPtr->legendRelief != TK_RELIEF_FLAT) {
-                Tk_3DBorder border;
-
-                border = Blt_Bg_Border(graphPtr->normalBg);
-                Blt_Ps_Draw3DRectangle(ps, border, x, y, legendPtr->entryWidth,
-                        legendPtr->entryHeight, legendPtr->entryBorderWidth, 
-                        elemPtr->legendRelief);
-            }
         }
-        (*elemPtr->procsPtr->printSymbolProc) (graphPtr, ps, elemPtr, 
-                x + xSymbol, y + ySymbol, symbolSize);
-        Blt_Ps_DrawText(ps, elemPtr->label, &legendPtr->style, x + xLabel,
-                y + legendPtr->entryBorderWidth + legendPtr->iPadY.side1);
+
+        (*entryPtr->elemPtr->procsPtr->pdfPrintSymbolProc) (pdf,
+                x + xSymbolOffset, y + ySymbolOffset, entryPtr->penPtr,
+                legendPtr->symbolSize);
+
+        Blt_Pdf_DrawText(pdf, entryPtr->label, &legendPtr->style,
+                x + xLabelOffset, y + yLabelOffset);
+        count++;
+        if ((count % legendPtr->numRows) > 0) {
+            y += legendPtr->entryHeight;
+        } else {
+            x += legendPtr->entryWidth;
+            y = yStart;
+        }
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_Graph_LegendToSvg --
+ *
+ *      padx|lbw|ipadx|PAD|2xsymbolsize|PAD|label|PAD|ipadx|lbw|padx
+ *
+ *      legend title        
+ *      legend pady
+ *      legend borderwidth
+ *      ...
+ *      entry borderwidth
+ *      legend ipady.side1
+ *      entry
+ *      legend ipad.side2 
+ *      entry borderwidth
+ *      ...
+ *      legend borderwidth
+ *      legend pady
+ *---------------------------------------------------------------------------
+ */
+void
+Blt_Graph_LegendToSvg(Graph *graphPtr, Blt_Svg svg)
+{
+    Legend *legendPtr = graphPtr->legendPtr;
+    double x, y, yStart;
+    int count;
+    Blt_ChainLink link;
+    int xLabelOffset, yLabelOffset;
+    int xSymbolOffset, ySymbolOffset;
+    double w, h;
+
+    if ((legendPtr->flags & HIDDEN) || (legendPtr->numEntries == 0)) {
+        return;
+    }
+    SetLegendOrigin(legendPtr);
+
+    x = legendPtr->x + legendPtr->padX.side1;
+    y = legendPtr->y + legendPtr->padY.side1;
+    w = legendPtr->width  - PADDING(legendPtr->padX);
+    h = legendPtr->height - PADDING(legendPtr->padY);
+
+    Blt_Svg_Append(svg, "<!-- Legend -->\n");
+
+    graphPtr = legendPtr->obj.graphPtr;
+    if ((legendPtr->borderWidth > 0) &&
+        (graphPtr->svgPage.flags & PS_DECORATIONS)) {
+        if (legendPtr->normalBg != NULL) {
+            Tk_3DBorder border;
+
+            border = Blt_Bg_Border(legendPtr->normalBg);
+            Blt_Svg_Fill3DRectangle(svg, border, x, y, w, h,
+                legendPtr->borderWidth, legendPtr->relief);
+        } else {
+            Tk_3DBorder border;
+
+            border = Blt_Bg_Border(graphPtr->normalBg);
+            Blt_Svg_Draw3DRectangle(svg, border, x, y, w, h,
+                legendPtr->borderWidth, legendPtr->relief);
+        }
+    } else {
+        Blt_Svg_XSetBackground(svg, Blt_Bg_BorderColor(graphPtr->plotBg));
+        Blt_Svg_XFillRectangle(svg, (int)x, (int)y, (int)w, (int)h);
+    }
+    x += legendPtr->borderWidth;
+    y += legendPtr->borderWidth;
+
+    /* Legend title */
+    if (legendPtr->titleHeight > 0) {
+        Blt_Svg_DrawText(svg, legendPtr->title, &legendPtr->titleStyle, x, y);
+        y += legendPtr->titleHeight + legendPtr->padY.side1;
+    }
+
+    count = 0;
+    yStart = y;
+    /* The length of the line drawn is twice the symbol size. */
+    /* Symbol offsets are the center of the symbol. */
+    xSymbolOffset = legendPtr->entryBorderWidth + legendPtr->ipadX.side1 +
+        LABEL_PAD + legendPtr->symbolSize;
+    ySymbolOffset = legendPtr->entryHeight / 2;
+    xLabelOffset = legendPtr->entryBorderWidth + legendPtr->ipadX.side1 +
+        (2 * LABEL_PAD) + (2 * legendPtr->symbolSize);
+    yLabelOffset = legendPtr->entryBorderWidth + legendPtr->ipadY.side1;
+    for (link = Blt_Chain_FirstLink(legendPtr->entries); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        LegendEntry *entryPtr;
+        
+        entryPtr = Blt_Chain_GetValue(link);
+        if (entryPtr == legendPtr->activePtr) {
+            Tk_3DBorder border;
+            
+            border = Blt_Bg_Border(legendPtr->activeBg);
+            Blt_Ts_SetForeground(legendPtr->style, legendPtr->activeFgColor);
+            Blt_Svg_Fill3DRectangle(svg, border, x, y,
+                                   (double)legendPtr->entryWidth, 
+                                   (double)legendPtr->entryHeight,
+                                   legendPtr->entryBorderWidth, 
+                legendPtr->activeRelief);
+        } else {
+            Blt_Ts_SetForeground(legendPtr->style, legendPtr->fgColor);
+        }
+
+        (*entryPtr->elemPtr->procsPtr->svgPrintSymbolProc) (svg,
+                x + xSymbolOffset, y + ySymbolOffset, entryPtr->penPtr,
+                legendPtr->symbolSize);
+
+        Blt_Svg_DrawText(svg, entryPtr->label, &legendPtr->style,
+                x + xLabelOffset, y + yLabelOffset);
         count++;
         if ((count % legendPtr->numRows) > 0) {
             y += legendPtr->entryHeight;
@@ -1696,18 +2057,18 @@ DisplayProc(ClientData clientData)
         w = Tk_Width(legendPtr->tkwin);
         h = Tk_Height(legendPtr->tkwin);
         if ((w != legendPtr->width) || (h != legendPtr->height)) {
-            Blt_MapLegend(graphPtr, w, h);
+            Blt_Graph_MapLegend(graphPtr, w, h);
         }
     }
     if (Tk_IsMapped(legendPtr->tkwin)) {
-        Blt_DrawLegend(graphPtr, Tk_WindowId(legendPtr->tkwin));
+        Blt_Graph_DrawLegend(graphPtr, Tk_WindowId(legendPtr->tkwin));
     }
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_ConfigureLegend --
+ * Blt_Graph_ConfigureLegend --
  *
  *      Routine to configure the legend.
  *
@@ -1720,14 +2081,15 @@ DisplayProc(ClientData clientData)
  *---------------------------------------------------------------------------
  */
 void
-Blt_ConfigureLegend(Graph *graphPtr)
+Blt_Graph_ConfigureLegend(Graph *graphPtr)
 {
     GC newGC;
     XGCValues gcValues;
     unsigned long gcMask;
     Legend *legendPtr;
+    Blt_FontMetrics fm;
 
-    legendPtr = graphPtr->legend;
+    legendPtr = graphPtr->legendPtr;
     /* GC for active label. Dashed outline. */
     gcMask = GCForeground | GCLineStyle;
     gcValues.foreground = legendPtr->focusColor->pixel;
@@ -1743,6 +2105,9 @@ Blt_ConfigureLegend(Graph *graphPtr)
     }
     legendPtr->focusGC = newGC;
     
+    Blt_Font_GetMetrics(legendPtr->style.font, &fm);
+    legendPtr->symbolSize = fm.ascent;
+
     if (legendPtr->cmdObjPtr != NULL) {
         EventuallyInvokeChangeCmd(legendPtr);
     }
@@ -1763,21 +2128,20 @@ Blt_ConfigureLegend(Graph *graphPtr)
      *
      */
     if (legendPtr->site == LEGEND_WINDOW) {
-        Blt_Legend_EventuallyRedraw(graphPtr);
+        Blt_Graph_EventuallyRedrawLegend(graphPtr);
     } else if (Blt_ConfigModified(configSpecs, "-*border*", "-*pad?",
-        "-hide", "-font", "-rows", "-*background", "-*foreground",
-        "-*relief", 
+        "-hide", "-font", "-rows", "-*background", "-*foreground", "-*relief", 
         (char *)NULL)) {
         graphPtr->flags |= RESET_WORLD;
-        graphPtr->flags |= (REDRAW_WORLD | CACHE_DIRTY);
-        Blt_EventuallyRedrawGraph(graphPtr);
+        graphPtr->flags |= (REDRAW_WORLD | ELEMENT_CACHE_DIRTY);
+        Blt_Graph_EventuallyRedraw(graphPtr);
     }
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_DestroyLegend --
+ * Blt_Graph_DestroyLegend --
  *
  * Results:
  *      None.
@@ -1788,14 +2152,17 @@ Blt_ConfigureLegend(Graph *graphPtr)
  *---------------------------------------------------------------------------
  */
 void
-Blt_DestroyLegend(Graph *graphPtr)
+Blt_Graph_DestroyLegend(Graph *graphPtr)
 {
-    Legend *legendPtr = graphPtr->legend;
+    Legend *legendPtr = graphPtr->legendPtr;
 
-    if (graphPtr->legend == NULL) {
+    if (legendPtr == NULL) {
         return;
     }
-
+    if (legendPtr->flags & LEGEND_PENDING) {
+        Tcl_CancelIdleCall(LegendChangedProc, legendPtr);
+        legendPtr->flags &= ~LEGEND_PENDING;
+    }
     Blt_FreeOptions(configSpecs, (char *)legendPtr, graphPtr->display, 0);
     Blt_Ts_FreeStyle(graphPtr->display, &legendPtr->style);
     Blt_Ts_FreeStyle(graphPtr->display, &legendPtr->titleStyle);
@@ -1809,6 +2176,9 @@ Blt_DestroyLegend(Graph *graphPtr)
     }
     if (legendPtr->selected != NULL) {
         Blt_Chain_Destroy(legendPtr->selected);
+    }
+    if (legendPtr->entries != NULL) {
+        FreeLegendEntries(graphPtr, legendPtr);
     }
     if (legendPtr->site == LEGEND_WINDOW) {
         Tk_Window tkwin;
@@ -1830,17 +2200,13 @@ Blt_DestroyLegend(Graph *graphPtr)
             Tk_DestroyWindow(tkwin);
         }
     }
-    if (legendPtr->flags & LEGEND_PENDING) {
-        Tcl_CancelIdleCall(LegendChangedProc, legendPtr);
-        legendPtr->flags &= ~LEGEND_PENDING;
-    }
     Blt_Free(legendPtr);
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_CreateLegend --
+ * Blt_Graph_CreateLegend --
  *
  *      Creates and initializes a legend structure with default settings
  *
@@ -1851,12 +2217,12 @@ Blt_DestroyLegend(Graph *graphPtr)
  */
 /*ARGSUSED*/
 int
-Blt_CreateLegend(Graph *graphPtr)
+Blt_Graph_CreateLegend(Graph *graphPtr)
 {
     Legend *legendPtr;
 
     legendPtr = Blt_AssertCalloc(1, sizeof(Legend));
-    graphPtr->legend = legendPtr;
+    graphPtr->legendPtr = legendPtr;
     legendPtr->obj.graphPtr = graphPtr;
     legendPtr->obj.className = "Legend";
     legendPtr->obj.classId = CID_LEGEND;
@@ -1864,10 +2230,10 @@ Blt_CreateLegend(Graph *graphPtr)
     legendPtr->xReq = legendPtr->yReq = -SHRT_MAX;
     legendPtr->relief = TK_RELIEF_FLAT;
     legendPtr->activeRelief = TK_RELIEF_FLAT;
-    legendPtr->entryBorderWidth = 2;
+    legendPtr->entryBorderWidth = 0;
     legendPtr->borderWidth = 2;
-    legendPtr->iPadX.side1 = legendPtr->iPadX.side2 = 1;
-    legendPtr->iPadY.side1 = legendPtr->iPadY.side2 = 1;
+    legendPtr->ipadX.side1 = legendPtr->ipadX.side2 = 1;
+    legendPtr->ipadY.side1 = legendPtr->ipadY.side2 = 1;
     legendPtr->padX.side1  = legendPtr->padX.side2  = 1;
     legendPtr->padY.side1  = legendPtr->padY.side2  = 1;
     legendPtr->anchor = TK_ANCHOR_N;
@@ -1880,7 +2246,7 @@ Blt_CreateLegend(Graph *graphPtr)
     legendPtr->titleStyle.justify = TK_JUSTIFY_LEFT;
     legendPtr->titleStyle.anchor = TK_ANCHOR_NW;
     legendPtr->bindTable = Blt_CreateBindingTable(graphPtr->interp,
-        graphPtr->tkwin, graphPtr, PickEntryProc, Blt_GraphTags);
+        graphPtr->tkwin, graphPtr, PickEntryProc, Blt_Graph_Tags);
 
     Blt_InitHashTable(&legendPtr->selTable, BLT_ONE_WORD_KEYS);
     legendPtr->selected = Blt_Chain_Create();
@@ -1893,12 +2259,12 @@ Blt_CreateLegend(Graph *graphPtr)
             (char *)legendPtr, 0) != TCL_OK) {
         return TCL_ERROR;
     }
-    Blt_ConfigureLegend(graphPtr);
+    Blt_Graph_ConfigureLegend(graphPtr);
     return TCL_OK;
 }
 
-static Element *
-GetNextRow(Graph *graphPtr, Element *focusPtr)
+static LegendEntry *
+GetNextRow(LegendEntry *focusPtr)
 {
     Blt_ChainLink link;
     int row, col;
@@ -1906,21 +2272,21 @@ GetNextRow(Graph *graphPtr, Element *focusPtr)
     col = focusPtr->col;
     row = focusPtr->row + 1;
     for (link = focusPtr->link; link != NULL; link = Blt_Chain_NextLink(link)) {
-        Element *elemPtr;
+        LegendEntry *entryPtr;
 
-        elemPtr = Blt_Chain_GetValue(link);
-        if (elemPtr->label == NULL) {
+        entryPtr = Blt_Chain_GetValue(link);
+        if (entryPtr->label == NULL) {
             continue;
         }
-        if ((elemPtr->col == col) && (elemPtr->row == row)) {
-            return elemPtr;     
+        if ((entryPtr->col == col) && (entryPtr->row == row)) {
+            return entryPtr;     
         }
     }
     return NULL;
 }
 
-static Element *
-GetNextColumn(Graph *graphPtr, Element *focusPtr)
+static LegendEntry *
+GetNextColumn(LegendEntry *focusPtr)
 {
     Blt_ChainLink link;
     int row, col;
@@ -1928,22 +2294,22 @@ GetNextColumn(Graph *graphPtr, Element *focusPtr)
     col = focusPtr->col + 1;
     row = focusPtr->row;
     for (link = focusPtr->link; link != NULL; link = Blt_Chain_NextLink(link)) {
-        Element *elemPtr;
+        LegendEntry *entryPtr;
 
-        elemPtr = Blt_Chain_GetValue(link);
-        if (elemPtr->label == NULL) {
+        entryPtr = Blt_Chain_GetValue(link);
+        if (entryPtr->label == NULL) {
             continue;
         }
-        if ((elemPtr->col == col) && (elemPtr->row == row)) {
-            return elemPtr;             /* Don't go beyond legend
+        if ((entryPtr->col == col) && (entryPtr->row == row)) {
+            return entryPtr;            /* Don't go beyond legend
                                          * boundaries. */
         }
     }
     return NULL;
 }
 
-static Element *
-GetPreviousRow(Graph *graphPtr, Element *focusPtr)
+static LegendEntry *
+GetPreviousRow(LegendEntry *focusPtr)
 {
     Blt_ChainLink link;
     int row, col;
@@ -1951,21 +2317,21 @@ GetPreviousRow(Graph *graphPtr, Element *focusPtr)
     col = focusPtr->col;
     row = focusPtr->row - 1;
     for (link = focusPtr->link; link != NULL; link = Blt_Chain_PrevLink(link)) {
-        Element *elemPtr;
+        LegendEntry *entryPtr;
 
-        elemPtr = Blt_Chain_GetValue(link);
-        if (elemPtr->label == NULL) {
+        entryPtr = Blt_Chain_GetValue(link);
+        if (entryPtr->label == NULL) {
             continue;
         }
-        if ((elemPtr->col == col) && (elemPtr->row == row)) {
-            return elemPtr;     
+        if ((entryPtr->col == col) && (entryPtr->row == row)) {
+            return entryPtr;     
         }
     }
     return NULL;
 }
 
-static Element *
-GetPreviousColumn(Graph *graphPtr, Element *focusPtr)
+static LegendEntry *
+GetPreviousColumn(LegendEntry *focusPtr)
 {
     Blt_ChainLink link;
     int row, col;
@@ -1973,49 +2339,61 @@ GetPreviousColumn(Graph *graphPtr, Element *focusPtr)
     col = focusPtr->col - 1;
     row = focusPtr->row;
     for (link = focusPtr->link; link != NULL; link = Blt_Chain_PrevLink(link)) {
-        Element *elemPtr;
+        LegendEntry *entryPtr;
 
-        elemPtr = Blt_Chain_GetValue(link);
-        if (elemPtr->label == NULL) {
+        entryPtr = Blt_Chain_GetValue(link);
+        if (entryPtr->label == NULL) {
             continue;
         }
-        if ((elemPtr->col == col) && (elemPtr->row == row)) {
-            return elemPtr;     
+        if ((entryPtr->col == col) && (entryPtr->row == row)) {
+            return entryPtr;     
         }
     }
     return NULL;
 }
 
-static Element *
-GetFirstElement(Graph *graphPtr)
+static LegendEntry *
+FindEntry(Legend *legendPtr, Tcl_Obj *objPtr)
 {
     Blt_ChainLink link;
+    char c;
+    const char *label;
 
-    for (link = Blt_Chain_FirstLink(graphPtr->elements.displayList); 
-         link != NULL; link = Blt_Chain_NextLink(link)) {
-        Element *elemPtr;
+    label = Tcl_GetString(objPtr);
+    c = label[0];
+    for (link = Blt_Chain_FirstLink(legendPtr->entries); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        LegendEntry *entryPtr;
 
-        elemPtr = Blt_Chain_GetValue(link);
-        if (elemPtr->label != NULL) {
-            return elemPtr;
+        entryPtr = Blt_Chain_GetValue(link);
+        if ((c == entryPtr->label[0]) &&
+            (strcmp(entryPtr->label, label) == 0)) {
+            return entryPtr;
         }
     }
     return NULL;
 }
 
-static Element *
-GetLastElement(Graph *graphPtr)
+static LegendEntry *
+GetFirstEntry(Legend *legendPtr)
 {
     Blt_ChainLink link;
 
-    for (link = Blt_Chain_LastLink(graphPtr->elements.displayList); 
-         link != NULL; link = Blt_Chain_PrevLink(link)) {
-        Element *elemPtr;
+    link = Blt_Chain_FirstLink(legendPtr->entries);
+    if (link != NULL) {
+        return Blt_Chain_GetValue(link);
+    }
+    return NULL;
+}
 
-        elemPtr = Blt_Chain_GetValue(link);
-        if (elemPtr->label != NULL) {
-            return elemPtr;
-        }
+static LegendEntry *
+GetLastEntry(Legend *legendPtr)
+{
+    Blt_ChainLink link;
+
+    link = Blt_Chain_LastLink(legendPtr->entries);
+    if (link != NULL) {
+        return Blt_Chain_GetValue(link);
     }
     return NULL;
 }
@@ -2023,7 +2401,7 @@ GetLastElement(Graph *graphPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * GetElementFromObj --
+ * GetEntryFromObj --
  *
  *      Parse an index into an entry and return either its value or an
  *      error.
@@ -2041,70 +2419,63 @@ GetLastElement(Graph *graphPtr)
  *---------------------------------------------------------------------------
  */
 static int
-GetElementFromObj(Graph *graphPtr, Tcl_Obj *objPtr, Element **elemPtrPtr)
+GetEntryFromObj(Tcl_Interp *interp, Legend *legendPtr, Tcl_Obj *objPtr,
+                LegendEntry **entryPtrPtr)
 {
-    Element *elemPtr;
-    Legend *legendPtr;
-    Tcl_Interp *interp;
+    LegendEntry *entryPtr;
     char c;
     const char *string;
-
-    legendPtr = graphPtr->legend;
-    interp = graphPtr->interp;
+    Graph *graphPtr;
+    int x, y;
+    
+    graphPtr = legendPtr->obj.graphPtr;
     string = Tcl_GetString(objPtr);
     c = string[0];
-    elemPtr = NULL;
 
+    entryPtr = NULL;
     if ((c == 'a') && (strcmp(string, "anchor") == 0)) {
-        elemPtr = legendPtr->selAnchorPtr;
+        entryPtr = legendPtr->selAnchorPtr;
     } else if ((c == 'c') && (strcmp(string, "current") == 0)) {
-        GraphObj *objPtr;
+        GraphObject *objPtr;
 
         objPtr = Blt_GetCurrentItem(legendPtr->bindTable);
-        if ((objPtr != NULL) && (!objPtr->deleted)) {
-            elemPtr = (Element *)objPtr;
+        if ((objPtr != NULL) && (!objPtr->isDeleted)) {
+            entryPtr = (LegendEntry *)objPtr;
         }
     } else if ((c == 'f') && (strcmp(string, "first") == 0)) {
-        elemPtr = GetFirstElement(graphPtr);
+        entryPtr = GetFirstEntry(legendPtr);
     } else if ((c == 'f') && (strcmp(string, "focus") == 0)) {
-        elemPtr = legendPtr->focusPtr;
+        entryPtr = legendPtr->focusPtr;
     } else if ((c == 'l') && (strcmp(string, "last") == 0)) {
-        elemPtr = GetLastElement(graphPtr);
+        entryPtr = GetLastEntry(legendPtr);
     } else if ((c == 'e') && (strcmp(string, "end") == 0)) {
-        elemPtr = GetLastElement(graphPtr);
+        entryPtr = GetLastEntry(legendPtr);
     } else if ((c == 'n') && (strcmp(string, "next.row") == 0)) {
-        elemPtr = GetNextRow(graphPtr, legendPtr->focusPtr);
+        entryPtr = GetNextRow(legendPtr->focusPtr);
     } else if ((c == 'n') && (strcmp(string, "next.column") == 0)) {
-        elemPtr = GetNextColumn(graphPtr, legendPtr->focusPtr);
+        entryPtr = GetNextColumn(legendPtr->focusPtr);
     } else if ((c == 'p') && (strcmp(string, "previous.row") == 0)) {
-        elemPtr = GetPreviousRow(graphPtr, legendPtr->focusPtr);
+        entryPtr = GetPreviousRow(legendPtr->focusPtr);
     } else if ((c == 'p') && (strcmp(string, "previous.column") == 0)) {
-        elemPtr = GetPreviousColumn(graphPtr, legendPtr->focusPtr);
+        entryPtr = GetPreviousColumn(legendPtr->focusPtr);
     } else if ((c == 's') && (strcmp(string, "sel.first") == 0)) {
-        elemPtr = legendPtr->selFirstPtr;
+        entryPtr = legendPtr->selFirstPtr;
     } else if ((c == 's') && (strcmp(string, "sel.last") == 0)) {
-        elemPtr = legendPtr->selLastPtr;
-    } else if (c == '@') {
-        int x, y;
-
-        if (Blt_GetXY(interp, legendPtr->tkwin, string, &x, &y) != TCL_OK) {
-            return TCL_ERROR;
-        }
-        elemPtr = (Element *)PickEntryProc(graphPtr, x, y, NULL);
+        entryPtr = legendPtr->selLastPtr;
+    } else if ((c == '@') &&
+               (Blt_GetXY(interp, legendPtr->tkwin, string, &x, &y)
+                == TCL_OK)) {
+        entryPtr = (LegendEntry *)PickEntryProc(graphPtr, x, y, NULL);
     } else {
-        if (Blt_GetElement(interp, graphPtr, objPtr, &elemPtr) != TCL_OK) {
-            return TCL_ERROR;
-        }
-        if (elemPtr->link == NULL) {
+
+        entryPtr = FindEntry(legendPtr, objPtr);
+        if (entryPtr == NULL) {
             Tcl_AppendResult(interp, "bad legend index \"", string, "\"",
                                  (char *)NULL);
             return TCL_ERROR;
         }
-        if (elemPtr->label == NULL) {
-            elemPtr = NULL;
-        }
     }
-    *elemPtrPtr = elemPtr;
+    *entryPtrPtr = entryPtr;
     return TCL_OK;
 }
 
@@ -2122,7 +2493,7 @@ GetElementFromObj(Graph *graphPtr, Tcl_Obj *objPtr, Element **elemPtrPtr)
  *---------------------------------------------------------------------------
  */
 static int
-SelectRange(Legend *legendPtr, Element *fromPtr, Element *toPtr)
+AddRangeToSelection(Legend *legendPtr, LegendEntry *fromPtr, LegendEntry *toPtr)
 {
 
     if (Blt_Chain_IsBefore(fromPtr->link, toPtr->link)) {
@@ -2130,10 +2501,10 @@ SelectRange(Legend *legendPtr, Element *fromPtr, Element *toPtr)
 
         for (link = fromPtr->link; link != NULL; 
              link = Blt_Chain_NextLink(link)) {
-            Element *elemPtr;
+            LegendEntry *entryPtr;
             
-            elemPtr = Blt_Chain_GetValue(link);
-            SelectEntry(legendPtr, elemPtr);
+            entryPtr = Blt_Chain_GetValue(link);
+            SelectEntry(legendPtr, entryPtr);
             if (link == toPtr->link) {
                 break;
             }
@@ -2143,10 +2514,10 @@ SelectRange(Legend *legendPtr, Element *fromPtr, Element *toPtr)
 
         for (link = fromPtr->link; link != NULL;
              link = Blt_Chain_PrevLink(link)) {
-            Element *elemPtr;
+            LegendEntry *entryPtr;
             
-            elemPtr = Blt_Chain_GetValue(link);
-            SelectEntry(legendPtr, elemPtr);
+            entryPtr = Blt_Chain_GetValue(link);
+            SelectEntry(legendPtr, entryPtr);
             if (link == toPtr->link) {
                 break;
             }
@@ -2174,9 +2545,9 @@ SelectRange(Legend *legendPtr, Element *fromPtr, Element *toPtr)
  *---------------------------------------------------------------------------
  */
 static int
-SelectText(Legend *legendPtr, Element *elemPtr)
+SelectText(Legend *legendPtr, LegendEntry *entryPtr)
 {
-    Element *firstPtr, *lastPtr;
+    LegendEntry *firstPtr, *lastPtr;
     Graph *graphPtr = legendPtr->obj.graphPtr;
 
     /* Grab the selection if we don't own it already. */
@@ -2186,13 +2557,13 @@ SelectText(Legend *legendPtr, Element *elemPtr)
     }
     /* If the anchor hasn't been set, assume the beginning of the legend. */
     if (legendPtr->selAnchorPtr == NULL) {
-        legendPtr->selAnchorPtr = GetFirstElement(graphPtr);
+        legendPtr->selAnchorPtr = GetFirstEntry(graphPtr);
     }
-    if (legendPtr->selAnchorPtr != elemPtr) {
+    if (legendPtr->selAnchorPtr != entryPtr) {
         firstPtr = legendPtr->selAnchorPtr;
         lastPtr = elemPtr;
     } else {
-        firstPtr = elemPtr;
+        firstPtr = entryPtr;
         lastPtr = legendPtr->selAnchorPtr;
     }
     if ((legendPtr->selFirstPtr != firstPtr) || 
@@ -2200,7 +2571,7 @@ SelectText(Legend *legendPtr, Element *elemPtr)
         legendPtr->selFirstPtr = firstPtr;
         legendPtr->selLastPtr = lastPtr;
         SelectRange(legendPtr, firstPtr, lastPtr);
-        Blt_Legend_EventuallyRedraw(graphPtr);
+        Blt_Graph_EventuallyRedrawLegend(graphPtr);
     }
     return TCL_OK;
 }
@@ -2219,7 +2590,7 @@ SelectText(Legend *legendPtr, Element *elemPtr)
  * Side Effects:
  *      Graph will be redrawn.
  *
- *      pathName legend activate $elem
+ *      pathName legend activate entryName
  *
  *---------------------------------------------------------------------------
  */
@@ -2230,22 +2601,22 @@ ActivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Graph *graphPtr = clientData;
     Legend *legendPtr;
 
-    legendPtr = graphPtr->legend;
+    legendPtr = graphPtr->legendPtr;
     if (objc == 4) {
-        Element *elemPtr;
+        LegendEntry *entryPtr;
 
-        if (Blt_GetElement(interp, graphPtr, objv[3], &elemPtr) != TCL_OK) {
+        if (GetEntryFromObj(interp, legendPtr, objv[3], &entryPtr) != TCL_OK) {
             return TCL_ERROR;
         }
-        if ((elemPtr != NULL) && (elemPtr != legendPtr->activePtr)) {
-            legendPtr->activePtr = elemPtr;
+        if ((entryPtr != NULL) && (entryPtr != legendPtr->activePtr)) {
+            legendPtr->activePtr = entryPtr;
             if ((legendPtr->flags & HIDDEN) == 0) {
                 if ((legendPtr->site != LEGEND_WINDOW) && 
                     (graphPtr->flags & REDRAW_PENDING)) {
-                    graphPtr->flags |= CACHE_DIRTY;
+                    graphPtr->flags |= ELEMENT_CACHE_DIRTY;
                     graphPtr->flags |= REDRAW_WORLD; /* Redraw entire graph. */
                 } else {
-                    Blt_Legend_EventuallyRedraw(graphPtr);
+                    Blt_Graph_EventuallyRedrawLegend(graphPtr);
                 }
             }
         }
@@ -2264,7 +2635,7 @@ ActivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  *      Returns the bounding box of the legend entry.
  *
- *      pathName legend bbox elemName ?switches?
+ *      pathName legend bbox entryName ?switches?
  *
  *---------------------------------------------------------------------------
  */
@@ -2272,16 +2643,15 @@ static int
 BBoxOp(ClientData clientData, Tcl_Interp *interp, int objc,
        Tcl_Obj *const *objv)
 {
-    Blt_FontMetrics fontMetrics;
-    Element *elemPtr;
+    LegendEntry *entryPtr;
     Graph *graphPtr = clientData;
     Legend *legendPtr;
     Tcl_Obj *listObjPtr, *objPtr;
-    int x, y, w, offset, symbolSize;
+    int x, y, w, offset;
     BBoxSwitches switches;
 
-    legendPtr = graphPtr->legend;
-    if (Blt_GetElement(interp, graphPtr, objv[3], &elemPtr) != TCL_OK) {
+    legendPtr = graphPtr->legendPtr;
+    if (GetEntryFromObj(interp, legendPtr, objv[3], &entryPtr) != TCL_OK) {
         return TCL_ERROR;
     }
     /* Process switches  */
@@ -2290,19 +2660,17 @@ BBoxOp(ClientData clientData, Tcl_Interp *interp, int objc,
         BLT_SWITCH_DEFAULTS) < 0) {
         return TCL_ERROR;
     }
-    Blt_Font_GetMetrics(legendPtr->style.font, &fontMetrics);
-    symbolSize = fontMetrics.ascent;
     x = legendPtr->padLeft + legendPtr->borderWidth;
-    offset = 2 * symbolSize + legendPtr->entryBorderWidth +
-        legendPtr->iPadX.side1 + 2 * LABEL_PAD;
+    offset = 2 * legendPtr->symbolSize + legendPtr->entryBorderWidth +
+        legendPtr->ipadX.side1 + 2 * LABEL_PAD;
     x += offset;
     w = legendPtr->entryWidth - offset;
     y = legendPtr->padTop + legendPtr->borderWidth;
     if (legendPtr->titleHeight > 0) {
         y += legendPtr->titleHeight + legendPtr->padY.side1;
     }
-    y += elemPtr->row * legendPtr->entryHeight;
-    x += elemPtr->col * w;
+    y += entryPtr->row * legendPtr->entryHeight;
+    x += entryPtr->col * w;
 
     if (switches.flags & BBOX_ROOT) {
         int rootX, rootY;
@@ -2351,27 +2719,29 @@ BindOp(ClientData clientData, Tcl_Interp *interp, int objc,
        Tcl_Obj *const *objv)
 {
     Graph *graphPtr = clientData;
+    Legend *legendPtr;
 
+    legendPtr = graphPtr->legendPtr;
     if (objc == 3) {
         Blt_HashEntry *hPtr;
         Blt_HashSearch iter;
         Tcl_Obj *listObjPtr;
 
         listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
-        for (hPtr = Blt_FirstHashEntry(&graphPtr->elements.bindTagTable, &iter);
+        for (hPtr = Blt_FirstHashEntry(&graphPtr->legend.bindTagTable, &iter);
             hPtr != NULL; hPtr = Blt_NextHashEntry(&iter)) {
             const char *tagName;
             Tcl_Obj *objPtr;
 
-            tagName = Blt_GetHashKey(&graphPtr->elements.bindTagTable, hPtr);
+            tagName = Blt_GetHashKey(&graphPtr->legend.bindTagTable, hPtr);
             objPtr = Tcl_NewStringObj(tagName, -1);
             Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
         }
         Tcl_SetObjResult(interp, listObjPtr);
         return TCL_OK;
     }
-    return Blt_ConfigureBindingsFromObj(interp, graphPtr->legend->bindTable,
-        Blt_MakeElementTag(graphPtr, Tcl_GetString(objv[3])), objc - 4, 
+    return Blt_ConfigureBindingsFromObj(interp, legendPtr->bindTable,
+        Blt_Graph_MakeLegendTag(graphPtr, Tcl_GetString(objv[3])), objc - 4,
         objv + 4);
 }
 
@@ -2395,7 +2765,7 @@ CgetOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Graph *graphPtr = clientData;
 
     return Blt_ConfigureValueFromObj(interp, graphPtr->tkwin, configSpecs,
-            (char *)graphPtr->legend, objv[3], 0);
+            (char *)graphPtr->legendPtr, objv[3], 0);
 }
 
 /*
@@ -2421,17 +2791,17 @@ ConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
 
     if (objc == 3) {
         return Blt_ConfigureInfoFromObj(interp, graphPtr->tkwin, configSpecs,
-                (char *)graphPtr->legend, NULL, BLT_CONFIG_OBJV_ONLY);
+                (char *)graphPtr->legendPtr, NULL, BLT_CONFIG_OBJV_ONLY);
     } else if (objc == 4) {
         return Blt_ConfigureInfoFromObj(interp, graphPtr->tkwin, configSpecs,
-                (char *)graphPtr->legend, objv[3], BLT_CONFIG_OBJV_ONLY);
+                (char *)graphPtr->legendPtr, objv[3], BLT_CONFIG_OBJV_ONLY);
     }
     if (Blt_ConfigureWidgetFromObj(interp, graphPtr->tkwin, configSpecs, 
-        objc - 3, objv + 3, (char *)graphPtr->legend, BLT_CONFIG_OBJV_ONLY)
+        objc - 3, objv + 3, (char *)graphPtr->legendPtr, BLT_CONFIG_OBJV_ONLY)
         != TCL_OK) {
         return TCL_ERROR;
     }
-    Blt_ConfigureLegend(graphPtr);
+    Blt_Graph_ConfigureLegend(graphPtr);
     return TCL_OK;
 }
 
@@ -2445,7 +2815,7 @@ CurselectionOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Legend *legendPtr;
     Tcl_Obj *listObjPtr;
 
-    legendPtr = graphPtr->legend;
+    legendPtr = graphPtr->legendPtr;
     listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
     if (legendPtr->flags & SELECT_SORTED) {
         Blt_ChainLink link;
@@ -2453,11 +2823,11 @@ CurselectionOp(ClientData clientData, Tcl_Interp *interp, int objc,
         /* Return the sorted list of selected entries. */
         for (link = Blt_Chain_FirstLink(legendPtr->selected); link != NULL;
              link = Blt_Chain_NextLink(link)) {
-            Element *elemPtr;
+            LegendEntry *entryPtr;
             Tcl_Obj *objPtr;
 
-            elemPtr = Blt_Chain_GetValue(link);
-            objPtr = Tcl_NewStringObj(elemPtr->obj.name, -1);
+            entryPtr = Blt_Chain_GetValue(link);
+            objPtr = Tcl_NewStringObj(entryPtr->label, -1);
             Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
         }
     } else {
@@ -2465,16 +2835,15 @@ CurselectionOp(ClientData clientData, Tcl_Interp *interp, int objc,
 
         /* Return a list of selected entries according to stacking
          * order. */
-        for (link = Blt_Chain_FirstLink(graphPtr->elements.displayList);
-             link != NULL; link = Blt_Chain_NextLink(link)) {
-            Element *elemPtr;
+        for (link = Blt_Chain_FirstLink(legendPtr->entries); link != NULL;
+             link = Blt_Chain_NextLink(link)) {
+            LegendEntry *entryPtr;
 
-            elemPtr = Blt_Chain_GetValue(link);
-
-            if (EntryIsSelected(legendPtr, elemPtr)) {
+            entryPtr = Blt_Chain_GetValue(link);
+            if (EntryIsSelected(legendPtr, entryPtr)) {
                 Tcl_Obj *objPtr;
 
-                objPtr = Tcl_NewStringObj(elemPtr->obj.name, -1);
+                objPtr = Tcl_NewStringObj(entryPtr->label, -1);
                 Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
             }
         }
@@ -2507,19 +2876,49 @@ DeactivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Graph *graphPtr = clientData;
     Legend *legendPtr;
 
-    legendPtr = graphPtr->legend;
+    legendPtr = graphPtr->legendPtr;
     if (legendPtr->activePtr != NULL) {
         legendPtr->activePtr = NULL;
         if ((legendPtr->flags & HIDDEN) == 0) {
             if ((legendPtr->site != LEGEND_WINDOW) && 
                 (graphPtr->flags & REDRAW_PENDING)) {
-                graphPtr->flags |= CACHE_DIRTY;
+                graphPtr->flags |= ELEMENT_CACHE_DIRTY;
                 graphPtr->flags |= REDRAW_WORLD; /* Redraw entire graph. */
             } else {
-                Blt_Legend_EventuallyRedraw(graphPtr);
+                Blt_Graph_EventuallyRedrawLegend(graphPtr);
             }
         }
     }
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ElementOp --
+ *
+ *      Returns the element associated with the legend entry.
+ *
+ * Results:
+ *      A standard TCL result.
+ *
+ *      pathName legend element entryName 
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+ElementOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+             Tcl_Obj *const *objv)
+{
+    Graph *graphPtr = clientData;
+    Legend *legendPtr;
+    LegendEntry *entryPtr;
+
+    legendPtr = graphPtr->legendPtr;
+    if (GetEntryFromObj(interp, legendPtr, objv[3], &entryPtr) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    Tcl_SetStringObj(Tcl_GetObjResult(interp), entryPtr->elemPtr->obj.name, -1);
     return TCL_OK;
 }
 
@@ -2542,21 +2941,21 @@ FocusOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Graph *graphPtr = clientData;
     Legend *legendPtr;
 
-    legendPtr = graphPtr->legend;
+    legendPtr = graphPtr->legendPtr;
     if (objc == 4) {
-        Element *elemPtr;
+        LegendEntry *entryPtr;
 
-        if (GetElementFromObj(graphPtr, objv[3], &elemPtr) != TCL_OK) {
+        if (GetEntryFromObj(interp, legendPtr, objv[3], &entryPtr) != TCL_OK) {
             return TCL_ERROR;
         }
-        if ((elemPtr != NULL) && (elemPtr != legendPtr->focusPtr)) {
+        if ((entryPtr != NULL) && (entryPtr != legendPtr->focusPtr)) {
             /* Changing focus can only affect the visible entries.  The entry
              * layout stays the same. */
-            legendPtr->focusPtr = elemPtr;
+            legendPtr->focusPtr = entryPtr;
         }
         Blt_SetFocusItem(legendPtr->bindTable, legendPtr->focusPtr, 
                          CID_LEGEND_ENTRY);
-        Blt_Legend_EventuallyRedraw(graphPtr);
+        Blt_Graph_EventuallyRedrawLegend(graphPtr);
     }
     if (legendPtr->focusPtr != NULL) {
         Tcl_SetStringObj(Tcl_GetObjResult(interp), 
@@ -2583,15 +2982,15 @@ GetOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
     Graph *graphPtr = clientData;
     Legend *legendPtr;
 
-    legendPtr = graphPtr->legend;
+    legendPtr = graphPtr->legendPtr;
     if (((legendPtr->flags & HIDDEN) == 0) && (legendPtr->numEntries > 0)) {
-        Element *elemPtr;
+        LegendEntry *entryPtr;
 
-        if (GetElementFromObj(graphPtr, objv[3], &elemPtr) != TCL_OK) {
+        if (GetEntryFromObj(interp, legendPtr, objv[3], &entryPtr) != TCL_OK) {
             return TCL_ERROR;
         }
-        if (elemPtr != NULL) {
-            Tcl_SetStringObj(Tcl_GetObjResult(interp), elemPtr->obj.name,-1);
+        if (entryPtr != NULL) {
+            Tcl_SetStringObj(Tcl_GetObjResult(interp), entryPtr->label, -1);
         }
     }
     return TCL_OK;
@@ -2606,46 +3005,42 @@ GetOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
  *      is a Tk photo or picture.  This can be used to build your own
  *      legend.
  *
- *      pathName legend icon elemName imageName
+ *      pathName legend icon elemName imageName 
  *
  *---------------------------------------------------------------------------
   */
 /*ARGSUSED*/
 static int
-IconOp(ClientData clientData, Tcl_Interp *interp, int objc,
-       Tcl_Obj *const *objv)
+IconOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
 {
-    Blt_FontMetrics fontMetrics;
-    Blt_Picture picture;
-    Element *elemPtr;
+    Blt_FontMetrics fm;
+    struct _Blt_Picture *srcPtr, *destPtr;
     Graph *graphPtr = clientData;
     Legend *legendPtr;
+    Element *elemPtr;
     Pixmap pixmap;
     Tk_PhotoHandle photo;
     const char *imageName;
     int isPicture;
     int w, h, x, y, s;
-
-    legendPtr = graphPtr->legend;
-    if (GetElementFromObj(graphPtr, objv[3], &elemPtr) != TCL_OK) {
+    
+    legendPtr = graphPtr->legendPtr;
+    if (Blt_Graph_GetElement(interp, graphPtr, objv[3], &elemPtr) != TCL_OK) {
         return TCL_ERROR;
-    }
-    if (elemPtr == NULL) {
-        return TCL_OK;                  /* Unknown index. */
     }
     imageName = Tcl_GetString(objv[4]);
     photo = Tk_FindPhoto(interp, imageName);
     if (photo != NULL) {
         isPicture = FALSE;
-    } else if (Blt_GetPicture(interp, imageName, &picture) == TCL_OK) {
+    } else if (Blt_GetPicture(interp, imageName, &destPtr) == TCL_OK) {
         isPicture = TRUE;
     } else {
         return TCL_ERROR;
     }
-    Blt_Font_GetMetrics(legendPtr->style.font, &fontMetrics);
-    s = fontMetrics.ascent;
-    h = s + PADDING(legendPtr->iPadY) + 1;
-    w = s + s + 1 + PADDING(legendPtr->iPadX);
+    Blt_Font_GetMetrics(legendPtr->style.font, &fm);
+    s = fm.ascent;
+    h = s + PADDING(legendPtr->ipadY) + 1;
+    w = s + s + 1 + PADDING(legendPtr->ipadX);
     x = (w / 2);
     y = (h / 2);
     
@@ -2654,10 +3049,11 @@ IconOp(ClientData clientData, Tcl_Interp *interp, int objc,
         w, h, Tk_Depth(graphPtr->tkwin));
     Blt_Bg_FillRectangle(graphPtr->tkwin, pixmap, graphPtr->plotBg, 
                 0, 0, w, h, TK_RELIEF_FLAT, 0);
-    (*elemPtr->procsPtr->drawSymbolProc) (graphPtr, pixmap, elemPtr, x, y, s);
-    picture = Blt_DrawableToPicture(graphPtr->tkwin, pixmap, 0, 0, w, h, 1.0);
+    (*elemPtr->procsPtr->drawSymbolProc) (graphPtr, pixmap, x, y,
+        NORMALPEN(elemPtr), s, elemPtr);
+    srcPtr = Blt_DrawableToPicture(graphPtr->tkwin, pixmap, 0, 0, w, h, 1.0);
     Tk_FreePixmap(graphPtr->display, pixmap);
-    if (picture == NULL) {
+    if (srcPtr == NULL) {
         Tcl_AppendResult(interp, "can't get picture of symbol", (char *)NULL);
         return TCL_ERROR;
     }
@@ -2666,7 +3062,7 @@ IconOp(ClientData clientData, Tcl_Interp *interp, int objc,
     {
         int y;
         Blt_Pixel bg;
-        Blt_Pixel *destRowPtr;
+        Blt_Pixel *srcRowPtr;
         XColor *colorPtr;
 
         colorPtr = Blt_Bg_BorderColor(graphPtr->plotBg);
@@ -2675,25 +3071,83 @@ IconOp(ClientData clientData, Tcl_Interp *interp, int objc,
         bg.Blue  = colorPtr->blue >> 8;
         bg.Alpha = 0xFF;
         
-        destRowPtr = Blt_Picture_Bits(picture);
+        srcRowPtr = srcPtr->bits;
         for (y = 0; y < h; y++) {
-            Blt_Pixel *dp, *dend;
+            Blt_Pixel *sp, *send;
 
-            for (dp = destRowPtr, dend = dp + w; dp < dend; dp++) {
-                if (dp->u32 == bg.u32) {
-                    dp->Alpha = 0x0;
+            for (sp = srcRowPtr, send = sp + srcPtr->width; sp < send; sp++) {
+                if (sp->u32 == bg.u32) {
+                    sp->Alpha = 0x0;
                 }
             }
-            destRowPtr += Blt_Picture_Stride(picture);
+            srcRowPtr += srcPtr->pixelsPerRow;
         }
     }
-    Blt_ClassifyPicture(picture);
+    srcPtr->flags |= BLT_PIC_COMPOSITE | BLT_PIC_MASKED;
+    srcPtr->flags &= ~BLT_PIC_UNINITIALIZED;
     if (isPicture) {
-        Blt_ResetPicture(interp, imageName, picture);
+        Blt_ResetPicture(interp, imageName, srcPtr);
     } else {
-        Blt_PictureToPhoto(picture, photo);
-        Blt_FreePicture(picture);
+        Blt_PictureToPhoto(srcPtr, photo);
+        Blt_FreePicture(srcPtr);
     }
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * NamesOp --
+ *
+ *      Returns the legend entry names.
+ *
+ *      graphName legend names ?pattern ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+NamesOp(ClientData clientData, Tcl_Interp *interp, int objc,
+        Tcl_Obj *const *objv)
+{
+    Graph *graphPtr = clientData;
+    Legend *legendPtr;
+    Tcl_Obj *listObjPtr;
+    
+    legendPtr = graphPtr->legendPtr;
+    listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
+    if (objc == 2) {
+        Blt_ChainLink link;
+
+        for (link = Blt_Chain_FirstLink(legendPtr->entries); link != NULL;
+             link = Blt_Chain_NextLink(link)) {
+            LegendEntry *entryPtr;
+            
+            entryPtr = Blt_Chain_GetValue(link);
+            Tcl_ListObjAppendElement(interp, listObjPtr,
+                                     Tcl_NewStringObj(entryPtr->label, -1));
+        }
+    } else {
+        Blt_ChainLink link;
+
+        for (link = Blt_Chain_FirstLink(legendPtr->entries); link != NULL;
+             link = Blt_Chain_NextLink(link)) {
+            LegendEntry *entryPtr;
+            int i;
+
+            entryPtr = Blt_Chain_GetValue(link);
+            for (i = 2; i < objc; i++) {
+                const char *pattern;
+
+                pattern = Tcl_GetString(objv[i]);
+                if (Tcl_StringMatch(entryPtr->label, pattern)) {
+                    Tcl_ListObjAppendElement(interp, listObjPtr,
+                        Tcl_NewStringObj(entryPtr->label, -1));
+                    break;
+                }
+            }
+        }
+    }
+    Tcl_SetObjResult(interp, listObjPtr);
     return TCL_OK;
 }
 
@@ -2723,21 +3177,21 @@ SelectionAnchorOp(ClientData clientData, Tcl_Interp *interp, int objc,
                   Tcl_Obj *const *objv)
 {
     Graph *graphPtr = clientData;
-    Element *elemPtr;
+    LegendEntry *entryPtr;
     Legend *legendPtr;
 
-    legendPtr = graphPtr->legend;
-    if (GetElementFromObj(graphPtr, objv[4], &elemPtr) != TCL_OK) {
+    legendPtr = graphPtr->legendPtr;
+    if (GetEntryFromObj(interp, legendPtr, objv[4], &entryPtr) != TCL_OK) {
         return TCL_ERROR;
     }
     /* Set both the anchor and the mark. Indicates that a single entry is
      * selected. */
-    legendPtr->selAnchorPtr = elemPtr;
+    legendPtr->selAnchorPtr = entryPtr;
     legendPtr->selMarkPtr = NULL;
-    if (elemPtr != NULL) {
-        Tcl_SetStringObj(Tcl_GetObjResult(interp), elemPtr->obj.name, -1);
+    if (entryPtr != NULL) {
+        Tcl_SetStringObj(Tcl_GetObjResult(interp), entryPtr->label, -1);
     }
-    Blt_Legend_EventuallyRedraw(graphPtr);
+    Blt_Graph_EventuallyRedrawLegend(graphPtr);
     return TCL_OK;
 }
 
@@ -2766,7 +3220,7 @@ SelectionClearallOp(ClientData clientData, Tcl_Interp *interp, int objc,
 {
     Graph *graphPtr = clientData;
 
-    ClearSelection(graphPtr->legend);
+    ClearSelection(graphPtr->legendPtr);
     return TCL_OK;
 }
 
@@ -2793,14 +3247,16 @@ static int
 SelectionIncludesOp(ClientData clientData, Tcl_Interp *interp, int objc,
                     Tcl_Obj *const *objv)
 {
-    Element *elemPtr;
+    LegendEntry *entryPtr;
     Graph *graphPtr = clientData;
     int state;
+    Legend *legendPtr;
 
-    if (GetElementFromObj(graphPtr, objv[4], &elemPtr) != TCL_OK) {
+    legendPtr = graphPtr->legendPtr;
+    if (GetEntryFromObj(interp, legendPtr, objv[4], &entryPtr) != TCL_OK) {
         return TCL_ERROR;
     }
-    state = EntryIsSelected(graphPtr->legend, elemPtr);
+    state = EntryIsSelected(legendPtr, entryPtr);
     Tcl_SetBooleanObj(Tcl_GetObjResult(interp), state);
     return TCL_OK;
 }
@@ -2830,12 +3286,12 @@ static int
 SelectionMarkOp(ClientData clientData, Tcl_Interp *interp, int objc,
                 Tcl_Obj *const *objv)
 {
-    Element *elemPtr;
+    LegendEntry *entryPtr;
     Graph *graphPtr = clientData;
     Legend *legendPtr;
 
-    legendPtr = graphPtr->legend;
-    if (GetElementFromObj(graphPtr, objv[4], &elemPtr) != TCL_OK) {
+    legendPtr = graphPtr->legendPtr;
+    if (GetEntryFromObj(interp, legendPtr, objv[4], &entryPtr) != TCL_OK) {
         return TCL_ERROR;
     }
     if (legendPtr->selAnchorPtr == NULL) {
@@ -2843,28 +3299,28 @@ SelectionMarkOp(ClientData clientData, Tcl_Interp *interp, int objc,
                  (char *)NULL);
         return TCL_ERROR;
     }
-    if (legendPtr->selMarkPtr != elemPtr) {
+    if (legendPtr->selMarkPtr != entryPtr) {
         Blt_ChainLink link, next;
 
         /* Deselect entry from the list all the way back to the anchor. */
         for (link = Blt_Chain_LastLink(legendPtr->selected); link != NULL; 
              link = next) {
-            Element *selectPtr;
+            LegendEntry *entryPtr;
 
             next = Blt_Chain_PrevLink(link);
-            selectPtr = Blt_Chain_GetValue(link);
-            if (selectPtr == legendPtr->selAnchorPtr) {
+            entryPtr = Blt_Chain_GetValue(link);
+            if (entryPtr == legendPtr->selAnchorPtr) {
                 break;
             }
-            DeselectElement(legendPtr, selectPtr);
+            DeselectEntry(legendPtr, entryPtr);
         }
         legendPtr->flags &= ~SELECT_MASK;
         legendPtr->flags |= SELECT_SET;
-        SelectRange(legendPtr, legendPtr->selAnchorPtr, elemPtr);
-        Tcl_SetStringObj(Tcl_GetObjResult(interp), elemPtr->obj.name, -1);
-        legendPtr->selMarkPtr = elemPtr;
+        AddRangeToSelection(legendPtr, legendPtr->selAnchorPtr, entryPtr);
+        Tcl_SetStringObj(Tcl_GetObjResult(interp), entryPtr->label, -1);
+        legendPtr->selMarkPtr = entryPtr;
 
-        Blt_Legend_EventuallyRedraw(graphPtr);
+        Blt_Graph_EventuallyRedrawLegend(graphPtr);
         if (legendPtr->selCmdObjPtr != NULL) {
             EventuallyInvokeSelectCmd(legendPtr);
         }
@@ -2883,7 +3339,7 @@ SelectionMarkOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *      A standard TCL result.  interp->result will contain a boolean
  *      string indicating if there is a selection.
  *
- *      pathName legend selection present
+ *      pathName legend selection present 
  *
  *---------------------------------------------------------------------------
  */
@@ -2895,7 +3351,7 @@ SelectionPresentOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Graph *graphPtr = clientData;
     int state;
 
-    state = (Blt_Chain_GetLength(graphPtr->legend->selected) > 0);
+    state = (Blt_Chain_GetLength(graphPtr->legendPtr->selected) > 0);
     Tcl_SetBooleanObj(Tcl_GetObjResult(interp), state);
     return TCL_OK;
 }
@@ -2915,7 +3371,9 @@ SelectionPresentOp(ClientData clientData, Tcl_Interp *interp, int objc,
  * Side effects:
  *      The selection changes.
  *
- *      pathName legend selection set first last
+ *      pathName legend selection set firstEntry lastEntry
+ *      pathName legend selection toggle firstEntry lastEntry
+ *      pathName legend selection clear firstEntry lastEntry
  *
  *---------------------------------------------------------------------------
  */
@@ -2924,12 +3382,12 @@ static int
 SelectionSetOp(ClientData clientData, Tcl_Interp *interp, int objc, 
                Tcl_Obj *const *objv)
 {
-    Element *firstPtr, *lastPtr;
+    LegendEntry *firstPtr, *lastPtr;
     Graph *graphPtr = clientData;
     Legend *legendPtr;
     const char *string;
 
-    legendPtr = graphPtr->legend;
+    legendPtr = graphPtr->legendPtr;
     legendPtr->flags &= ~SELECT_MASK;
     string = Tcl_GetString(objv[3]);
     switch (string[0]) {
@@ -2943,30 +3401,19 @@ SelectionSetOp(ClientData clientData, Tcl_Interp *interp, int objc,
         legendPtr->flags |= SELECT_TOGGLE;
         break;
     }
-    if (GetElementFromObj(graphPtr, objv[4], &firstPtr) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    if ((firstPtr->flags & HIDDEN) && ((legendPtr->flags & SELECT_CLEAR)==0)) {
-        Tcl_AppendResult(interp, "can't select hidden node \"", 
-                Tcl_GetString(objv[4]), "\"", (char *)NULL);
+    if (GetEntryFromObj(interp, legendPtr, objv[4], &firstPtr) != TCL_OK) {
         return TCL_ERROR;
     }
     lastPtr = firstPtr;
     if (objc > 5) {
-        if (GetElementFromObj(graphPtr, objv[5], &lastPtr) != TCL_OK) {
-            return TCL_ERROR;
-        }
-        if ((lastPtr->flags & HIDDEN) && 
-            ((legendPtr->flags & SELECT_CLEAR) == 0)) {
-            Tcl_AppendResult(interp, "can't select hidden node \"", 
-                     Tcl_GetString(objv[5]), "\"", (char *)NULL);
+        if (GetEntryFromObj(interp, legendPtr, objv[5], &lastPtr) != TCL_OK) {
             return TCL_ERROR;
         }
     }
     if (firstPtr == lastPtr) {
-        SelectEntry(legendPtr, firstPtr);
+        AddEntryToSelection(legendPtr, firstPtr);
     } else {
-        SelectRange(legendPtr, firstPtr, lastPtr);
+        AddRangeToSelection(legendPtr, firstPtr, lastPtr);
     }
     /* Set both the anchor and the mark. Indicates that a single entry is
      * selected. */
@@ -2977,7 +3424,7 @@ SelectionSetOp(ClientData clientData, Tcl_Interp *interp, int objc,
         Tk_OwnSelection(legendPtr->tkwin, XA_PRIMARY, LostSelectionProc, 
                         legendPtr);
     }
-    Blt_Legend_EventuallyRedraw(graphPtr);
+    Blt_Graph_EventuallyRedrawLegend(graphPtr);
     if (legendPtr->selCmdObjPtr != NULL) {
         EventuallyInvokeSelectCmd(legendPtr);
     }
@@ -3034,7 +3481,7 @@ SelectionOp(ClientData clientData, Tcl_Interp *interp, int objc,
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_LegendOp --
+ * Blt_Graph_LegendOp --
  *
  * Results:
  *      A standard TCL result.
@@ -3046,22 +3493,24 @@ SelectionOp(ClientData clientData, Tcl_Interp *interp, int objc,
  */
 static Blt_OpSpec legendOps[] =
 {
-    {"activate",     1, ActivateOp,      3, 4, "?elemName?",},
-    {"bbox",         2, BBoxOp,          4, 0, "elemName ?switches?",},
-    {"bind",         2, BindOp,          3, 6, "elemName sequence command",},
+    {"activate",     1, ActivateOp,      3, 4, "?entryName?",},
+    {"bbox",         2, BBoxOp,          4, 0, "entryName ?switches?",},
+    {"bind",         2, BindOp,          3, 6, "tag sequence command",},
     {"cget",         2, CgetOp,          4, 4, "option",},
     {"configure",    2, ConfigureOp,     3, 0, "?option value ...?",},
     {"curselection", 2, CurselectionOp,  3, 3, "",},
     {"deactivate",   1, DeactivateOp,    3, 3, "",},
-    {"focus",        1, FocusOp,         4, 4, "elemName",},
-    {"get",          1, GetOp,           4, 4, "elemName",},
-    {"icon",         1, IconOp,          5, 5, "elemName imageName",},
+    {"element",      1, ElementOp,       4, 4, "entryName",},
+    {"focus",        1, FocusOp,         4, 4, "entryName",},
+    {"get",          1, GetOp,           4, 4, "entryName",},
+    {"icon",         1, IconOp,          5, 5, "entryName imageName",},
+    {"names",        1, NamesOp,         3, 0, "?pattern ...?",},
     {"selection",    1, SelectionOp,     3, 0, "args..."},
 };
 static int numLegendOps = sizeof(legendOps) / sizeof(Blt_OpSpec);
 
 int
-Blt_LegendOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+Blt_Graph_LegendOp(ClientData clientData, Tcl_Interp *interp, int objc, 
              Tcl_Obj *const *objv)
 {
     Tcl_ObjCmdProc *proc;
@@ -3075,51 +3524,65 @@ Blt_LegendOp(ClientData clientData, Tcl_Interp *interp, int objc,
 }
 
 int 
-Blt_Legend_Site(Graph *graphPtr)
+Blt_Graph_GetLegendSite(Graph *graphPtr)
 {
-    return graphPtr->legend->site;
+    return graphPtr->legendPtr->site;
 }
 
 int 
-Blt_Legend_Width(Graph *graphPtr)
+Blt_Graph_GetLegendWidth(Graph *graphPtr)
 {
-    return graphPtr->legend->width;
+    return graphPtr->legendPtr->width;
 }
 
 int 
-Blt_Legend_Height(Graph *graphPtr)
+Blt_Graph_GetLegendHeight(Graph *graphPtr)
 {
-    return graphPtr->legend->height;
+    return graphPtr->legendPtr->height;
 }
 
 int 
-Blt_Legend_IsHidden(Graph *graphPtr)
+Blt_Graph_LegendIsHidden(Graph *graphPtr)
 {
-    return (graphPtr->legend->flags & HIDDEN);
+    return (graphPtr->legendPtr->flags & HIDDEN);
 }
 
 int 
-Blt_Legend_IsRaised(Graph *graphPtr)
+Blt_Graph_LegendIsRaised(Graph *graphPtr)
 {
-    return (graphPtr->legend->flags & RAISED);
+    return (graphPtr->legendPtr->flags & RAISED);
 }
 
 int 
-Blt_Legend_X(Graph *graphPtr)
+Blt_Graph_GetLegendX(Graph *graphPtr)
 {
-    return graphPtr->legend->x;
+    return graphPtr->legendPtr->x;
 }
 
 int 
-Blt_Legend_Y(Graph *graphPtr)
+Blt_Graph_GetLegendY(Graph *graphPtr)
 {
-    return graphPtr->legend->y;
+    return graphPtr->legendPtr->y;
 }
 
 void
-Blt_Legend_RemoveElement(Graph *graphPtr, Element *elemPtr)
+Blt_Graph_RemoveLegendElement(Graph *graphPtr, Element *elemPtr)
 {
-    Blt_DeleteBindings(graphPtr->legend->bindTable, elemPtr);
+    Legend *legendPtr;
+    Blt_ChainLink link, next;
+    
+    legendPtr = graphPtr->legendPtr;
+    for (link = Blt_Chain_FirstLink(legendPtr->entries); link != NULL;
+         link = next) {
+        LegendEntry *entryPtr;
+
+        next = Blt_Chain_NextLink(link);
+        entryPtr = Blt_Chain_GetValue(link);
+        if (entryPtr->elemPtr == elemPtr) {
+            Blt_DeleteBindings(legendPtr->bindTable, entryPtr);
+            Blt_Chain_DeleteLink(legendPtr->entries, entryPtr->link);
+        }
+    }
 }
 
 /*
@@ -3143,15 +3606,7 @@ Blt_Legend_RemoveElement(Graph *graphPtr, Element *elemPtr)
  *---------------------------------------------------------------------------
  */
 static int
-SelectionProc(
-    ClientData clientData,              /* Information about the widget. */
-    int offset,                         /* Offset within selection of first
-                                         * character to be returned. */
-    char *buffer,                       /* Location in which to place
-                                         * selection. */
-    int maxBytes)                       /* Maximum number of bytes to place
-                                         * at buffer, not including
-                                         * terminating NULL character. */
+SelectionProc(ClientData clientData, int offset, char *buffer, int maxBytes)    
 {
     Legend *legendPtr = clientData;
     int numBytes;
@@ -3167,25 +3622,23 @@ SelectionProc(
 
         for (link = Blt_Chain_FirstLink(legendPtr->selected); 
              link != NULL; link = Blt_Chain_NextLink(link)) {
-            Element *elemPtr;
+            LegendEntry *entryPtr;
 
-            elemPtr = Blt_Chain_GetValue(link);
-            Tcl_DStringAppend(&ds, elemPtr->obj.name, -1);
+            entryPtr = Blt_Chain_GetValue(link);
+            Tcl_DStringAppend(&ds, entryPtr->label, -1);
             Tcl_DStringAppend(&ds, "\n", -1);
         }
     } else {
         Blt_ChainLink link;
-        Graph *graphPtr;
 
-        graphPtr = legendPtr->obj.graphPtr;
         /* List of selected entries is in stacking order. */
-        for (link = Blt_Chain_FirstLink(graphPtr->elements.displayList);
-             link != NULL; link = Blt_Chain_NextLink(link)) {
-            Element *elemPtr;
+        for (link = Blt_Chain_FirstLink(legendPtr->entries); link != NULL;
+             link = Blt_Chain_NextLink(link)) {
+            LegendEntry *entryPtr;
             
-            elemPtr = Blt_Chain_GetValue(link);
-            if (EntryIsSelected(legendPtr, elemPtr)) {
-                Tcl_DStringAppend(&ds, elemPtr->obj.name, -1);
+            entryPtr = Blt_Chain_GetValue(link);
+            if (EntryIsSelected(legendPtr, entryPtr)) {
+                Tcl_DStringAppend(&ds, entryPtr->label, -1);
                 Tcl_DStringAppend(&ds, "\n", -1);
             }
         }
@@ -3196,4 +3649,5 @@ SelectionProc(
     buffer[maxBytes] = '\0';
     return MIN(numBytes, maxBytes);
 }
+
 

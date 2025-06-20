@@ -1,4 +1,19 @@
+package require Tk
 package require BLT
+
+proc GetPaths {} {
+    global _app
+
+    set file [file normalize [info script]]
+    set _app(program) [info nameofexecutable]
+    set dir [file dirname $file]
+    set _app(home) $dir
+    set _app(root) [file dirname $dir]
+    foreach name { images scripts data bitmaps } {
+        set _app($name) [file join $_app(root) $name]
+    }
+}
+GetPaths
 
 set count 0
 
@@ -7,15 +22,15 @@ proc LinearGradientBackground { args } {
     
     set ts .ts$count
     set bg [eval blt::background create linear $args -relativeto $ts]
-    blt::tabset $ts -bg $bg -width 200 -height 100 -selectbackground $bg
+    blt::tabset $ts -bg $bg -width 3i -height 0.7i -selectbackground $bg
     blt::tk::frame $ts.frame -bg $bg 
-    blt::tk::button $ts.frame.l -text "Background $count" -bg $bg \
+    blt::tk::button $ts.frame.l -text "Label" -bg $bg \
 	-highlightbackground $bg -highlightthickness 5
     blt::table $ts.frame \
 	$count,0 $ts.frame.l -padx 5  -pady 5 -fill both
     blt::table . \
 	$count,0 $ts -fill both
-    $ts add "Background $count" -window $ts.frame -fill both
+    $ts add "Linear Gradient Background" -window $ts.frame -fill both
     incr count
 }
 
@@ -24,33 +39,33 @@ proc RadialGradientBackground { args } {
     
     set ts .ts$count
     set bg [eval blt::background create radial $args -relativeto $ts]
-    blt::tabset $ts -bg $bg -width 200 -height 100 -selectbackground $bg
+    blt::tabset $ts -bg $bg -width 3i -height 0.7i -selectbackground $bg
     blt::tk::frame $ts.frame -bg $bg 
-    blt::tk::button $ts.frame.l -text "Background $count" -bg $bg \
+    blt::tk::button $ts.frame.l -text "Label" -bg $bg \
 	-highlightbackground $bg -highlightthickness 5
     blt::table $ts.frame \
 	$count,0 $ts.frame.l -padx 5  -pady 5 -fill both
     blt::table . \
 	$count,0 $ts -fill both
-    $ts add "Background $count" -window $ts.frame -fill both
+    $ts add "Radial Gradient Background" -window $ts.frame -fill both
     incr count
 }
 
-set img [image create picture -file images/buckskin.gif]
+set img [image create picture -file $_app(images)/buckskin.gif]
 proc TileBackground { args } {
     global count
     
     set ts .ts$count
     set bg [eval blt::background create tile $args -relativeto $ts]
-    blt::tabset $ts -bg $bg -width 200 -height 100 -selectbackground $bg
+    blt::tabset $ts -bg $bg -width 3i -height 0.7i -selectbackground $bg
     blt::tk::frame $ts.frame -bg $bg 
-    blt::tk::button $ts.frame.l -text "Background $count" -bg $bg \
+    blt::tk::button $ts.frame.l -text "Label" -bg $bg \
 	-highlightbackground $bg -highlightthickness 5
     blt::table $ts.frame \
 	$count,0 $ts.frame.l -padx 5  -pady 5 -fill both
     blt::table . \
 	$count,0 $ts -fill both
-    $ts add "Background $count" -window $ts.frame -fill both
+    $ts add "Tile Background" -window $ts.frame -fill both
     incr count
 }
 
@@ -59,15 +74,15 @@ proc ConicalGradientBackground { args } {
     
     set ts .ts$count
     set bg [eval blt::background create conical $args -relativeto $ts]
-    blt::tabset $ts -bg $bg -width 200 -height 100 -selectbackground $bg
+    blt::tabset $ts -bg $bg -width 3i -height 0.7i -selectbackground $bg
     blt::tk::frame $ts.frame -bg $bg 
-    blt::tk::button $ts.frame.l -text "Background $count" -bg $bg \
+    blt::tk::button $ts.frame.l -text "Label" -bg $bg \
 	-highlightbackground $bg -highlightthickness 5
     blt::table $ts.frame \
 	$count,0 $ts.frame.l -padx 5  -pady 5 -fill both
     blt::table . \
 	$count,0 $ts -fill both
-    $ts add "Background $count" -window $ts.frame -fill both
+    $ts add "Conical Gradient Background $count" -window $ts.frame -fill both
     incr count
 }
 
@@ -76,15 +91,15 @@ proc CheckerBackground { args } {
     
     set ts .ts$count
     set bg [eval blt::background create checker $args -relativeto $ts]
-    blt::tabset $ts -bg $bg -width 200 -height 100 -selectbackground $bg
+    blt::tabset $ts -bg $bg -width 3i -height 0.7i -selectbackground $bg
     blt::tk::frame $ts.frame -bg $bg 
-    blt::tk::button $ts.frame.l -text "Background $count" -bg $bg \
+    blt::tk::button $ts.frame.l -text "Label" -bg $bg \
 	-highlightbackground $bg -highlightthickness 5
     blt::table $ts.frame \
 	$count,0 $ts.frame.l -padx 5  -pady 5 -fill both
     blt::table . \
 	$count,0 $ts -fill both
-    $ts add "Background $count" -window $ts.frame -fill both
+    $ts add "Checker Background" -window $ts.frame -fill both
     incr count
 }
 
@@ -93,15 +108,15 @@ proc StripeBackground { args } {
     
     set ts .ts$count
     set bg [eval blt::background create stripe $args -relativeto $ts]
-    blt::tabset $ts -bg $bg -width 200 -height 100 -selectbackground $bg
+    blt::tabset $ts -bg $bg -width 3i -height 0.7i -selectbackground $bg
     blt::tk::frame $ts.frame -bg $bg 
-    blt::tk::button $ts.frame.l -text "Background $count" -bg $bg \
+    blt::tk::button $ts.frame.l -text "Label" -bg $bg \
 	-highlightbackground $bg -highlightthickness 5
     blt::table $ts.frame \
 	$count,0 $ts.frame.l -padx 5  -pady 5 -fill both
     blt::table . \
 	$count,0 $ts -fill both
-    $ts add "Background $count" -window $ts.frame -fill both
+    $ts add "Stripe Background" -window $ts.frame -fill both
     incr count
 }
 
@@ -110,15 +125,15 @@ proc ColorBackground {} {
     
     set ts .ts$count
     set bg green
-    blt::tabset $ts -bg $bg -width 200 -height 100 -selectbackground $bg
+    blt::tabset $ts -bg $bg -width 3i -height 0.7i -selectbackground $bg
     blt::tk::frame $ts.frame -bg $bg 
-    blt::tk::button $ts.frame.l -text "Background $count" -bg $bg \
+    blt::tk::button $ts.frame.l -text "Label" -bg $bg \
 	-highlightbackground $bg -highlightthickness 5
     blt::table $ts.frame \
 	$count,0 $ts.frame.l -padx 5  -pady 5 -fill both
     blt::table . \
 	$count,0 $ts -fill both
-    $ts add "Background $count" -window $ts.frame -fill both
+    $ts add "Color Background" -window $ts.frame -fill both
     incr count
 }
 

@@ -40,8 +40,8 @@
 
 #include "bltInt.h"
 
-extern const char *Blt_InitTclStubs(Tcl_Interp *interp, const char *version,
-        int exact);
+extern const char *Blt_InitTclPackageStubs(Tcl_Interp *interp, const char *version,
+                                    int exact);
 
 BltTclProcs *bltTclProcsPtr = NULL;
 BltTclIntProcs *bltTclIntProcsPtr = NULL;
@@ -55,14 +55,14 @@ IsDigit(const int c)
     return (c >= '0' && c <= '9');
 }
 
-#ifdef Blt_InitTclStubs
-  #undef Blt_InitTclStubs
+#ifdef Blt_InitTclPackageStubs
+  #undef Blt_InitTclPackageStubs
 #endif
 
 /*
  *----------------------------------------------------------------------
  *
- * Blt_InitTclStubs --
+ * Blt_InitTclPackageStubs --
  *
  *      Checks that the correct version of TCL is loaded and that it
  *      supports stubs. It then initialises the stub table pointers.
@@ -77,11 +77,11 @@ IsDigit(const int c)
  *----------------------------------------------------------------------
  */
 const char *
-Blt_InitTclStubs(Tcl_Interp *interp, const char *version, int exact)
+Blt_InitTclPackageStubs(Tcl_Interp *interp, const char *version, int exact)
 {
     const char *actual;
-    ClientData clientData;
-
+    BltTclProcs **bltTclProcsPtrPtr;
+    
     /* Initialize the stubs table before calling any TCL routines in the
      * BLT library.  The application may have initialized it's own stub
      * table for TCL, but that's different from the one we use in the BLT
@@ -89,7 +89,9 @@ Blt_InitTclStubs(Tcl_Interp *interp, const char *version, int exact)
     if (Tcl_InitStubs(interp, TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
         Tcl_Panic("Can't initialize TCL stubs");
     }
-    actual = Tcl_PkgRequireEx(interp, "blt_tcl", version, 0, &clientData);
+    bltTclProcsPtrPtr = &bltTclProcsPtr;
+    actual = Tcl_PkgRequireEx(interp, "blt_tcl", version, 0,
+                              (ClientData *)bltTclProcsPtrPtr);
     if (actual == NULL) {
         return NULL;
     }
@@ -117,19 +119,39 @@ Blt_InitTclStubs(Tcl_Interp *interp, const char *version, int exact)
 
             }
         } else {
-            actual = Tcl_PkgRequireEx(interp, "blt_tcl", version, 1,NULL);
+            actual = Tcl_PkgRequireEx(interp, "blt_tcl", version, 1, NULL);
             if (actual == NULL) {
                 return NULL;
             }
         }
     }
-
-    if (clientData == NULL) {
+    if (bltTclProcsPtr == NULL) {
         Tcl_AppendResult(interp, "This implementation of the BLT TCL ",
                 "module does not support stubs", (char *)NULL);
         return NULL;
     }
-    bltTclProcsPtr = clientData;
+#ifdef notdef
+    if (bltTclProcsPtr->magic != TCL_STUB_MAGIC) {
+        Tcl_AppendResult(interp, "Bogus stubs table found for BLT TCL ",
+               (char *)NULL);
+        return NULL;
+    }        
+#endif
     bltTclIntProcsPtr = bltTclProcsPtr->hooks->bltTclIntProcs;
     return actual;
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

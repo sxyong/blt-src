@@ -136,7 +136,7 @@
 #define DEF_TAKE_FOCUS          (char *)NULL
 #define DEF_TROUGH_COLOR        "grey" /*TROUGH*/
 #define DEF_TROUGH_MONO         RGB_WHITE
-#define DEF_WIDTH               ".3c"
+#define DEF_WIDTH               ".11i"
 #define DEF_SELECT_RELIEF       "sunken"
 
 /*
@@ -1238,7 +1238,7 @@ DrawArrowXPStyle(Scrollbar *scrollPtr, Drawable drawable, int size,
         bx = by = scrollPtr->inset;
         ax = bx + borderWidth;
         ay = by + borderWidth;
-        aw = cavityWidth * 90 /100;
+        aw = cavityWidth * 70/100;
         ah = cavityWidth * 60/100;
         break;
     case ARROW_LEFT:
@@ -1255,7 +1255,7 @@ DrawArrowXPStyle(Scrollbar *scrollPtr, Drawable drawable, int size,
         bx = by = scrollPtr->inset;
         ax = bx + borderWidth;
         ay = by + borderWidth;
-        ah = cavityWidth * 90 /100;
+        ah = cavityWidth * 70/100;
         aw = cavityWidth * 60/100;
         break;
     case ARROW_DOWN:
@@ -1269,7 +1269,7 @@ DrawArrowXPStyle(Scrollbar *scrollPtr, Drawable drawable, int size,
             bg = scrollPtr->bg;
             relief = TK_RELIEF_RAISED;
         }
-        aw = cavityWidth * 90 /100;
+        aw = cavityWidth * 70/100;
         ah = cavityWidth * 60/100;
         bx = Tk_Width(scrollPtr->tkwin) - scrollPtr->inset - size;
         by = Tk_Height(scrollPtr->tkwin) - scrollPtr->inset - size;
@@ -1288,7 +1288,7 @@ DrawArrowXPStyle(Scrollbar *scrollPtr, Drawable drawable, int size,
             bg = scrollPtr->bg;
             relief = TK_RELIEF_RAISED;
         }
-        ah = cavityWidth * 90 /100;
+        ah = cavityWidth * 70/100;
         aw = cavityWidth * 60/100;
         bx = Tk_Width(scrollPtr->tkwin) - scrollPtr->inset - size;
         by = Tk_Height(scrollPtr->tkwin) - scrollPtr->inset - size;
@@ -1335,8 +1335,8 @@ DrawArrowVistaStyle(Scrollbar *scrollPtr, Drawable drawable, int size,
         bx = by = scrollPtr->inset;
         ax = bx + borderWidth;
         ay = by + borderWidth;
-        aw = cavityWidth * 90 /100;
-        ah = cavityWidth * 75/100;
+        aw = cavityWidth * 70/100;
+        ah = cavityWidth * 55/100;
         break;
     case ARROW_LEFT:
         if (scrollPtr->selField == TOP_ARROW) {
@@ -1352,8 +1352,8 @@ DrawArrowVistaStyle(Scrollbar *scrollPtr, Drawable drawable, int size,
         bx = by = scrollPtr->inset;
         ax = bx + borderWidth;
         ay = by + borderWidth;
-        ah = cavityWidth * 90 /100;
-        aw = cavityWidth * 75/100;
+        ah = cavityWidth * 70/100;
+        aw = cavityWidth * 55/100;
         break;
     case ARROW_DOWN:
         if (scrollPtr->selField == BOTTOM_ARROW) {
@@ -1366,8 +1366,8 @@ DrawArrowVistaStyle(Scrollbar *scrollPtr, Drawable drawable, int size,
             bg = scrollPtr->bg;
             relief = TK_RELIEF_RAISED;
         }
-        aw = cavityWidth * 90 /100;
-        ah = cavityWidth * 75/100;
+        aw = cavityWidth * 70/100;
+        ah = cavityWidth * 55/100;
         bx = Tk_Width(scrollPtr->tkwin) - scrollPtr->inset - size;
         by = Tk_Height(scrollPtr->tkwin) - scrollPtr->inset - size;
         ax = bx + borderWidth;
@@ -1385,8 +1385,8 @@ DrawArrowVistaStyle(Scrollbar *scrollPtr, Drawable drawable, int size,
             bg = scrollPtr->bg;
             relief = TK_RELIEF_RAISED;
         }
-        ah = cavityWidth * 90 /100;
-        aw = cavityWidth * 75/100;
+        ah = cavityWidth * 70/100;
+        aw = cavityWidth * 55/100;
         bx = Tk_Width(scrollPtr->tkwin) - scrollPtr->inset - size;
         by = Tk_Height(scrollPtr->tkwin) - scrollPtr->inset - size;
         ax = bx + borderWidth;

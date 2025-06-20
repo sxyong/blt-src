@@ -970,24 +970,17 @@ ReadPbm(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer)
     return PbmToPictures(interp, fileName, dbuffer, &switches);
 }
 
-static Tcl_Obj *
-WritePbm(Tcl_Interp *interp, Blt_Picture picture)
+static int
+WritePbm(Tcl_Interp *interp, Blt_Picture picture, Blt_DBuffer dbuffer,
+         unsigned int flags)
 {
-    Blt_DBuffer dbuffer;
     PbmExportSwitches switches;
-    Tcl_Obj *objPtr;
 
     /* Default export switch settings. */
     memset(&switches, 0, sizeof(switches));
     switches.bg.u32 = 0xFFFFFFFF; /* white */
-
-    dbuffer = Blt_DBuffer_Create();
-    objPtr = NULL;
-    if (PictureToPbm(interp, picture, dbuffer, &switches) == TCL_OK) {
-        objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
-    }
-    Blt_DBuffer_Destroy(dbuffer);
-    return objPtr;
+    switches.flags = flags;
+    return PictureToPbm(interp, picture, dbuffer, &switches);
 }
 
 static Blt_Chain
@@ -1021,7 +1014,7 @@ ImportPbm(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
         bytes = Tcl_GetByteArrayFromObj(switches.dataObjPtr, &numBytes);
         string = (const char *)bytes;
         if (Blt_IsBase64(string, numBytes)) {
-            if (Blt_DBuffer_Base64Decode(interp, string, numBytes, dbuffer) 
+            if (Blt_DBuffer_DecodeBase64(interp, string, numBytes, dbuffer) 
                 != TCL_OK) {
                 goto error;
             }
@@ -1033,7 +1026,7 @@ ImportPbm(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
     } else if (switches.fileObjPtr != NULL) {
         string = Tcl_GetString(switches.fileObjPtr);
         *fileNamePtr = string;
-        if (Blt_DBuffer_LoadFile(interp, string, dbuffer) != TCL_OK) {
+        if (Blt_DBuffer_ReadFile(interp, dbuffer, string) != TCL_OK) {
             goto error;
         }
     } else {
@@ -1103,7 +1096,7 @@ ExportPbm(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
         char *fileName;
 
         fileName = Tcl_GetString(switches.fileObjPtr);
-        result = Blt_DBuffer_SaveFile(interp, fileName, dbuffer);
+        result = Blt_DBuffer_WriteFile(interp, dbuffer, fileName);
     } else if (switches.dataObjPtr != NULL) {
         Tcl_Obj *objPtr;
 
@@ -1114,7 +1107,7 @@ ExportPbm(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
         Tcl_Obj *objPtr;
 
         result = TCL_ERROR;
-        objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
+        objPtr = Blt_DBuffer_EncodeBase64ToObj(dbuffer);
         if (objPtr != NULL) {
             Tcl_SetObjResult(interp, objPtr);
             result = TCL_OK;
@@ -1135,10 +1128,10 @@ Blt_PicturePbmInit(Tcl_Interp *interp)
     };
 #endif
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
-    if (Blt_InitTkStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTkPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
 #endif    

@@ -29,7 +29,7 @@
  *   CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
  *   SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR
  *   BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
- *   WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+x *   WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
  *   OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
  *   IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *
@@ -55,13 +55,6 @@
   #include <memory.h>
 #endif /* HAVE_MEMORY_H */
 
-/*
- *   Memory allocation/deallocation within BLT is performed via the global
- *   variables bltMallocPtr, bltFreePtr, and bltReallocPtr.  (Before TCL
- *   8.6) They default to the same routines that TCL uses.  The routine
- *   Blt_AllocInit allows you to specify your own memory allocation and
- *   deallocation routines for BLT on a library-wide basis.
- */
 #ifndef WIN32
   #if (_TCL_VERSION < _VERSION(8,1,0)) 
     #if !HAVE_DECL_FREE
@@ -70,80 +63,22 @@
   #endif /* < 8.1.0 */
 #endif /* WIN32 */
 
-BLT_EXTERN Blt_MallocProc *bltMallocProc;
-BLT_EXTERN Blt_ReallocProc *bltReallocProc;
-BLT_EXTERN Blt_FreeProc *bltFreeProc;
-
-Blt_MallocProc *bltMallocProc;
-Blt_ReallocProc *bltReallocProc;
-Blt_FreeProc *bltFreeProc;
-
-static int initialized = FALSE;
-
 void *
 Blt_Malloc(size_t size) 
 {
-    assert(initialized);
-    if (bltMallocProc != NULL) {
-        return (*bltMallocProc)(size);
-    }
-#if (_TCL_VERSION >= _VERSION(8,1,0)) && (_TCL_VERSION < _VERSION(8,5,0)) 
-    /* 
-     * We're pointing to the private TclpAlloc/TclpFree instead of public
-     * Tcl_Alloc/Tcl_Free routines because they don't automatically trigger
-     * a panic when not enough memory is available. There are cases (such
-     * as allocating a very large vector) where an out-of-memory error is
-     * recoverable.  
-     */
-    /* Note: Tcl alloc routines are limited to 2^31-1 size 4GB.  */
-    return TclpAlloc(size);
-#else 
     return malloc(size);
-#endif /* >= 8.1.0 */
 }
 
 void
 Blt_Free(const void *mem)
 {
-    assert(initialized);
-    if (bltFreeProc != NULL) {
-        (*bltFreeProc)((void *)mem);
-    } else {
-#if (_TCL_VERSION >= _VERSION(8,1,0)) && (_TCL_VERSION < _VERSION(8,5,0)) 
-        /* 
-         * We're pointing to the private TclpAlloc/TclpFree instead of
-         * public Tcl_Alloc/Tcl_Free routines because they don't
-         * automatically trigger a panic when not enough memory is
-         * available. There are cases (such as allocating a vector) where
-         * an out-of-memory error is recoverable.
-         */
-        /* Note: Tcl alloc routines are limited to 2^31-1 size 4GB.  */
-        TclpFree(mem); 
-#else 
-        free((void *)mem);
-#endif /* >= 8.1.0 */
-    }
+    free((void *)mem);
 }
 
 void *
 Blt_Realloc(void *ptr, size_t size)
 {
-    assert(initialized);
-    if (bltReallocProc != NULL) {
-        return (*bltReallocProc)(ptr, size);
-    } 
-#if (_TCL_VERSION >= _VERSION(8,1,0)) && (_TCL_VERSION < _VERSION(8,5,0)) 
-    /* 
-     * We're pointing to the private TclpAlloc/TclpFree instead of public
-     * Tcl_Alloc/Tcl_Free routines because they don't automatically trigger
-     * a panic when not enough memory is available. There are cases (such
-     * as allocating a very large vector) where an out-of-memory error is
-     * recoverable.  
-     */
-    return TclpRealloc(ptr, size);
-#else 
     return realloc(ptr, size);
-#endif /* >= 8.1.0 */
 }
 
 void *
@@ -315,27 +250,5 @@ Blt_StrndupAbortOnError(const char *string, size_t size, const char *fileName,
     strncpy(ptr, string, size);
     ptr[size] = '\0';
     return ptr;
-}
-
-void
-Blt_AllocInit(Blt_MallocProc *reqMallocProc, Blt_ReallocProc *reqReallocProc,
-              Blt_FreeProc *reqFreeProc)
-{
-    if (initialized) {
-        return;
-    }
-    initialized = TRUE;
-    bltMallocProc = NULL;
-    bltFreeProc = NULL; 
-    bltReallocProc = NULL;
-    if (reqMallocProc != NULL) {
-        bltMallocProc = reqMallocProc;
-    }
-    if (reqFreeProc != NULL) {
-        bltFreeProc = reqFreeProc;
-    }
-    if (reqReallocProc != NULL) {
-        bltReallocProc = reqReallocProc;
-    }
 }
 

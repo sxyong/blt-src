@@ -16,14 +16,14 @@ EXTRA_CFLAGS =		@GCCFLAGS@ $(SO_CFLAGS)
 LDFLAGS =		@LDFLAGS@ 
 LD_RPATH =		@LD_RPATH@
 LIB_PREFIX =		@LIB_PREFIX@
-TCLLIBPATH   =		@TCL_LIB_DIR@/tcl@TCL_VERSION@
-TCL_DBG =		@TCL_DBGX@
-SO_CFLAGS =		@BLT_SO_CFLAGS@
 LIB_SUFFIX =		@BLT_LIB_SUFFIX@
+SO_CFLAGS =		@BLT_SO_CFLAGS@
 SO_EXT =		@BLT_SO_EXT@
-SO_PREFIX =		@BLT_SO_PREFIX@
 SO_LD =			@BLT_SO_LD@
 SO_LDFLAGS =		@BLT_SO_LDFLAGS@ 
+SO_PREFIX =		@BLT_SO_PREFIX@
+TCLLIBPATH   =		@TCL_LIB_DIR@/tcl@TCL_VERSION@
+TCL_DBG =		@TCL_DBGX@
 IMPLIB_EXT =		.dll.a
 IMPLIB_PREFIX =		lib
 
@@ -34,11 +34,11 @@ FT2_LIB_SPEC =		@FT2_LIB_SPEC@
 FTCFG_LIB_SPEC =	@FTCFG_LIB_SPEC@
 JPG_INC_SPEC =		@JPG_INC_SPEC@
 JPG_LIB_SPEC =		@JPG_LIB_SPEC@
-LIBSSH2_LIB_SPEC =	@LIBSSH2_LIB_SPEC@ $(Z_LIB_SPEC)
+LIBSSH2_LIB_SPEC =	@SSH2_LIB_SPEC@ 
 MYSQL_INC_SPEC =	@MYSQL_INC_SPEC@
 MYSQL_LIB_SPEC =	@MYSQL_LIB_SPEC@
 PNG_INC_SPEC =		@PNG_INC_SPEC@
-PNG_LIB_SPEC =		@PNG_LIB_SPEC@ $(Z_LIB_SPEC)
+PNG_LIB_SPEC =		@PNG_LIB_SPEC@
 PQ_INC_SPEC =		@PQ_INC_SPEC@
 PQ_LIB_SPEC =		@PQ_LIB_SPEC@
 SQLITE_INC_SPEC =	@SQLITE_INC_SPEC@
@@ -79,6 +79,7 @@ libdir =		@libdir@
 prefix =		@prefix@
 scriptdir =		$(exec_prefix)/lib
 srcdir =		@srcdir@
+windir =		$(srcdir)/../win
 pkgdir =		@BLT_LIBRARY@
 
 instdirs =		$(prefix) \
@@ -96,8 +97,6 @@ instdirs =		$(prefix) \
 INCLUDES =		-I. \
 			-I$(srcdir) \
 			-I$(srcdir)/../win \
-			$(TK_INC_SPEC) \
-			$(TCL_INC_SPEC) \
 			@INCLUDES@
 
 # ------------------------------------------------------------------------
@@ -119,7 +118,7 @@ BLT_TK_LIBS =		$(BLT_TK_SO_LIBS) \
 			$(TIF_LIB_SPEC) \
 			$(XPM_LIB_SPEC) 
 
-BLT_TCL_SO_LIBS =	
+BLT_TCL_SO_LIBS =	$(Z_LIB_SPEC) 
 
 BLT_SO_LIBS =		$(BLT_TK_SO_LIBS) $(BLT_TCL_SO_LIBS)
 
@@ -132,16 +131,16 @@ BLT_TCL_LIBS =		$(BLT_TCL_SO_LIBS) \
 blt_a =			lib$(blt_name).a
 blt_implib = 		$(IMPLIB_PREFIX)$(blt_name)$(IMPLIB_EXT)
 blt_name =		Blt$(version)$(LIB_SUFFIX)
-blt_so =		$(blt_name)$(SO_EXT)
+blt_so =		lib$(blt_name)$(SO_EXT)
 blt_stub_a = 		libBltStub$(version).a
 blt_tcl_implib = 	$(IMPLIB_PREFIX)Blt$(blt_tcl_name)$(IMPLIB_EXT)
 blt_tcl_name =		Tcl$(version)$(LIB_SUFFIX)
 blt_tcl_pkg_so =	$(blt_tcl_name)$(SO_EXT)
-blt_tcl_so =		$(SO_PREFIX)Blt$(blt_tcl_name)$(SO_EXT)
+blt_tcl_so =		libBlt$(blt_tcl_name)$(SO_EXT)
 blt_tk_implib =		$(IMPLIB_PREFIX)Blt$(blt_tk_name)$(IMPLIB_EXT)
 blt_tk_name =		Tk$(version)$(LIB_SUFFIX)
 blt_tk_pkg_so =		$(blt_tk_name)$(SO_EXT)
-blt_tk_so =		$(SO_PREFIX)Blt$(blt_tk_name)$(SO_EXT)
+blt_tk_so =		libBlt$(blt_tk_name)$(SO_EXT)
 
 blt_table_csv_name =	TableCsv$(version)$(LIB_SUFFIX)
 blt_table_mysql_name =	TableMysql$(version)$(LIB_SUFFIX)
@@ -277,23 +276,23 @@ ifneq ("$(FT2_LIB_SPEC)", "")
 endif
 
 ifneq ("$(TCL_STUBS_SPEC)", "")
-  tcl_lib_spec=$(TCL_STUBS_SPEC) 
+  tcl_lib_spec=$(TCL_STUBS_SPEC)  $(TCL_LIB_SPEC)
 else
   tcl_lib_spec=$(TCL_LIB_SPEC) 
 endif
 
 ifneq ("$(TK_STUBS_SPEC)", "")
-  tk_lib_spec=$(TK_STUBS_SPEC) 
+  tk_lib_spec=$(TK_STUBS_SPEC)  $(TK_LIB_SPEC)
 else
   tk_lib_spec=$(TK_LIB_SPEC)
 endif
 
 ifeq ("$(BLT_STUBS_ENABLED)", "1")
-   blt_tcl_lib = $(blt_stub_a) 
+   blt_tcl_lib = $(blt_stub_a) $(blt_tcl_so)
    blt_libs  = $(blt_stub_a)
 else
-   blt_tcl_lib = $(blt_tcl_pkg_so) 
-   blt_libs  = $(blt_tcl_pkg_so)  $(blt_tk_pkg_so) 
+   blt_tcl_lib = $(blt_tcl_so) 
+   blt_libs  = $(blt_tcl_so)  $(blt_tk_so) 
 endif
 
 # ------------------------------------------------------------------------
@@ -315,9 +314,11 @@ GRAPH_OBJS =		bltGrAxis.o \
 			bltGrLine2.o \
 			bltGrMarker.o \
 			bltGrMisc.o \
+			bltGrPdf.o \
 			bltGrPen.o \
 			bltGrPlay.o \
 			bltGrPs.o \
+			bltGrSvg.o \
 			bltGrContour.o \
 			bltGraph.o 
 
@@ -330,7 +331,8 @@ TABLEVIEW_OBJS =	bltTableView.o \
 PICTURE_OBJS =		bltPicture.o \
 			bltPictCanv.o \
 			bltPictColor.o \
-			bltPictMmx.o 
+			bltPictMmx.o \
+			bltPictText.o 
 
 PICTURE_PKG_OBJS =	bltPictBmp.o \
 			bltPictGif.o \
@@ -341,11 +343,14 @@ PICTURE_PKG_OBJS =	bltPictBmp.o \
 			bltPictPhoto.o \
 			bltPictPng.o \
 			bltPictPs.o \
-			bltPictText.o \
 			bltPictTga.o \
 			bltPictTif.o \
 			bltPictXbm.o \
 			bltPictXpm.o 
+
+ifneq ("$(FT2_LIB_SPEC)", "")
+  PICTURE_PKG_OBJS += bltPictText.o 
+endif
 
 TREE_OBJS =		bltTree.o \
 			bltTreeCmd.o \
@@ -443,15 +448,19 @@ BLT_TK_SO_OBJS =	$(GRAPH_OBJS) \
 			bltImage.o \
 			bltListView.o \
 			bltOldConfig.o \
+			bltPage.o \
 			bltPaintBrush.o \
 			bltPalette.o \
 			bltPaneset.o \
+			bltPdf.o \
 			bltPhoto.o \
 			bltPictCmd.o \
 			bltPictDraw.o \
 			bltPs.o \
 			bltScale.o \
 			bltScrollset.o \
+			bltStyledText.o \
+			bltSvg.o \
 			bltTable.o \
 			bltTabset.o \
 			bltText.o \
@@ -482,40 +491,52 @@ BLT_OBJS =		$(BLT_TCL_OBJS) $(BLT_TK_OBJS)
 # GNU Make-specific macro
 SRCS =			$(patsubst %.o,$(srcdir)/%.c,$(BLT_OBJS)) 
 
+.SUFFIXES: .o .res.o .rc
+
 bltwish =		bltwish$(version).exe
 bltsh =			bltsh$(version).exe
+bltwish_static =	bltwish$(version)_static.exe
+bltsh_static =		bltsh$(version)_static.exe
 
 # Public headers to be installed
 headers =		$(srcdir)/blt.h \
 			$(srcdir)/bltAlloc.h \
 			$(srcdir)/bltBind.h \
 			$(srcdir)/bltChain.h \
+			$(srcdir)/bltDataTable.h \
 			bltHash.h \
 			$(srcdir)/bltList.h \
 			$(srcdir)/bltPool.h \
 			$(srcdir)/bltSwitch.h \
+			$(srcdir)/bltTags.h \
+			$(srcdir)/bltTclProcs.h \
+			$(srcdir)/bltTkProcs.h \
 			$(srcdir)/bltTree.h \
 			$(srcdir)/bltVector.h 
 
+AR =			ar rc
 CC_OPTS =		$(EXTRA_CFLAGS) $(CFLAGS) $(DEFINES) $(INCLUDES)
-MAIN_CC_OPTS =		$(EXTRA_CFLAGS) $(CFLAGS) $(DEFINES) $(INCLUDES)
+DESTDIR =  
 INSTALL =		@INSTALL@
 INSTALL_DATA =		@INSTALL_DATA@
-DESTDIR =  
-RANLIB =		@RANLIB@
-SHELL =			/bin/sh
-AR =			ar rc
-RM =			rm -f
 LINT =			splint
 LINTFLAGS =		#-axhbns
+LN_S =			@LN_S@
+MAIN_CC_OPTS =		$(EXTRA_CFLAGS) $(CFLAGS) $(DEFINES) $(INCLUDES)
+RANLIB =		@RANLIB@
+RC =			@RC@
+RM =			rm -f
+SHELL =			/bin/sh
+VPATH =			$(srcdir):$(windir)
+WINDRES = 		@WINDRES@
 XREF =			cxref
 XREFFLAGS =		-dltR
-LN_S =			@LN_S@
-VPATH =			$(srcdir)
+
+RC_INCLUDES =		-I$(srcdir)  -I$(windir) -I../win
 
 all: build-libs build-demos build-packages
 
-build-demos: $(bltsh) $(bltwish) 
+build-demos: $(bltsh) $(bltwish) $(bltsh_static) $(bltwish_static) 
 
 build-libs: build-stubs build-static build-shared 
 build-shared: $(blt_so) 
@@ -529,223 +550,283 @@ build-tk-packages:  $(blt_tk_pkg_so) $(blt_tk_pkgs)
 STATIC_OBJS = bltStaticInit.o bltTclPkgsInit.o bltTkPkgsInit.o bltTclLib.o
 STATIC_TCL_OBJS = bltTclPkgsInit.o 
 
-$(bltwish): $(blt_a) $(blt_stub_a) $(srcdir)/bltWinMain.c $(srcdir)/tkConsole.o
-	$(RM) $(bltwish)
-	$(CC) $(MAIN_CC_OPTS) $(LDFLAGS) -o $(bltwish) \
-		-DSTATIC_PKGS -DTCLLIBPATH=\"$(TCLLIBPATH)\" \
-		$(srcdir)/bltWinMain.c $(srcdir)/tkConsole.c \
-		$(blt_a) $(blt_stub_a) \
-		$(tk_lib_spec) $(tcl_lib_spec) $(TCL_LIB_SPEC) \
-		$(BLT_TK_LIBS) $(BLT_TCL_LIBS) $(EXTRA_X_LIBS) \
-		-mwindows 
-
-$(bltsh): $(blt_a) $(blt_stub_a) $(srcdir)/bltWinMain.c
-	$(RM) $(bltsh)
-	$(CC) $(CC_OPTS) $(LDFLAGS) -o $(bltsh) \
-		-DTCL_ONLY -DSTATIC_PKGS -DTCLLIBPATH=\"$(TCLLIBPATH)\" \
-		$(srcdir)/bltWinMain.c \
-		$(blt_a) $(blt_stub_a) $(tcl_lib_spec) $(TCL_LIB_SPEC) \
-		$(BLT_TCL_LIBS) $(EXTRA_TCL_LIBS) \
-		-mconsole
-
+# libBltstub.a: Stub library for BLT (Tcl and Tk commands)
 $(blt_stub_a): bltTclLib.o bltTkLib.o 
 	$(AR) $(blt_stub_a) bltTclLib.o bltTkLib.o
 	$(RANLIB) $(blt_stub_a)
 
+# libBlt.a:  Static library for BLT (Tcl and Tk commands)
 $(blt_a):  $(BLT_OBJS) $(STATIC_OBJS)
 	$(RM) $@
 	$(AR) $@ $(BLT_OBJS) $(STATIC_OBJS)
 	$(RANLIB) $@
 
+# libBlt.dll:  Dynamic library for BLT (Tcl and Tk commands)
 $(blt_so):  $(BLT_SO_OBJS) bltTclLib.o bltTkLib.o
 	$(RM) $@
 	$(CC) -shared -Wl,--dll -o $(blt_so) \
 		-Wl,--out-implib=$(blt_implib) \
 		$(BLT_SO_OBJS) bltTclLib.o bltTkLib.o \
-		$(tk_lib_spec) $(tcl_lib_spec) $(tk_lib_spec) \
+		$(tk_lib_spec) $(tcl_lib_spec) \
 		-mwindows -lwinspool $(BLT_SO_LIBS)
 
+# libBltTcl.dll:	Dynamic library for BLT (Tcl commands)
 $(blt_tcl_so):  $(BLT_TCL_SO_OBJS) bltTclLib.o
 	$(RM) $@
 	$(CC) -shared -Wl,--dll -o $(blt_tcl_so) \
-	    -Wl,--out-implib=$(blt_tcl_implib) bltTclLib.o \
-	    $(BLT_TCL_SO_OBJS) $(BLT_TCL_SO_LIBS) $(tcl_lib_spec) \
+	    -Wl,--out-implib=$(blt_tcl_implib) \
+	    bltTclLib.o $(BLT_TCL_SO_OBJS) \
+	    $(BLT_TCL_SO_LIBS) $(tcl_lib_spec) \
 	    -mconsole
 
+# libBltTk.dll:	Dynamic library for BLT (Tk commands)
 $(blt_tk_so):  $(BLT_TK_SO_OBJS) $(blt_tcl_lib) bltTkLib.o bltTclLib.o 
 	$(RM) $@
-	$(CC) -shared -o $(blt_tk_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_tk_so) \
 	    -Wl,--out-implib=$(blt_tk_implib) \
 	    $(BLT_TK_SO_OBJS) bltTclLib.o bltTkLib.o \
-            $(blt_tcl_lib) $(tk_lib_spec) $(tcl_lib_spec) \
-	    $(BLT_TK_SO_LIBS) $(BLT_TCL_SO_LIBS) \
-	    -mwindows -lwinspool
+	    $(blt_tcl_lib) \
+	    $(tk_lib_spec) $(tcl_lib_spec) \
+	    -mwindows -lwinspool $(BLT_TK_SO_LIBS)
 
-$(blt_tcl_pkg_so):  $(BLT_TCL_SO_OBJS) bltTclLib.o
+# Tcl.dll: Dynamically loaded package library for BLT (Tcl commands)
+$(blt_tcl_pkg_so):  $(BLT_TCL_SO_OBJS) bltTclLib.o 
 	$(RM) $@
 	$(CC) -shared -Wl,--dll -o $(blt_tcl_pkg_so) \
 		$(BLT_TCL_SO_OBJS) bltTclLib.o \
 		$(BLT_TCL_SO_LIBS) $(tcl_lib_spec) \
-		-mconsole
+		-mconsole $(BLT_TK_SO_LIBS)
 
+# Tk.dll: Dynamically loaded package library for BLT (Tk commands)
 $(blt_tk_pkg_so):  $(BLT_TK_SO_OBJS) $(blt_tcl_lib) bltTclLib.o bltTkLib.o
 	$(RM) $@
 	$(CC) -shared -Wl,--dll -o $(blt_tk_pkg_so) \
-		$(BLT_TK_SO_OBJS) bltTclLib.o bltTkLib.o \
-		$(blt_tcl_lib) $(tk_lib_spec) $(tcl_lib_spec) \
-		$(BLT_TK_SO_LIBS) $(BLT_TCL_SO_LIBS) \
-		-mwindows -lwinspool
+	    $(BLT_TK_SO_OBJS) bltTclLib.o bltTkLib.o \
+	    $(blt_tcl_lib) \
+	    $(tk_lib_spec) $(tcl_lib_spec) \
+	    -mwindows -lwinspool $(BLT_TK_SO_LIBS)
 
+
+# bltsh_static.exe: BLT shell with statically linked packages (Tcl commands). 
+$(bltsh_static): $(blt_a) $(blt_tcl_lib) bltsh.res.o $(srcdir)/bltWinMain.c
+	$(RM) $(bltsh_static)
+	$(CC) $(MAIN_CC_OPTS) $(LDFLAGS) -o $(bltsh_static) \
+		-DTCL_ONLY -DSTATIC_PKGS -DTCLLIBPATH=\"$(TCLLIBPATH)\" \
+		$(srcdir)/bltWinMain.c \
+		$(blt_a) $(blt_stub_a) $(tcl_lib_spec) $(TCL_LIB_SPEC) \
+		$(BLT_TCL_LIBS) $(EXTRA_TCL_LIBS) \
+		bltsh.res.o \
+		-mconsole
+
+# bltwish_static.exe: BLT wish shell with statically linked packages. 
+$(bltwish_static): $(blt_a) $(blt_tcl_lib) bltwish.res.o $(srcdir)/bltWinMain.c $(srcdir)/tkConsole.c
+	$(RM) $(bltwish_static)
+	$(CC) $(MAIN_CC_OPTS) $(LDFLAGS) -o $(bltwish_static) \
+		-DSTATIC_PKGS -DTCLLIBPATH=\"$(TCLLIBPATH)\" \
+		$(srcdir)/bltWinMain.c $(srcdir)/tkConsole.c \
+		$(blt_a) $(blt_stub_a) \
+		$(tk_lib_spec) $(tcl_lib_spec) $(TCL_LIB_SPEC) \
+		$(BLT_TK_LIBS) $(BLT_TCL_LIBS) $(EXTRA_X_LIBS) \
+		bltwish.res.o \
+		-mwindows 
+
+# bltsh.exe: BLT shell with dynamically linked packages (Tcl commands). 
+$(bltsh): $(blt_tcl_so) $(blt_tcl_lib) bltsh.res.o $(srcdir)/bltWinMain.c
+	$(RM) $(bltsh)
+	$(CC) $(MAIN_CC_OPTS) $(LDFLAGS) -o $(bltsh) \
+		-DTCL_ONLY -DTCLLIBPATH=\"$(TCLLIBPATH)\" \
+		$(srcdir)/bltWinMain.c \
+		$(blt_tcl_lib) \
+		$(tcl_lib_spec) \
+		bltsh.res.o \
+		-mconsole
+
+# bltwish.exe: BLT wish shell with dynamically linked packages. 
+$(bltwish): $(blt_tcl_lib) $(blt_tk_lib) bltwish.res.o $(srcdir)/bltWinMain.c $(srcdir)/tkConsole.c
+	$(RM) $(bltwish)
+	$(CC) $(MAIN_CC_OPTS) $(LDFLAGS) -o $(bltwish) \
+		-DTCLLIBPATH=\"$(TCLLIBPATH)\" \
+		$(srcdir)/bltWinMain.c $(srcdir)/tkConsole.c \
+		$(blt_stub_a) $(blt_so) \
+		$(tk_lib_spec) $(tcl_lib_spec)  \
+		bltwish.res.o \
+		-mwindows 
+
+# TableCsv.dll: CSV import/export package for BLT datatable. 
 $(blt_table_csv_so): bltDataTableCsv.o $(blt_tcl_lib)
-	$(RM) $@
+	$(RM) $@x
 	$(CC) -shared -Wl,--dll -o $(blt_table_csv_so) \
 	    -Wl,--out-implib=$(blt_table_csv_implib) bltDataTableCsv.o \
 	    $(blt_tcl_lib) $(tcl_lib_spec) 
 
+# TableMysql.dll: Mysql import/export package for BLT datatable. 
 $(blt_table_mysql_so): bltDataTableMysql.o 
 	$(RM) $@
-	$(CC) -shared -o $(blt_table_mysql_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_table_mysql_so) \
 	    -Wl,--out-implib=$(blt_table_mysql_implib) bltDataTableMysql.o \
 	    $(blt_tcl_lib) $(tcl_lib_spec) $(MYSQL_LIB_SPEC)
 
+# TablePsql.dll: Postgress import/export package for BLT datatable. 
 $(blt_table_psql_so): bltDataTablePsql.o 
 	$(RM) $@
-	$(CC) -shared -o $(blt_table_psql_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_table_psql_so) \
 	    -Wl,--out-implib=$(blt_table_psql_implib) bltDataTablePsql.o \
 	    $(blt_tcl_lib) $(tcl_lib_spec) $(PSQL_LIB_SPEC)
 
+# TableSqlite.dll: Sqlite import/export package for BLT datatable. 
 $(blt_table_sqlite_so): bltDataTableSqlite.o $(blt_tcl_lib) 
 	$(RM) $@
-	$(CC) -shared -o $(blt_table_sqlite_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_table_sqlite_so) \
 	    -Wl,--out-implib=$(blt_table_sqlite_implib) bltDataTableSqlite.o \
 	    $(blt_tcl_lib) $(tcl_lib_spec) $(SQLITE_LIB_SPEC)
 
+# TableTree.dll: BLT tree import/export package for BLT datatable. 
 $(blt_table_tree_so): bltDataTableTree.o $(blt_tcl_lib)
 	$(RM) $@
-	$(CC) -shared -o $(blt_table_tree_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_table_tree_so) \
 	    -Wl,--out-implib=$(blt_table_tree_implib) bltDataTableTree.o \
 	    $(blt_tcl_lib) $(tcl_lib_spec) 
 
+# TableTxt.dll: Tab separated values import/export package for BLT datatable. 
 $(blt_table_txt_so): bltDataTableTxt.o $(blt_tcl_lib)
 	$(RM) $@
-	$(CC) -shared -o $(blt_table_txt_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_table_txt_so) \
 	    -Wl,--out-implib=$(blt_table_txt_implib) bltDataTableTxt.o \
 	    $(blt_tcl_lib) $(tcl_lib_spec) 
 
+# TableVector.dll: BLT vector import/export package for BLT datatable object. 
 $(blt_table_vec_so): bltDataTableVec.o $(blt_tcl_lib)
 	$(RM) $@
-	$(CC) -shared -o $(blt_table_vec_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_table_vec_so) \
 	    -Wl,--out-implib=$(blt_table_vec_implib) bltDataTableVec.o \
 	    $(blt_tcl_lib) $(tcl_lib_spec) 
 
+# TableXml.dll: XML import/export package for BLT datatable object. 
 $(blt_table_xml_so): bltDataTableXml.o 
 	$(RM) $@
-	$(CC) -shared -o $(blt_table_xml_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_table_xml_so) \
 	    -Wl,--out-implib=$(blt_table_xml_implib) bltDataTableXml.o \
 	    $(blt_tcl_lib) $(tcl_lib_spec) $(EXPAT_LIB_SPEC)
 
+# TreeJson.dll: JSON import/export package for BLT tree object. 
 $(blt_tree_json_so): bltTreeJson.o $(blt_tcl_lib)
 	$(RM) $@
-	$(CC) -shared -o $(blt_tree_json_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_tree_json_so) \
 	    -Wl,--out-implib=$(blt_tree_json_implib) bltTreeJson.o \
 	    $(blt_tcl_lib) $(tcl_lib_spec) 
 
+# TreeXml.dll: XML import/export package for BLT tree object. 
 $(blt_tree_xml_so): bltTreeXml.o $(blt_tcl_lib)
 	$(RM) $@
-	$(CC) -shared -o $(blt_tree_xml_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_tree_xml_so) \
 	    -Wl,--out-implib=$(blt_tree_xml_implib) bltTreeXml.o \
 	    $(blt_tcl_lib) $(tcl_lib_spec) $(EXPAT_LIB_SPEC)
 
+# TreeXml.dll: XML import/export package for BLT tree object. 
 $(blt_pict_bmp_so): bltPictBmp.o $(blt_libs) 
 	$(RM) $@
-	$(CC) -shared -o $(blt_pict_bmp_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_pict_bmp_so) \
 	    -Wl,--out-implib=$(blt_pict_bmp_implib) \
 		bltPictBmp.o  $(blt_libs) \
 	    	$(tcl_lib_spec)
 
+# Sftp.dll: SFTP package.
+$(blt_sftp_so): bltSftp.o $(blt_tcl_lib)
+	$(RM) $@
+	$(CC) -shared -Wl,--dll -o $(blt_sftp_so) \
+	    -Wl,--out-implib=$(blt_sftp_implib) bltSftp.o  \
+	    $(blt_tcl_lib)  $(tcl_lib_spec)  $(LIBSSH2_LIB_SPEC)
+
+# PictGif.dll: GIF import/export package for BLT picture.
 $(blt_pict_gif_so): bltPictGif.o $(blt_libs)
 	$(RM) $@
-	$(CC) -shared -o $(blt_pict_gif_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_pict_gif_so) \
 	    -Wl,--out-implib=$(blt_pict_gif_implib) bltPictGif.o  \
 	    $(blt_libs) $(tcl_lib_spec)
 
+# PictIco.dll: ICO import/export package for BLT picture.
 $(blt_pict_ico_so): bltPictIco.o $(blt_libs)
 	$(RM) $@
-	$(CC) -shared -o $(blt_pict_ico_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_pict_ico_so) \
 	    -Wl,--out-implib=$(blt_pict_ico_implib) bltPictIco.o  \
 	    $(blt_libs) $(tcl_lib_spec)
 
+# PictJpg.dll: JPEG import/export package for BLT picture.
 $(blt_pict_jpg_so): bltPictJpg.o $(blt_libs)
 	$(RM) $@
-	$(CC) -shared -o $(blt_pict_jpg_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_pict_jpg_so) \
 	    -Wl,--out-implib=$(blt_pict_jpg_implib) bltPictJpg.o  \
-	    $(blt_libs) $(tcl_lib_spec) $(JPG_LIB_SPEC)
+	    $(blt_libs) $(tcl_lib_spec) $(JPG_LIB_SPEC) $(Z_LIB_SPEC)
 
+# PictPbm.dll: PBM import/export package for BLT picture.
 $(blt_pict_pbm_so): bltPictPbm.o $(blt_libs)
 	$(RM) $@
-	$(CC) -shared -o $(blt_pict_pbm_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_pict_pbm_so) \
 	    -Wl,--out-implib=$(blt_pict_pbm_implib) bltPictPbm.o  \
 	    $(blt_libs) $(tcl_lib_spec) 
 
+# PictPdf.dll: PDF import/export package for BLT picture.
 $(blt_pict_pdf_so): bltPictPdf.o $(blt_libs)
 	$(RM) $@
-	$(CC) -shared -o $(blt_pict_pdf_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_pict_pdf_so) \
 	    -Wl,--out-implib=$(blt_pict_pdf_implib) bltPictPdf.o  \
 	    $(blt_libs) $(tk_lib_spec) $(tcl_lib_spec) 
 
+# PictPhoto.dll: Tk Photo import/export package for BLT picture.
 $(blt_pict_photo_so): bltPictPhoto.o $(blt_libs)
 	$(RM) $@
-	$(CC) -shared -o $(blt_pict_photo_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_pict_photo_so) \
 	    -Wl,--out-implib=$(blt_pict_photo_implib) bltPictPhoto.o  \
 	    $(blt_libs) $(tk_lib_spec) $(tcl_lib_spec) 
 
+# PictPng.dll: PNG import/export package for BLT picture.
 $(blt_pict_png_so): bltPictPng.o $(blt_libs)
 	$(RM) $@
-	$(CC) -shared -o $(blt_pict_png_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_pict_png_so) \
 	    -Wl,--out-implib=$(blt_pict_png_implib) bltPictPng.o  \
-	    $(blt_libs) $(tcl_lib_spec) $(PNG_LIB_SPEC)
+	    $(blt_libs) $(tcl_lib_spec) $(PNG_LIB_SPEC) $(Z_LIB_SPEC)
 
+# PictPs.dll: PostScript import/export package for BLT picture.
 $(blt_pict_ps_so): bltPictPs.o $(blt_libs)
 	$(RM) $@
-	$(CC) -shared -o $(blt_pict_ps_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_pict_ps_so) \
 	    -Wl,--out-implib=$(blt_pict_ps_implib) bltPictPs.o  \
 	    $(blt_libs) $(tk_lib_spec) $(tcl_lib_spec) 
 
+# PictTga.dll: Targa import/export package for BLT picture.
 $(blt_pict_tga_so): bltPictTga.o $(blt_libs)
 	$(RM) $@
-	$(CC) -shared -o $(blt_pict_tga_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_pict_tga_so) \
 	    -Wl,--out-implib=$(blt_pict_tga_implib) bltPictTga.o  \
 	    $(blt_libs) $(tcl_lib_spec) 
 
+# PictTif.dll: TIFF import/export package for BLT picture.
 $(blt_pict_tif_so): bltPictTif.o $(blt_libs)
 	$(RM) $@
-	$(CC) -shared -o $(blt_pict_tif_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_pict_tif_so) \
 	    -Wl,--out-implib=$(blt_pict_tif_implib) bltPictTif.o  \
 	    $(blt_libs) $(tcl_lib_spec) $(TIF_LIB_SPEC)
 
+# PictXbm.dll: XBM import/export package for BLT picture.
 $(blt_pict_xbm_so): bltPictXbm.o $(blt_libs)
 	$(RM) $@
-	$(CC) -shared -o $(blt_pict_xbm_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_pict_xbm_so) \
 	    -Wl,--out-implib=$(blt_pict_xbm_implib) bltPictXbm.o  \
 	    $(blt_libs) $(tcl_lib_spec) 
 
+# PictXpm.dll: XPM import/export package for BLT picture.
 $(blt_pict_xpm_so): bltPictXpm.o $(blt_libs)
 	$(RM) $@
-	$(CC) -shared -o $(blt_pict_xpm_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_pict_xpm_so) \
 	    -Wl,--out-implib=$(blt_pict_xpm_implib) bltPictXpm.o  \
 	    $(blt_libs) $(tcl_lib_spec) $(XPM_LIB_SPEC)
 
+# PictText.dll: Drawing routine package for BLT picture.
 $(blt_pict_text_so): bltPictText.o $(blt_libs)
 	$(RM) $@
-	$(CC) -shared -o $(blt_pict_text_so) \
+	$(CC) -shared -Wl,--dll -o $(blt_pict_text_so) \
 	    -Wl,--out-implib=$(blt_pict_text_implib) bltPictText.o  \
 	    $(blt_libs) $(tcl_lib_spec) $(tk_lib_spec) $(FT2_LIB_SPEC) 
-
-$(blt_sftp_so): bltSftp.o $(blt_tcl_lib)
-	$(RM) $@
-	$(CC) -shared -o $(blt_sftp_so) \
-	    -Wl,--out-implib=$(blt_sftp_implib) bltSftp.o  \
-	    $(blt_tcl_lib)  $(tcl_lib_spec)  $(LIBSSH2_LIB_SPEC) $(ZLIB_SPEC)
 
 BLT_TCL_INT_HEADERS =	\
 		$(srcdir)/bltArrayObj.h \
@@ -776,16 +857,20 @@ BLT_TCL_HEADERS = \
 
 BLT_TK_INT_HEADERS = \
 		$(srcdir)/bltTkInt.h \
-		$(srcdir)/bltFont.h \
 		$(srcdir)/bltPaintBrush.h \
 		$(srcdir)/bltBg.h \
+		$(srcdir)/bltPainter.h \
+		$(srcdir)/bltFont.h \
 		$(srcdir)/bltBind.h \
 		$(srcdir)/bltAfm.h \
-		$(srcdir)/bltConfig.h \
+		$(srcdir)/bltText.h \
+		$(srcdir)/bltPage.h \
 		$(srcdir)/bltImage.h \
-		$(srcdir)/bltPainter.h \
+		$(srcdir)/bltPdf.h \
 		$(srcdir)/bltPs.h \
-		$(srcdir)/bltText.h
+		$(srcdir)/bltStyledText.h \
+		$(srcdir)/bltSvg.h \
+		$(srcdir)/bltConfig.h 
 
 BLT_TK_HEADERS = \
 		$(srcdir)/bltPicture.h \
@@ -817,17 +902,19 @@ install: install-demos install-libs install-headers install-packages
 
 install-libs: install-shared install-static install-implib
 
-install-demos: $(bltwish) $(bltsh)
+install-demos: $(bltwish) $(bltsh) $(bltwish_static) $(bltsh_static)
 	$(INSTALL) -m 0755 -d $(DESTDIR)$(bindir)
-	$(RM) $(DESTDIR)$(bindir)/$(bltwish)
-	$(INSTALL) -m 0555 $(bltwish) $(DESTDIR)$(bindir)
-	$(RM) $(DESTDIR)$(bindir)/$(bltsh)
-	$(INSTALL) -m 0555 $(bltsh) $(DESTDIR)$(bindir)
+	for i in $(bltwish) $(bltsh) $(bltwish_static) $(bltsh_static); do \
+	  $(RM) $(DESTDIR)$(bindir)/$$i ; \
+	  $(INSTALL) -m 0555 $$i $(DESTDIR)$(bindir) ; \
+	done
 
-install-shared: $(blt_so) 
+install-shared: $(blt_so) $(blt_tcl_so) $(blt_tk_so)
 	$(INSTALL) -m 0755 -d $(DESTDIR)$(bindir)
-	$(RM) $(DESTDIR)$(bindir)/$(blt_so)
-	$(INSTALL) -m 0555 $(blt_so) $(DESTDIR)$(bindir)
+	for i in $(blt_so) $(blt_tcl_so) $(blt_tk_so); do \
+	  $(RM) $(DESTDIR)$(bindir)/$$i ; \
+	  $(INSTALL) -m 0555 $$i $(DESTDIR)$(bindir) ; \
+	done
 
 install-static: $(blt_a)
 	$(INSTALL) -d $(DESTDIR)$(libdir)
@@ -851,10 +938,10 @@ install-packages: $(blt_tcl_pkg_so) $(blt_tk_pkg_so) $(blt_tcl_pkgs) $(blt_tk_pk
         done
 
 install-headers:
-	$(INSTALL) -d $(DESTDIR)$(incdir)
+	$(RM) -r $(DESTDIR)$(incdir)/blt 
+	$(INSTALL) -d $(DESTDIR)$(incdir)/blt
 	for i in $(headers) ; do \
-	    $(RM) $(DESTDIR)$(incdir)/$$i ; \
-	    $(INSTALL_DATA) -m 0444 $$i $(DESTDIR)$(incdir) ; \
+	    $(INSTALL_DATA) -m 0444 $$i $(DESTDIR)$(incdir)/blt ; \
 	done
 
 lint:
@@ -914,3 +1001,5 @@ bltTclInit.o: $(srcdir)/bltTclInit.c
 .c.o:
 	$(CC) -c $(CC_OPTS) $<
 
+.rc.res.o: $(windir)/blt.ico
+	$(RC) -o $@ $(RC_INCLUDES) $<

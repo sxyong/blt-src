@@ -254,8 +254,9 @@ The following operations are available for *htext* widgets:
   The following options are valid for the htext widget.
 
   **-background** *bgName*
-    Sets the background to *bgName*.  This default is "white".
-    FIXME
+    Specifies the background color of the widget. *BgName* may be a color
+    name or the name of a background object created by the
+    **blt::background** command.  The default is "grey85".
     
   **-cursor** *cursor*
     Specifies the cursor.  The default cursor is "pencil".

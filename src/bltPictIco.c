@@ -38,6 +38,11 @@
  *
  */
 
+/*
+ * Limitations: Only writes PNG image ICO/CUR files (Windows 7 and beyond).  
+ *              BMP files need special handling for masks and detection.
+ */
+
 #include "bltInt.h"
 
 #ifdef HAVE_STRING_H
@@ -50,11 +55,11 @@
 
 #include <setjmp.h>
 
-#undef assert
+#undef icoAssert
 #ifdef __STDC__
-  #define assert(EX) (void)((EX) || (IcoAssert(#EX, __FILE__, __LINE__), 0))
+  #define icoAssert(EX) (void)((EX) || (IcoAssert(#EX, __FILE__, __LINE__), 0))
 #else
-  #define assert(EX) (void)((EX) || (IcoAssert("EX", __FILE__, __LINE__), 0))
+  #define icoAssert(EX) (void)((EX) || (IcoAssert("EX", __FILE__, __LINE__), 0))
 #endif /* __STDC__ */
 
 typedef struct _Blt_Picture Picture;
@@ -64,6 +69,37 @@ typedef struct _Blt_Picture Picture;
 #define TYPE_UNKNOWN    0
 #define TYPE_ICO        1
 #define TYPE_CUR        2
+
+#define ICONDIRENTRY_SIZE                16
+
+#define HEADER_RESERVED                  0
+#define HEADER_TYPE                      2
+#define HEADER_NUM_IMAGES                4
+#define SIZEOF_ICOHEADER                 6
+
+#define ICONDIRENTRY_WIDTH               0
+#define ICONDIRENTRY_HEIGHT              1
+#define ICONDIRENTRY_NUM_COLORS          2
+#define ICONDIRENTRY_RESERVED            3
+#define ICONDIRENTRY_COLOR_PLANES        4
+#define ICONDIRENTRY_BITS_PER_PIXEL      6
+#define ICONDIRENTRY_IMAGE_SIZE          8
+#define ICONDIRENTRY_IMAGE_DATA_OFFSET   12
+
+#define SIZEOF_ICONDIRENTRY              16
+
+#define SIZEOF_BITMAPINFOHEADER_V3           40
+#define BITMAPINFOHEADER_SIZE                0
+#define BITMAPINFOHEADER_WIDTH               4
+#define BITMAPINFOHEADER_HEIGHT              8
+#define BITMAPINFOHEADER_PLANES              12
+#define BITMAPINFOHEADER_BIT_COUNT           14
+#define BITMAPINFOHEADER_COMPRESSION         16
+#define BITMAPINFOHEADER_SIZE_IMAGE          20
+#define BITMAPINFOHEADER_X_PELS_PER_METER    24
+#define BITMAPINFOHEADER_Y_PELS_PER_METER    28
+#define BITMAPINFOHEADER_CLR_USED            32
+#define BITMAPINFOHEADER_CLR_IMPORTANT       36
 
 #define OFF_TYPE                0
 #define OFF_FILE_SIZE           2
@@ -107,8 +143,6 @@ typedef struct _Blt_Picture Picture;
 #define SIZEOF_BITMAPV3HEADER    40
 #define SIZEOF_BITMAPV4HEADER    108
 #define SIZEOF_BITMAPV5HEADER    124
-#define SIZEOF_ICODIRENTRY       16
-#define SIZEOF_ICOHEADER         6
 
 
 typedef struct {
@@ -125,6 +159,7 @@ typedef struct {
 } IcoExportSwitches;
 
 #define EXPORT_ALPHA    (1<<0)
+#define EXPORT_PNG      (1<<1)
 
 static Blt_SwitchSpec importSwitches[] = 
 {
@@ -152,6 +187,8 @@ static Blt_SwitchSpec exportSwitches[] =
         Blt_Offset(IcoExportSwitches, fileObjPtr), 0},
     {BLT_SWITCH_INT_NNEG, "-index", "int", (char *)NULL,
         Blt_Offset(IcoExportSwitches, index), 0},
+    {BLT_SWITCH_BITS_NOARG, "-png", "", (char *)NULL, 
+        Blt_Offset(IcoExportSwitches, flags),   0, EXPORT_PNG},
     {BLT_SWITCH_END}
 };
 
@@ -445,8 +482,8 @@ IcoImageHeader(Blt_DBuffer dbuffer, Ico *icoPtr)
         icoPtr->bmih.biBitCount      = IcoGetShort(bp + OFF_OSV1_BIT_COUNT);
         icoPtr->bmih.biCompression   = BI_RGB;
     } else {
-        icoPtr->bmih.biWidth         = (int)IcoGetLong(bp + OFF_WIDTH);
-        icoPtr->bmih.biHeight        = (int)IcoGetLong(bp + OFF_HEIGHT);
+        icoPtr->bmih.biWidth         = (int)IcoGetShort(bp + OFF_WIDTH);
+        icoPtr->bmih.biHeight        = (int)IcoGetShort(bp + OFF_HEIGHT);
         icoPtr->bmih.biPlanes        = IcoGetShort(bp + OFF_PLANES);
         icoPtr->bmih.biBitCount      = IcoGetShort(bp + OFF_BIT_COUNT);
         icoPtr->bmih.biCompression   = IcoGetLong(bp + OFF_COMPRESSION);
@@ -475,7 +512,7 @@ IcoImageHeader(Blt_DBuffer dbuffer, Ico *icoPtr)
     if (icoPtr->bmih.biWidth <= 0) {
         IcoError("invalid image width %d", icoPtr->bmih.biWidth);
     }
-    if (icoPtr->bmih.biHeight == 0) {
+    if (icoPtr->bmih.biHeight <= 0) {
         IcoError("invalid image height %d", icoPtr->bmih.biHeight);
     }
     /* According to the MicroSoft documentation, if the image height is
@@ -606,17 +643,17 @@ IcoImagePalette(Blt_DBuffer dbuffer, Ico *icoPtr)
 
     bp = Blt_DBuffer_Pointer(dbuffer);
     if (icoPtr->bmih.biClrUsed == 0) {
-        if (icoPtr->bmih.biSize == SIZEOF_BITMAPV3HEADER) {
+        if (icoPtr->bmih.biSize >= SIZEOF_BITMAPV3HEADER) {
             icoPtr->bmih.biRedMask = IcoGetLong(bp);
             icoPtr->bmih.biGreenMask = IcoGetLong(bp + 4);
             icoPtr->bmih.biBlueMask = IcoGetLong(bp + 8);
-            icoPtr->bmih.biAlphaMask = 0;
+            icoPtr->bmih.biAlphaMask = IcoGetLong(bp + 12);
         }
     } else {
         int sizeElem;
         int i;
 
-        assert(icoPtr->bmih.biClrUsed <= 256);
+        icoAssert(icoPtr->bmih.biClrUsed <= 256);
         sizeElem = (icoPtr->bmih.biSize == SIZEOF_BITMAPOS2V1HEADER) ? 3 : 4;
         if (Blt_DBuffer_BytesLeft(dbuffer) < 
             (icoPtr->bmih.biClrUsed * sizeElem)) {
@@ -773,7 +810,7 @@ IcoRgbImageData(Blt_DBuffer dbuffer, Ico *icoPtr)
         }
     }
     /* Combine the monochrome mask 0=opaque, 1=transparent. */
-
+    if  (icoPtr->bmih.biBitCount != 32) {
     /* Start from the bottom of the destination picture. */
     destRowPtr = destPtr->bits + (destPtr->pixelsPerRow * h2);
     for (y = 0; y < h2; y++) {
@@ -791,6 +828,7 @@ IcoRgbImageData(Blt_DBuffer dbuffer, Ico *icoPtr)
             }
         }
         srcRowPtr += maskBytesPerRow;
+    }
     }
     Blt_ClassifyPicture(destPtr);
     destPtr->flags &= ~BLT_PIC_UNINITIALIZED;
@@ -879,7 +917,6 @@ IcoBitfieldImageData(Blt_DBuffer dbuffer, Ico *icoPtr)
     Blt_Pixel *destRowPtr;
         
 
-    fprintf(stderr, "IcoBitfieldImageData\n");
     rMask = icoPtr->bmih.biRedMask;
     gMask = icoPtr->bmih.biGreenMask;
     bMask = icoPtr->bmih.biBlueMask;
@@ -1047,7 +1084,7 @@ IcoNextImage(Tcl_Interp *interp, Blt_DBuffer dbuffer, Ico *icoPtr)
 {
     unsigned char *bp;
     int w, h;
-    int imgSize, offset, biSize;
+    int imgSize, offset, biSize, numColors;
     Blt_Picture picture;
     int last;
 
@@ -1064,7 +1101,9 @@ IcoNextImage(Tcl_Interp *interp, Blt_DBuffer dbuffer, Ico *icoPtr)
     if (h == 0) {
         h = 256;
     }
-    if (bp[3] != 0) {
+    numColors = bp[2];
+    assert (numColors == 0);
+    if (bp[4] != 0) {
         IcoError("entry reserved bit should be zero");
     }
     imgSize = IcoGetLong(bp + 8);
@@ -1073,13 +1112,15 @@ IcoNextImage(Tcl_Interp *interp, Blt_DBuffer dbuffer, Ico *icoPtr)
     if ((offset + imgSize) > Blt_DBuffer_Length(dbuffer)) {
         IcoError("short file: image offset and size exceeds file size");
     }
-    Blt_DBuffer_IncrCursor(dbuffer, SIZEOF_ICODIRENTRY);
+    Blt_DBuffer_IncrCursor(dbuffer, SIZEOF_ICONDIRENTRY);
     last = Blt_DBuffer_Cursor(dbuffer);
     picture = NULL;
     Blt_DBuffer_SetCursor(dbuffer, offset);
     bp = Blt_DBuffer_Pointer(dbuffer);
     biSize = IcoGetLong(bp);
-    if (biSize == SIZEOF_BITMAPV3HEADER) {
+    if ((biSize == SIZEOF_BITMAPV3HEADER) ||
+        (biSize == SIZEOF_BITMAPV4HEADER) ||
+        (biSize == SIZEOF_BITMAPV5HEADER)) {
         if (!IcoImageHeader(dbuffer, icoPtr)) {
             IcoError("bad ICO logical screen descriptor");
         }
@@ -1180,7 +1221,7 @@ IcoToPictures(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer,
 /*
  *---------------------------------------------------------------------------
  *
- * IcoWriteImageData --
+ * PictureToPng --
  *
  *      Reads an picture into ICO file format.  May contain one or more
  *      images.
@@ -1192,21 +1233,45 @@ IcoToPictures(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer,
  *---------------------------------------------------------------------------
  */
 static int
-IcoWriteImageData(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
-                  IcoExportSwitches *switchesPtr)
+PictureToPng(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
+             IcoExportSwitches *switchesPtr)
 {
-    int numColors;
-    int format;
-    int bitsPerPixel;
-    Picture *srcPtr;
-    Blt_HashTable colorTable;
-    unsigned int wordsPerRow, bytesPerRow, maskWordsPerRow, maskBytesPerRow;
-    unsigned int imageSize, dataSize, infoHeaderSize, offsetToData;
-    unsigned char *bp, *destBits;
+    Blt_PictFormat *fmtPtr;
 
-    /* Write the ICO image as either 32-bit RGB or ARGB image or PNG
-     * image.  It's not worth it to create bit-masked versions because
-     * it's increasing unlikely the icon will be 1-bit masked. */
+    fmtPtr = Blt_FindPictureFormat(interp, "png");
+    if (fmtPtr == NULL) {
+        return TCL_ERROR;
+    }
+    if (fmtPtr->writeProc == NULL) {
+        return TCL_ERROR;
+    }
+    return (*fmtPtr->writeProc) (interp, original, dbuffer, EXPORT_ALPHA);
+}
+/*
+ *---------------------------------------------------------------------------
+ *
+ * PictureToBmp --
+ *
+ *      Reads an picture into ICO file format.  May contain one or more
+ *      images.
+ *
+ * Results:
+ *      The picture is returned.  If an error occured, such as the designated
+ *      file could not be opened, NULL is returned.
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+PictureToBmp(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
+             IcoExportSwitches *switchesPtr)
+{
+    Picture *srcPtr;
+    int bitsPerPixel, format;
+    size_t start;
+    unsigned char *bp, *destBits;
+    unsigned int imageSize, maskSize, fileSize, infoHeaderSize;
+    unsigned int bytesPerRow, wordsPerRow, maskBytesPerRow, maskWordsPerRow;
+    
     srcPtr = original;
     if (srcPtr->flags & BLT_PIC_PREMULT_COLORS) {
         Blt_Picture unassoc;
@@ -1221,192 +1286,118 @@ IcoWriteImageData(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
         }
         srcPtr = unassoc;
     }
-    if (switchesPtr->flags & EXPORT_ALPHA) {
-        bitsPerPixel = 32;
-        format = BI_BITFIELDS;
-        numColors = 0;
-        infoHeaderSize = SIZEOF_BITMAPV4HEADER;
-    } 
-
-    Blt_ClassifyPicture(srcPtr);
-    numColors = Blt_QueryColors(srcPtr, (Blt_HashTable *)NULL);
     format = BI_RGB;
-    infoHeaderSize = SIZEOF_BITMAPV3HEADER;
-    if (Blt_Picture_IsOpaque(srcPtr)) {
-        if (numColors <= 256) {
-            bitsPerPixel = 8;
-            Blt_InitHashTable(&colorTable, BLT_ONE_WORD_KEYS);
-            numColors = Blt_QueryColors(srcPtr, &colorTable);
-        } else {
-            bitsPerPixel = 24;
-            numColors = 0;
-        }
-    } else {
-        bitsPerPixel = 32;
-        numColors = 0;
-    }
+    infoHeaderSize = SIZEOF_BITMAPINFOHEADER_V3;
+    bitsPerPixel = 24;
+
+    /* 32-bit words. */
+    maskWordsPerRow = (srcPtr->width + 31) / 32;
+    /* 4 bytes per word  */
+    maskBytesPerRow = maskWordsPerRow * 4;
+    maskSize = maskBytesPerRow * srcPtr->height;
+
     wordsPerRow = (srcPtr->width * bitsPerPixel + 31) / 32;
     bytesPerRow = wordsPerRow * 4;
     imageSize = bytesPerRow * srcPtr->height;
 
-    maskWordsPerRow = (srcPtr->width + 31) / 32;
-    maskBytesPerRow = maskWordsPerRow * 4;
-    imageSize += maskBytesPerRow * srcPtr->height;
-
     /*
      * Compute the size of the structure.
      *
-     * header + infoheader + colortable + imagedata
+     * header + infoHeader + colorTable + imageData + maskData
      *
-     * 108 + 0-256 * 4  + bytesPerRow * height;
+     * 14 + 108 + 0-256 * 4  + bytesPerRow * height;
      */
-    dataSize = imageSize + (numColors * 4) + infoHeaderSize;
-    
-    offsetToData = infoHeaderSize + (numColors * 4);
-
-    bp = Blt_DBuffer_Extend(dbuffer, dataSize);
-    memset(bp, 0, dataSize);
+    fileSize = SIZEOF_BITMAPINFOHEADER_V3 + imageSize + maskSize;
+    start = Blt_DBuffer_Length(dbuffer);
+    bp = Blt_DBuffer_Extend(dbuffer, fileSize);
+    memset(bp, 0, fileSize);
 
     /* Image header. */
-    IcoSetLong (bp + OFF_SIZE,             dataSize);
-    IcoSetLong (bp + OFF_WIDTH,            srcPtr->width);
-    IcoSetLong (bp + OFF_HEIGHT,           srcPtr->height * 2);
-    IcoSetShort(bp + OFF_PLANES,           1);  
-    IcoSetShort(bp + OFF_BIT_COUNT,        bitsPerPixel);       
-    IcoSetLong (bp + OFF_COMPRESSION,      format); 
-    IcoSetLong (bp + OFF_SIZE_IMAGE,       bytesPerRow * srcPtr->height);
-    IcoSetLong (bp + OFF_X_PELS_PER_METER, 0);  
-    IcoSetLong (bp + OFF_Y_PELS_PER_METER, 0);  
-    IcoSetLong (bp + OFF_CLR_USED,         numColors);          
-    IcoSetLong (bp + OFF_CLR_IMPORTANT,    0);  
+    IcoSetLong (bp + BITMAPINFOHEADER_SIZE, infoHeaderSize);
+    IcoSetLong (bp + BITMAPINFOHEADER_WIDTH, srcPtr->width);
+    IcoSetLong (bp + BITMAPINFOHEADER_HEIGHT, srcPtr->height * 2);
+    IcoSetShort(bp + BITMAPINFOHEADER_PLANES, 1);  
+    IcoSetShort(bp + BITMAPINFOHEADER_BIT_COUNT, bitsPerPixel);       
+    IcoSetLong (bp + BITMAPINFOHEADER_COMPRESSION, format); 
+    IcoSetLong (bp + BITMAPINFOHEADER_SIZE_IMAGE, bytesPerRow * srcPtr->height);
+    IcoSetLong (bp + BITMAPINFOHEADER_X_PELS_PER_METER, 0);  
+    IcoSetLong (bp + BITMAPINFOHEADER_Y_PELS_PER_METER, 0);  
+    IcoSetLong (bp + BITMAPINFOHEADER_CLR_USED, 0);          
+    IcoSetLong (bp + BITMAPINFOHEADER_CLR_IMPORTANT, 0);  
 
-    /* Color table. */
-    if (bitsPerPixel == 8) {
-        size_t i;
-        Blt_HashEntry *hPtr;
-        Blt_HashSearch cursor;
-
-        i = 0;
-        bp += infoHeaderSize;
-        for (hPtr = Blt_FirstHashEntry(&colorTable, &cursor); hPtr != NULL;
-             hPtr = Blt_NextHashEntry(&cursor)) {
-            Blt_Pixel pixel;
-
-            Blt_SetHashValue(hPtr, i);
-            pixel.u32 = (size_t)Blt_GetHashKey(&colorTable, hPtr);
-
-            /* Colormap components are ordered BGBA. */
-            bp[0] = pixel.Blue;
-            bp[1] = pixel.Green;
-            bp[2] = pixel.Red;
-            bp[3] = pixel.Alpha;
-            bp += 4;
-            i++;
-        }
-        assert(i == numColors);
-    }
-
-    destBits = Blt_DBuffer_Pointer(dbuffer) + offsetToData;
+    destBits = Blt_DBuffer_Pointer(dbuffer) + SIZEOF_BITMAPINFOHEADER_V3;
 
     /* Image data. */
-    switch (bitsPerPixel) {
-    case 32:
-        {
-            Blt_Pixel *srcRowPtr;
-            int y;
-            unsigned char *destRowPtr;
-
-            destRowPtr = destBits;
-            srcRowPtr = srcPtr->bits+((srcPtr->height-1)*srcPtr->pixelsPerRow);
-            for (y = 0; y < srcPtr->height; y++) {
-                Blt_Pixel *sp, *send;
-                unsigned char *dp;
-
-                dp = destRowPtr;
-                for (sp = srcRowPtr, send = sp+srcPtr->width; sp < send; sp++) {
-                    IcoSetLong(dp, sp->u32);
-                    dp += 4;
-                }
-                destRowPtr += bytesPerRow;
-                srcRowPtr  -= srcPtr->pixelsPerRow;
-            }
-            assert((destRowPtr - Blt_DBuffer_Pointer(dbuffer)) == dataSize);
-        }
-        break;
-
-    case 24:
-        {
-            Blt_Pixel *srcRowPtr;
-            int y;
-            unsigned char *destRowPtr;
+    {
+        Blt_Pixel *srcRowPtr;
+        int y;
+        unsigned char *destRowPtr;
+        
+        destRowPtr = destBits;
+        srcRowPtr = srcPtr->bits+((srcPtr->height-1)*srcPtr->pixelsPerRow);
+        for (y = 0; y < srcPtr->height; y++) {
+            Blt_Pixel *sp, *send;
+            unsigned char *dp;
             
-            destRowPtr = destBits;
-            srcRowPtr = srcPtr->bits+((srcPtr->height-1)*srcPtr->pixelsPerRow);
-            for (y = 0; y < srcPtr->height; y++) {
-                Blt_Pixel *sp, *send;
-                unsigned char *dp;
-
-                dp = destRowPtr;
-                for (sp = srcRowPtr, send = sp+srcPtr->width; sp < send; sp++) {
-                    dp[0] = sp->Blue;
-                    dp[1] = sp->Green;
-                    dp[2] = sp->Red;
-                    dp += 3;
-                }
-                destRowPtr += bytesPerRow;
-                srcRowPtr  -= srcPtr->pixelsPerRow;
+            dp = destRowPtr;
+            for (sp = srcRowPtr, send = sp+srcPtr->width; sp < send; sp++) {
+                dp[0] = sp->Blue;
+                dp[1] = sp->Green;
+                dp[2] = sp->Red;
+                dp += 3;
             }
-            assert((destRowPtr - Blt_DBuffer_Pointer(dbuffer)) == dataSize);
+            destRowPtr += bytesPerRow;
+            srcRowPtr  -= srcPtr->pixelsPerRow;
         }
-        break;
+    }
 
-    case 8:
-        {
-            Blt_Pixel *srcRowPtr;
-            int y;
-            unsigned char *destRowPtr;
+    destBits = Blt_DBuffer_Pointer(dbuffer) + SIZEOF_BITMAPINFOHEADER_V3 + 
+        imageSize;
 
-            destRowPtr = destBits;
-            srcRowPtr = srcPtr->bits+((srcPtr->height-1)*srcPtr->pixelsPerRow);
-            for (y = 0; y < srcPtr->height; y++) {
-                Blt_Pixel *sp, *send;
-                unsigned char *dp;
+    /* Mask data. */
+    {
+        Blt_Pixel *srcRowPtr;
+        int y;
+        unsigned char *destRowPtr;
+        
+        destRowPtr = destBits;
+        srcRowPtr = srcPtr->bits+((srcPtr->height-1)*srcPtr->pixelsPerRow);
+        for (y = 0; y < srcPtr->height; y++) {
+            Blt_Pixel *sp;
+            unsigned int pixel;
+            unsigned char *dp;
+            int x;
+            int count;
+
+            count = 0;
+            pixel = 0;
+            dp = destRowPtr;
+            for (x = 0, sp = srcRowPtr; x < srcPtr->width; sp++, x++) {
+                int bit;
                 
-                dp = destRowPtr;
-                for (sp = srcRowPtr, send = sp+srcPtr->width; sp < send; sp++) {
-                    Blt_HashEntry *hPtr;
-                    size_t index;
-                    Blt_Pixel color;
-
-                    color.u32 = sp->u32;
-                    color.Alpha = 0xFF;
-                    hPtr = Blt_FindHashEntry(&colorTable,
-                                             (char *)(size_t)color.u32);
-                    if (hPtr == NULL) {
-#ifdef notdef
-                        Blt_Warn("can't find %x\n", sp->u32);
-#endif
-                        continue;
-                    }
-                    index = (size_t)Blt_GetHashValue(hPtr);
-                    *dp = (unsigned char)(index & 0xFF);
-                    dp++;
+                bit = (sp->Alpha == 0x00);
+                pixel |= (bit << count);
+                count++;
+                if (count == 8) {
+                    count = 0;
+                    *dp++ = pixel & 0xFF;
+                    pixel = 0;
                 }
-                destRowPtr += bytesPerRow;
-                srcRowPtr  -= srcPtr->pixelsPerRow;
             }
-            assert((destRowPtr - Blt_DBuffer_Pointer(dbuffer)) == dataSize);
+            if (count > 0) {
+                *dp++ = pixel & 0xFF;
+            }
+            destRowPtr += maskBytesPerRow;
+            srcRowPtr  -= srcPtr->pixelsPerRow;
         }
-        break;
     }
-    if (bitsPerPixel == 8) {
-        Blt_DeleteHashTable(&colorTable);
-    }
+    assert((Blt_DBuffer_Length(dbuffer)  - start) == fileSize);
     if (srcPtr != original) {
         Blt_FreePicture(srcPtr);
     }
-    return dataSize;
+    return TCL_OK;
 }
+
 
 /*
  *---------------------------------------------------------------------------
@@ -1429,8 +1420,19 @@ PictureToIco(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
     unsigned char *bp;
     Blt_DBuffer tmp;
     size_t size;
-    size_t numColors, bpp;
     Picture *srcPtr;
+    IcoMessage message;
+
+    icoMessagePtr = &message;
+    Tcl_DStringInit(&message.errors);
+    Tcl_DStringInit(&message.warnings);
+    Tcl_DStringAppend(&message.errors, "error reading \"", -1);
+    Tcl_DStringAppend(&message.errors, "data", -1);
+    Tcl_DStringAppend(&message.errors, "\": ", -1);
+
+    Tcl_DStringAppend(&message.warnings, "\"", -1);
+    Tcl_DStringAppend(&message.warnings, "data", -1);
+    Tcl_DStringAppend(&message.warnings, "\": ", -1);
 
     srcPtr = original;
     if ((srcPtr->width > 256) || (srcPtr->height > 256)) {
@@ -1440,19 +1442,6 @@ PictureToIco(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
         return TCL_ERROR;
     }
     Blt_ClassifyPicture(srcPtr);
-    if ((!Blt_Picture_IsOpaque(srcPtr)) && 
-        ((switchesPtr->flags & EXPORT_ALPHA) == 0)) {
-        Blt_Picture background;
-            
-        /* Blend picture with solid color background. */
-        background = Blt_CreatePicture(srcPtr->width, srcPtr->height);
-        Blt_BlankPicture(background, switchesPtr->bg.u32); 
-        Blt_CompositePictures(background, srcPtr);
-        if (srcPtr != original) {
-            Blt_FreePicture(srcPtr);
-        }
-        srcPtr = background;
-    }
 
     /* Write the 6-byte ICO header. */
     /*
@@ -1460,36 +1449,53 @@ PictureToIco(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
      *     2  2     Type 
      *     4  2     Number of Images
      */
-    Blt_DBuffer_Extend(dbuffer, 6);
-    bp = Blt_DBuffer_Pointer(dbuffer);
-    IcoSetShort(bp, 0);
-    IcoSetShort(bp + 2, TYPE_ICO);
-    IcoSetLong (bp + 4, 1);             /* Single image. */
-    bp += SIZEOF_ICOHEADER;
 
+    bp = Blt_DBuffer_Extend(dbuffer, SIZEOF_ICOHEADER + SIZEOF_ICONDIRENTRY);
+    /* Reserved (2 bytes) */
+    IcoSetShort(bp + HEADER_RESERVED, 0);
+    /* ICO or CUR (2 bytes) */
+    IcoSetShort(bp + HEADER_TYPE, TYPE_ICO);
+    /* Number of images in file (2 bytes) */
+    IcoSetShort(bp + HEADER_NUM_IMAGES, 1);             /* Single image. */
+    /* 6 total. */
+    bp += SIZEOF_ICOHEADER;
+    
     /* Write the image directory. Accumulate image data in a second dynamic
      * buffer.  We'll append that to the end of the directory listing. */
-    offset = SIZEOF_ICOHEADER + SIZEOF_ICODIRENTRY;
+    offset = SIZEOF_ICOHEADER + SIZEOF_ICONDIRENTRY;
     tmp = Blt_DBuffer_Create();         /* Buffer to hold image data. */
     
-    /* Create room for the image directory. */
-    Blt_DBuffer_Extend(dbuffer, SIZEOF_ICODIRENTRY);  
-    bp = Blt_DBuffer_Pointer(dbuffer);
-    
-    numColors = Blt_QueryColors(srcPtr, (Blt_HashTable *)NULL);
-    size = IcoWriteImageData(interp, srcPtr, tmp, switchesPtr);
-    bp[0] = (srcPtr->width <= 255) ? srcPtr->width : 0;
-    bp[1] = (srcPtr->height <= 255) ? srcPtr->height : 0;
-    bp[2] = (numColors > 255) ? 0 : numColors;
-    bp[3] = 0;                          /* Reserved. */
-    IcoSetShort(bp + 4, 0);             /* # color planes (ICO) or x-coordinate
-                                         * hotspot (CUR). */
-    bpp = 32;
-    IcoSetShort(bp + 6, bpp);           /* Bits per pixel (ICO) or
+    if (switchesPtr->flags & EXPORT_PNG) {
+        if (PictureToPng(interp, srcPtr, tmp, switchesPtr) != TCL_OK) {
+            return TCL_ERROR;
+        }
+    } else {
+        if (PictureToBmp(interp, srcPtr, tmp, switchesPtr) != TCL_OK) {
+            return TCL_ERROR;
+        }
+    }
+    /* Width (1 byte) */
+    bp[ICONDIRENTRY_WIDTH] = (srcPtr->width == 256) ? 0 : srcPtr->width;
+    /* Height (1 byte) */
+    bp[ICONDIRENTRY_HEIGHT] = (srcPtr->height == 256) ? 0 : srcPtr->height;
+    /* Number of colors (1 byte)  */
+    bp[ICONDIRENTRY_NUM_COLORS] = 0;
+    /* Reserved (1 byte) */
+    bp[ICONDIRENTRY_RESERVED] = 0;                          /* Reserved. */
+    /* Color planes (2 bytes) */
+    IcoSetShort(bp + ICONDIRENTRY_COLOR_PLANES, 0); /* # color planes (ICO) or
+                                            * x-coordinate hotspot (CUR). */
+    /* Bits per pixel (2 bytes) */
+    IcoSetShort(bp + ICONDIRENTRY_BITS_PER_PIXEL, 24);
+                                        /* Bits per pixel (ICO) or
                                          * y-coordinate hotspot (CUR). */
-    IcoSetLong (bp + 8, size);          /* Image size. */
-    IcoSetLong (bp + 12, offset);       /* Offset. */
-    Blt_DBuffer_Concat(dbuffer, tmp);
+    /* Image size (4 bytes) */
+    size = Blt_DBuffer_Length(tmp);
+    IcoSetLong (bp + ICONDIRENTRY_IMAGE_SIZE, size);          /* Image size. */
+    /* Offset in file (4 bytes)  */
+    IcoSetLong (bp + ICONDIRENTRY_IMAGE_DATA_OFFSET, offset); /* Offset. */
+    /* 16 total. */
+    Blt_DBuffer_AppendData(dbuffer, Blt_DBuffer_Bytes(tmp), size);
     Blt_DBuffer_Destroy(tmp);
     if (srcPtr != original) {
         Blt_FreePicture(srcPtr);
@@ -1514,11 +1520,24 @@ static int
 PicturesToIco(Tcl_Interp *interp, Blt_Chain chain, Blt_DBuffer dbuffer,
               IcoExportSwitches *switchesPtr)
 {
-    unsigned int offset;
+    unsigned int offsetToData, dirEntryOffset;
     unsigned char *bp;
     int numImages;
     Blt_DBuffer tmp;
     Blt_ChainLink link;
+
+    IcoMessage message;
+
+    if (Blt_Chain_GetLength(chain) == 0) {
+        return TCL_OK;
+    }
+
+    icoMessagePtr = &message;
+    Tcl_DStringInit(&message.errors);
+    Tcl_DStringInit(&message.warnings);
+    Tcl_DStringAppend(&message.errors, "error writing icofile: ", -1);
+
+    Tcl_DStringAppend(&message.warnings, "\"", -1);
 
     /* Verify that all the images dimensions are less than 257 pixels. */
     for (link = Blt_Chain_FirstLink(chain); link != NULL; 
@@ -1539,65 +1558,85 @@ PicturesToIco(Tcl_Interp *interp, Blt_Chain chain, Blt_DBuffer dbuffer,
      *     2  2     Type 
      *     4  2     Number of Images
      */
-    Blt_DBuffer_Extend(dbuffer, 6);
+    bp = Blt_DBuffer_Extend(dbuffer, SIZEOF_ICOHEADER);
     numImages = Blt_Chain_GetLength(chain);
-    bp = Blt_DBuffer_Pointer(dbuffer);
-    IcoSetShort(bp, 0);
-    IcoSetShort(bp + 2, TYPE_ICO);
-    IcoSetLong (bp + 4, numImages);
-    bp += SIZEOF_ICOHEADER;
-
-    /* Write the image directory. Accumulate image data in a second dynamic
-     * buffer.  We'll append that to the end of the directory listing. */
-    offset = SIZEOF_ICOHEADER + (numImages * SIZEOF_ICODIRENTRY);
-    tmp = Blt_DBuffer_Create();         /* Buffer to hold image data. */
-
-    /* Create room for the image directory. */
-    Blt_DBuffer_Extend(dbuffer, SIZEOF_ICODIRENTRY * numImages);  
-    bp = Blt_DBuffer_Pointer(dbuffer);
+    IcoSetShort(bp + HEADER_RESERVED, 0);
+    IcoSetShort(bp + HEADER_TYPE, TYPE_ICO);
+    IcoSetShort(bp + HEADER_NUM_IMAGES, numImages);
+    dirEntryOffset = SIZEOF_ICOHEADER;
+    
+    /* Create space for the image directory. */
+    Blt_DBuffer_Extend(dbuffer, SIZEOF_ICONDIRENTRY * numImages);  
+    offsetToData = SIZEOF_ICOHEADER + SIZEOF_ICONDIRENTRY * numImages;
     for (link = Blt_Chain_FirstLink(chain); link != NULL; 
          link = Blt_Chain_NextLink(link)) {
-        Picture *srcPtr, *original;
-        size_t size, bpp;
-        size_t numColors, numPlanes;
+        Picture *srcPtr;
+        size_t size;
+        unsigned char *bp;
 
-        srcPtr = original = Blt_Chain_GetValue(link);
-        Blt_ClassifyPicture(srcPtr);
-        if ((!Blt_Picture_IsOpaque(srcPtr)) && 
-            ((switchesPtr->flags & EXPORT_ALPHA) == 0)) {
-            Blt_Picture background;
-            
-            /* Blend picture with solid color background. */
-            background = Blt_CreatePicture(srcPtr->width, srcPtr->height);
-            Blt_BlankPicture(background, switchesPtr->bg.u32); 
-            Blt_CompositePictures(background, srcPtr);
-            if (srcPtr != original) {
-                Blt_FreePicture(srcPtr);
+        srcPtr = Blt_Chain_GetValue(link);
+        bp = Blt_DBuffer_Pointer(dbuffer) + dirEntryOffset;
+        
+        /* Width (1 byte) */
+        bp[ICONDIRENTRY_WIDTH] = (srcPtr->width == 256) ? 0 : srcPtr->width;
+        /* Height (1 byte) */
+        bp[ICONDIRENTRY_HEIGHT] = (srcPtr->height == 256) ? 0 : srcPtr->height;
+        /* Number of colors (1 byte)  */
+        bp[ICONDIRENTRY_NUM_COLORS] = 0;
+        /* Reserved (1 byte) */
+        bp[ICONDIRENTRY_RESERVED] = 0;  
+        /* # color planes (ICO) or  x-coordinate hotspot (CUR). */
+        IcoSetShort(bp + ICONDIRENTRY_COLOR_PLANES, 0);
+        /* Bits per pixel (2 bytes) */
+        IcoSetShort(bp + ICONDIRENTRY_BITS_PER_PIXEL, 24);
+
+        tmp = Blt_DBuffer_Create();         /* Buffer to hold image data. */
+        if (switchesPtr->flags & EXPORT_PNG) {
+            if (PictureToPng(interp, srcPtr, tmp, switchesPtr) != TCL_OK) {
+                return TCL_ERROR;
             }
-            srcPtr = background;
+        } else {
+            if (PictureToBmp(interp, srcPtr, tmp, switchesPtr) != TCL_OK) {
+                return TCL_ERROR;
+            }
         }
-        numColors = Blt_QueryColors(srcPtr, (Blt_HashTable *)NULL);
-        size = IcoWriteImageData(interp, srcPtr, tmp, switchesPtr);
-        bp[0] = (srcPtr->width <= 255) ? srcPtr->width : 0;
-        bp[1] = (srcPtr->height <= 255) ? srcPtr->height : 0;
-        bp[2] = (numColors > 255) ? 0 : numColors;
-        bp[3] = 0;                      /* Reserved. */
-        numPlanes = 1;
-        IcoSetShort(bp + 4, numPlanes); /* # color planes (ICO) or
-                                         * # x-coordinate * hotspot (CUR). */
-        bpp = 32;               
-        IcoSetShort(bp + 6, bpp);       /* Bits per pixel (ICO) or
-                                         * y-coordinate hotspot (CUR). */
-        IcoSetLong (bp + 8, size);      /* Image size. */
-        IcoSetLong (bp + 12, offset);   /* Offset. */
-        offset += size;
-        bp += SIZEOF_ICODIRENTRY;
-        if (srcPtr != original) {
-            Blt_FreePicture(srcPtr);
-        }
+        /* Bits per pixel (ICO) or y-coordinate hotspot (CUR). */
+        /* Image size (4 bytes) */
+        size = Blt_DBuffer_Length(tmp);
+        /* Image size. */
+        IcoSetLong (bp + ICONDIRENTRY_IMAGE_SIZE, size); 
+        /* Offset in file (4 bytes)  */
+        /* Offset to data. */
+        IcoSetLong (bp + ICONDIRENTRY_IMAGE_DATA_OFFSET, offsetToData);       
+        /* 16 total. */
+
+        Blt_DBuffer_AppendData(dbuffer, Blt_DBuffer_Bytes(tmp), size);
+        Blt_DBuffer_Destroy(tmp);
+        dirEntryOffset += SIZEOF_ICONDIRENTRY;
+        offsetToData += size;
     }
-    Blt_DBuffer_Concat(dbuffer, tmp);
-    Blt_DBuffer_Destroy(tmp);
+    return TCL_OK;
+}
+
+static int
+CheckSizeForIcoFormat(Tcl_Interp *interp, Blt_Picture picture)
+{
+    int w, h;
+
+    w = Blt_Picture_Width(picture);
+    if (w > 256) {
+        Tcl_AppendResult(interp, "Can't write picture in ICO format: ",
+                         "picture width ", Blt_Itoa(w), " is greater than 256",
+                         (char *)NULL);
+        return TCL_ERROR;
+    }
+    h = Blt_Picture_Height(picture);
+    if (h > 256) {
+        Tcl_AppendResult(interp, "Can't write picture in ICO format: ",
+                         "picture height ", Blt_Itoa(h), " is greater than 256",
+                         (char *)NULL);
+        return TCL_ERROR;
+    }
     return TCL_OK;
 }
 
@@ -1632,23 +1671,21 @@ ReadIco(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer)
     return IcoToPictures(interp, fileName, dbuffer, &switches);
 }
 
-static Tcl_Obj *
-WriteIco(Tcl_Interp *interp, Blt_Picture picture)
+static int
+WriteIco(Tcl_Interp *interp, Blt_Picture picture, Blt_DBuffer dbuffer,
+         unsigned int flags)
 {
-    Blt_DBuffer dbuffer;
     IcoExportSwitches switches;
-    Tcl_Obj *objPtr;
-
+    
+    if (CheckSizeForIcoFormat(interp, picture) != TCL_OK) {
+        return TCL_ERROR;
+    }
     /* Default export switch settings. */
     memset(&switches, 0, sizeof(switches));
+    switches.flags = flags;
     switches.bg.u32 = 0xFFFFFFFF;       /* white */
 
-    dbuffer = Blt_DBuffer_Create();
-    objPtr = NULL;
-    if (PictureToIco(interp, picture, dbuffer, &switches) == TCL_OK) {
-        objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
-    }
-    return objPtr;
+    return PictureToIco(interp, picture, dbuffer, &switches);
 }
 
 static Blt_Chain
@@ -1684,7 +1721,7 @@ ImportIco(
         bytes = Tcl_GetByteArrayFromObj(switches.dataObjPtr, &numBytes);
         string = (const char *)bytes;
         if (Blt_IsBase64(string, numBytes)) {
-            if (Blt_DBuffer_Base64Decode(interp, string, numBytes, dbuffer) 
+            if (Blt_DBuffer_DecodeBase64(interp, string, numBytes, dbuffer) 
                 != TCL_OK) {
                 goto error;
             }
@@ -1696,7 +1733,7 @@ ImportIco(
     } else if (switches.fileObjPtr != NULL) {
         string = Tcl_GetString(switches.fileObjPtr);
         *fileNamePtr = string;
-        if (Blt_DBuffer_LoadFile(interp, string, dbuffer) != TCL_OK) {
+        if (Blt_DBuffer_ReadFile(interp, dbuffer, string) != TCL_OK) {
             goto error;
         }
     } else {
@@ -1714,15 +1751,16 @@ ImportIco(
     return chain;
 }
 
+
 static int
 ExportIco(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
           Tcl_Obj *const *objv)
 {
     Blt_DBuffer dbuffer;
-    Blt_Picture picture;
     IcoExportSwitches switches;
+    Blt_ChainLink link;
     int result;
-
+    
     memset(&switches, 0, sizeof(switches));
     switches.bg.u32 = 0xFFFFFFFF;       /* Default bgcolor is white. */
     switches.index = index;
@@ -1735,12 +1773,17 @@ ExportIco(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
                 "use only one -file or -data switch", (char *)NULL);
         return TCL_ERROR;
     }
-    picture = Blt_GetNthPicture(chain, switches.index);
-    if (picture == NULL) {
-        Tcl_AppendResult(interp, "bad picture index", (char *)NULL);
-        return TCL_ERROR;
-    }
     dbuffer = Blt_DBuffer_Create();
+        
+    for (link = Blt_Chain_FirstLink(chain); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        Blt_Picture picture;
+        
+        picture = Blt_Chain_GetValue(link);
+        if (CheckSizeForIcoFormat(interp, picture) != TCL_OK) {
+            return TCL_ERROR;
+        }
+    }
     result = PicturesToIco(interp, chain, dbuffer, &switches);
     if (result != TCL_OK) {
         Tcl_AppendResult(interp, "can't convert \"", 
@@ -1752,7 +1795,7 @@ ExportIco(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
 
         /* Write the image into the designated file. */
         fileName = Tcl_GetString(switches.fileObjPtr);
-        result = Blt_DBuffer_SaveFile(interp, fileName, dbuffer);
+        result = Blt_DBuffer_WriteFile(interp, dbuffer, fileName);
     } else if (switches.dataObjPtr != NULL) {
         Tcl_Obj *objPtr;
 
@@ -1765,7 +1808,7 @@ ExportIco(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
 
         /* Return the image as a base64 string in the interpreter result. */
         result = TCL_ERROR;
-        objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
+        objPtr = Blt_DBuffer_EncodeBase64ToObj(dbuffer);
         if (objPtr != NULL) {
             Tcl_SetObjResult(interp, objPtr);
             result = TCL_OK;
@@ -1786,10 +1829,10 @@ Blt_PictureIcoInit(Tcl_Interp *interp)
     };
 #endif
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
-    if (Blt_InitTkStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTkPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
 #endif    

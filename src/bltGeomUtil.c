@@ -854,3 +854,72 @@ Blt_ConvexHull(int numPoints, Point2d *points, int *numHullPtsPtr)
     *numHullPtsPtr = numVertices;
     return hull;
 }
+
+void
+Blt_GetPolygonBoundingBox(Point2d *points, int n, double *x1Ptr, double *y1Ptr,
+                          double *x2Ptr, double *y2Ptr) 
+{
+    double x1, x2, y1, y2;
+    int i;
+    
+    assert(n > 0);
+    /* Determine the bounding box of the polygon. */
+    x1 = x2 = points[0].x;
+    y1 = y2 = points[0].y;
+    for (i = 1 ; i < n; i++) {
+        if (points[i].x < x1) {
+            x1 = points[i].x;
+        } 
+        if (points[i].x > x2) {
+            x2 = points[i].x;
+        }
+        if (points[i].y < y1) {
+            y1 = points[i].y;
+        } 
+        if (points[i].y > y2) {
+            y2 = points[i].y;
+        }
+    }
+    *x1Ptr = x1;
+    *x2Ptr = x2;
+    *y1Ptr = y1;
+    *y2Ptr = y2;
+}
+
+void
+Blt_GetPolygonBBox(XPoint *points, int n, int *x1Ptr, int *y1Ptr, int *x2Ptr, 
+                   int *y2Ptr)
+{
+    int x1, x2, y2, y1;
+    int i;
+    
+    /* Determine the bounding box of the polygon. */
+    x1 = x2 = points[0].x;
+    y1 = y2 = points[0].y;
+    for (i = 1; i < n; i++) {
+        if (points[i].x < x1) {
+            x1 = points[i].x;
+        } 
+        if (points[i].x > x2) {
+            x2 = points[i].x;
+        }
+        if (points[i].y < y1) {
+            y1 = points[i].y;
+        } 
+        if (points[i].y > y2) {
+            y2 = points[i].y;
+        }
+    }
+    if (x1Ptr != NULL) {
+        *x1Ptr = x1;
+    }
+    if (x2Ptr != NULL) {
+        *x2Ptr = x2;
+    }
+    if (y1Ptr != NULL) {
+        *y1Ptr = y1;
+    }
+    if (y2Ptr != NULL) {
+        *y2Ptr = y2;
+    }
+}

@@ -39,11 +39,13 @@
 #define _BLT_AFM_H
 
 BLT_EXTERN void Blt_Afm_SetPrinting(Tcl_Interp *interp, int value);
-BLT_EXTERN int Blt_Afm_IsPrinting(void);
+BLT_EXTERN int Blt_Afm_IsPrinting(Tcl_Interp *interp);
 
 BLT_EXTERN int Blt_Afm_TextWidth(Blt_Font font, const char *s, int numBytes);
 
 BLT_EXTERN int Blt_Afm_GetMetrics(Blt_Font font, Blt_FontMetrics *fmPtr);
+
+BLT_EXTERN int Blt_Afm_SetDotsPerInch(Tcl_Interp *interp, int dpi);
 
 BLT_EXTERN const char *Blt_Afm_GetPostscriptFamily(const char *family);
 BLT_EXTERN void Blt_Afm_GetPostscriptName(const char *family, int flags, 

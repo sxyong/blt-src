@@ -36,7 +36,7 @@
  *   OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
  *   IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *
- * RotateByAreaMapping routine is from Leptonia. 
+ * RotateByAreaMapping routine is from Leptonica. 
  *
  * Copyright (C) 2001 Leptonica.  All rights reserved.  
  *
@@ -503,9 +503,9 @@ BlankPicture(Pict *destPtr, unsigned int value)
         dp->u32 = color.u32;
     }
     destPtr->flags |= BLT_PIC_DIRTY;
-    destPtr->flags &= ~(BLT_PIC_COMPOSITE | BLT_PIC_MASK);
+    destPtr->flags &= ~(BLT_PIC_COMPOSITE | BLT_PIC_MASKED);
     if (color.Alpha == 0x00) {
-        destPtr->flags |= BLT_PIC_MASK | BLT_PIC_COMPOSITE;
+        destPtr->flags |= BLT_PIC_MASKED | BLT_PIC_COMPOSITE;
     } else if (color.Alpha != 0xFF) {
         destPtr->flags |= BLT_PIC_COMPOSITE;
     }
@@ -555,16 +555,15 @@ Blt_BlankArea(Pict *destPtr, int x, int y, int w, int h,
         destRowPtr += destPtr->pixelsPerRow;
     }
     destPtr->flags |= BLT_PIC_DIRTY;
-    destPtr->flags &= ~(BLT_PIC_COMPOSITE | BLT_PIC_MASK);
+    destPtr->flags &= ~(BLT_PIC_COMPOSITE | BLT_PIC_MASKED);
     color.u32 = colorValue;
     if (color.Alpha == 0x00) {
-        destPtr->flags |= BLT_PIC_MASK;
+        destPtr->flags |= BLT_PIC_MASKED;
     } else if (color.Alpha != 0xFF) {
         destPtr->flags |= BLT_PIC_COMPOSITE;
     }
 }
 
-#ifdef notdef
 static void
 ComputeGammaTable(float gamma, unsigned char lut[])
 {
@@ -579,8 +578,9 @@ ComputeGammaTable(float gamma, unsigned char lut[])
         lut[i] = (unsigned char)CLAMP(value);
     }
 }
-#endif
 
+
+#ifdef notdef
 static void
 ComputeGammaTable2(float gamma, unsigned char lut[])
 {
@@ -604,6 +604,7 @@ ComputeGammaTable2(float gamma, unsigned char lut[])
         lut[i] = (unsigned char)CLAMP(value);
     }
 }
+#endif
 
 void
 Blt_GammaCorrectPicture(Pict *destPtr, Pict *srcPtr, float gamma)
@@ -612,7 +613,7 @@ Blt_GammaCorrectPicture(Pict *destPtr, Pict *srcPtr, float gamma)
     int y;
     unsigned char lut[256];
     
-    ComputeGammaTable2(gamma, lut);
+    ComputeGammaTable(gamma, lut);
     srcRowPtr = srcPtr->bits;
     destRowPtr = destPtr->bits;
     for (y = 0; y < srcPtr->height; y++) {
@@ -1615,18 +1616,18 @@ ByteToAsciiHex(unsigned char byte, char *string)
 Blt_DBuffer 
 Blt_PictureToDBuffer(Pict *srcPtr, int numComponents)
 {
-    Blt_DBuffer dBuffer;
+    Blt_DBuffer dbuffer;
     int length;
 
-    dBuffer = Blt_DBuffer_Create();
+    dbuffer = Blt_DBuffer_Create();
     length = srcPtr->width * srcPtr->height * numComponents;
-    Blt_DBuffer_Resize(dBuffer, length);
+    Blt_DBuffer_Resize(dbuffer, length);
     if (numComponents == 3) {
         Blt_Pixel *srcRowPtr;
         int y;
         unsigned char *bp;
         
-        bp = Blt_DBuffer_Pointer(dBuffer);
+        bp = Blt_DBuffer_Pointer(dbuffer);
         srcRowPtr = srcPtr->bits + ((srcPtr->height-1) * srcPtr->pixelsPerRow);
         for (y = (srcPtr->height - 1); y >= 0; y--) {
             Blt_Pixel *sp, *send;
@@ -1644,7 +1645,7 @@ Blt_PictureToDBuffer(Pict *srcPtr, int numComponents)
         int y;
         unsigned char *bp;
         
-        bp = Blt_DBuffer_Pointer(dBuffer);
+        bp = Blt_DBuffer_Pointer(dbuffer);
         srcRowPtr = srcPtr->bits + ((srcPtr->height-1) * srcPtr->pixelsPerRow);
         for (y = (srcPtr->height - 1); y >= 0; y--) {
             Blt_Pixel *sp, *send;
@@ -1655,8 +1656,8 @@ Blt_PictureToDBuffer(Pict *srcPtr, int numComponents)
             srcRowPtr -= srcPtr->pixelsPerRow;
         }
     }
-    Blt_DBuffer_SetLength(dBuffer, length);
-    return dBuffer;
+    Blt_DBuffer_SetLength(dbuffer, length);
+    return dbuffer;
 }
 
 /*
@@ -3029,7 +3030,7 @@ GetRotatedSize(int w, int h, float angle, int *rotWidthPtr, int *rotHeightPtr)
     corner[2].y = corner[3].y = (double)h * 0.5;
     corner[0].y = corner[1].y = -corner[2].y;
 
-    radians = -angle * DEG2RAD;
+    radians = angle * DEG2RAD;
     sinTheta = sin(radians), cosTheta = cos(radians);
     xMax = yMax = 0.0;
 
@@ -3085,7 +3086,8 @@ static Pict *
 RotateByAreaMapping(Pict *srcPtr, float angle, Blt_Pixel *bg)
 {
     int y, wm2, hm2;
-    float  sinTheta, cosTheta;
+    double  sinTheta, cosTheta;
+    double radians;
     Blt_Pixel *destRowPtr;
     Pict *destPtr;
     int rotWidth, rotHeight;
@@ -3102,8 +3104,10 @@ RotateByAreaMapping(Pict *srcPtr, float angle, Blt_Pixel *bg)
     destCy = destPtr->height / 2;
     wm2 = srcPtr->width - 2;
     hm2 = srcPtr->height - 2;
-    sinTheta = 16.0 * sin(angle);
-    cosTheta = 16.0 * cos(angle);
+
+    radians = -angle * DEG2RAD;
+    sinTheta = 16.0 * sin(radians);
+    cosTheta = 16.0 * cos(radians);
 
     destRowPtr = destPtr->bits;
     for (y = 0; y < destPtr->height; y++) {
@@ -3122,8 +3126,8 @@ RotateByAreaMapping(Pict *srcPtr, float angle, Blt_Pixel *bg)
             int xpm, ypm, xf, yf;
 
             deltaX = destCx - x;
-            xpm = (int)(-deltaX * cosTheta - deltaY * sinTheta);
-            ypm = (int)(-deltaY * cosTheta + deltaX * sinTheta);
+            xpm = (int)((-deltaX * cosTheta) - (deltaY * sinTheta));
+            ypm = (int)((-deltaY * cosTheta) + (deltaX * sinTheta));
             srcX = srcCx + (xpm >> 4);
             srcY = srcCy + (ypm >> 4);
             xf = xpm & 0x0f;
@@ -3264,34 +3268,34 @@ Blt_RotatePicture(Pict *srcPtr, float angle)
     Blt_Pixel bg;
 
     /* Make the angle positive between 0 and 360 degrees. */ 
-    angle = FMOD(angle, 360.0f);
+    angle = fmodf(angle, 360.0f);
     if (angle < 0.0) {
         angle += 360.0;
     }
     /* 
      * Handle the easy cases.
      */
-    if (FMOD(angle, 90.0f) < 0.05) {
-        int angleInt;
+    if (FMOD(angle, 90.0f) < 0.00005) {
+        int iangle;
 
-        angleInt = (int)angle;
-        switch (angleInt / 90) {
+        iangle = (int)angle;
+        switch (iangle / 90) {
         case ROTATE_270:                /* 270 degrees */
             return Rotate270(srcPtr);
-            
-        case ROTATE_90:                 /* 90 degrees */
-            return Rotate90(srcPtr);
             
         case ROTATE_180:                /* 180 degrees */
             return Rotate180(srcPtr);
             
+        case ROTATE_90:                 /* 90 degrees */
+            return Rotate90(srcPtr);            
+
         case ROTATE_0:                  /* 0 degrees */
             /* Just make a copy of the source. */
             return Blt_ClonePicture(srcPtr);
         }
     }
     bg.u32 = 0x00000000;
-    destPtr = RotateByAreaMapping(srcPtr, -angle, &bg);
+    destPtr = RotateByAreaMapping(srcPtr, angle, &bg);
     destPtr->flags |= BLT_PIC_COMPOSITE;
     return destPtr;
 }
@@ -5741,7 +5745,7 @@ SelectPixels(Pict *destPtr, Pict *srcPtr, Blt_Pixel *lowPtr, Blt_Pixel *highPtr)
         destRowPtr += destPtr->pixelsPerRow;
     }
     destPtr->flags &= ~BLT_PIC_COMPOSITE;
-    destPtr->flags |= BLT_PIC_MASK;
+    destPtr->flags |= BLT_PIC_MASKED;
 }
 
 #ifdef nodtdef
@@ -6362,7 +6366,6 @@ Blt_QueryColors(Pict *srcPtr, Blt_HashTable *tablePtr)
     }
     /* Check that the colors are not premultiplied. */
     if ((srcPtr->flags & BLT_PIC_PREMULT_COLORS) == 0) {
-        fprintf(stderr, "Unmultiplying colors\n");
         Blt_UnmultiplyColors(srcPtr);
     }
     srcRowPtr = srcPtr->bits;
@@ -6392,32 +6395,44 @@ Blt_QueryColors(Pict *srcPtr, Blt_HashTable *tablePtr)
 void
 Blt_ClassifyPicture(Pict *srcPtr)
 {
-    Blt_Pixel *srcRowPtr;
+    Blt_Pixel *srcRowPtr, *lastPtr;
     int y;
     unsigned int flags;
+    int numAlpha, numMask;
 
-    flags = BLT_PIC_GREYSCALE;
+    flags = BLT_PIC_GREYSCALE | BLT_PIC_BITMAP;
     srcRowPtr = srcPtr->bits;
+    numMask = numAlpha = 0;
+    lastPtr = NULL;
     for (y = 0; y < srcPtr->height; y++) {
         Blt_Pixel *sp, *send;
         
         for (sp = srcRowPtr, send = sp + srcPtr->width; sp < send; sp++) {
+            if (lastPtr == NULL) {
+                lastPtr = sp;
+            }
             if ((sp->Red != sp->Green) || (sp->Green != sp->Blue)) {
                 flags &= ~BLT_PIC_GREYSCALE;
             }
+            if (sp->u32 != lastPtr->u32) {
+                flags &= ~BLT_PIC_BITMAP;
+            }
             if (sp->Alpha != 0xFF) {
-                flags |= BLT_PIC_COMPOSITE;
-            }
-            if (flags == BLT_PIC_COMPOSITE) {
-                /* Stop after we found both a semi/fully-transparent and
-                 * color pixel. */
-                goto done;
-            }
+                numAlpha++;
+                if (sp->Alpha == 0x00) {
+                    numMask++;
+                }
+            } 
         }
         srcRowPtr += srcPtr->pixelsPerRow;
     }
- done:
-    srcPtr->flags &= ~(BLT_PIC_COMPOSITE | BLT_PIC_GREYSCALE);
+    if (numAlpha > 0) {
+        flags |= BLT_PIC_COMPOSITE;
+        if (numMask == numAlpha) {
+            flags |= BLT_PIC_MASKED;
+        }
+    }
+    srcPtr->flags &= ~(BLT_PIC_COMPOSITE | BLT_PIC_GREYSCALE | BLT_PIC_MASKED);
     srcPtr->flags |= flags;
 }
 
@@ -7102,7 +7117,6 @@ Blt_Dissolve2(Pict *destPtr, Pict *srcPtr, long start, long finish)
     return element;
 }                                
 
-
 /* Crossfade from into to leaving result in destination */
 static void
 CrossFadePictures(Pict *destPtr, Pict *fromPtr, Pict *toPtr, double opacity) 
@@ -7287,3 +7301,109 @@ Blt_WipePictures(Pict *destPtr, Pict *fromPtr, Pict *toPtr, int direction,
     }
 }                                
 
+
+void
+Blt_ChangeBitmapColors2(Pict *srcPtr, int bg, int fg) 
+{
+    int y;
+    Blt_Pixel *srcRowPtr;
+    
+    if (srcPtr->flags & BLT_PIC_PREMULT_COLORS) {
+        Blt_UnmultiplyColors(srcPtr);
+    }
+    srcRowPtr = srcPtr->bits;
+    for (y = 0; y < srcPtr->height; y++) {
+        Blt_Pixel *sp, *send;
+        
+        for (sp = srcRowPtr, send = sp + srcPtr->width; sp < send; sp++) {
+            if (sp->Alpha == 0x0) {
+                continue;
+            }
+            if (sp->Red == 0x00) {
+                sp->u32 = fg;
+            } else {
+                sp->u32 = bg;
+            }
+        }
+        srcRowPtr += srcPtr->pixelsPerRow;
+    }
+    srcPtr->flags &= ~BLT_PIC_PREMULT_COLORS;
+    if (bg == 0x0) {
+        srcPtr->flags |= BLT_PIC_MASKED;
+    }
+}
+
+void
+Blt_ChangeBitmapColors(Pict *srcPtr, XColor *bgColor, XColor *fgColor) 
+{
+    Blt_Pixel fg, bg;
+    int y;
+    Blt_Pixel *srcRowPtr;
+    
+    fg.u32 = bg.u32 = 0x0;
+    if (fgColor != NULL) {
+        fg.u32 = Blt_XColorToPixel(fgColor);
+    }
+    if (bgColor != NULL) {
+        bg.u32 = Blt_XColorToPixel(bgColor);
+    }
+
+    if (srcPtr->flags & BLT_PIC_PREMULT_COLORS) {
+        Blt_UnmultiplyColors(srcPtr);
+    }
+    srcRowPtr = srcPtr->bits;
+    for (y = 0; y < srcPtr->height; y++) {
+        Blt_Pixel *sp, *send;
+        
+        for (sp = srcRowPtr, send = sp + srcPtr->width; sp < send; sp++) {
+            if (sp->Alpha == 0x0) {
+                continue;
+            }
+            if (sp->Red == 0x00) {
+                sp->u32 = fg.u32;
+            } else {
+                sp->u32 = bg.u32;
+            }
+        }
+        srcRowPtr += srcPtr->pixelsPerRow;
+    }
+    srcPtr->flags &= ~BLT_PIC_PREMULT_COLORS;
+    if (bg.u32 == 0x0) {
+        srcPtr->flags |= BLT_PIC_MASKED;
+    }
+}
+
+#ifndef notdef
+void
+Blt_PictureFlags(Pict *srcPtr)
+{
+    if (srcPtr->flags & BLT_PIC_GREYSCALE) {
+        fprintf(stderr, " greyscale");
+    }
+    if (srcPtr->flags & BLT_PIC_PREMULT_COLORS) {
+        fprintf(stderr, " premultcolors");
+    }
+    if (srcPtr->flags & BLT_PIC_DIRTY) {
+        fprintf(stderr, " dirty");
+    }
+    if (srcPtr->flags & BLT_PIC_COMPOSITE) {
+         fprintf(stderr, " composite");
+    }
+    if (srcPtr->flags & BLT_PIC_MASKED) {
+         fprintf(stderr, " masked");
+    }
+    if (srcPtr->flags & BLT_PIC_BITMAP) {
+         fprintf(stderr, " bitmap");
+    }
+    if (srcPtr->flags & BLT_PIC_BITMASK) {
+         fprintf(stderr, " bitmask");
+    }
+    if (srcPtr->flags & BLT_PIC_DISPOSABLE) {
+         fprintf(stderr, " disposable");
+    }
+    if (srcPtr->flags & BLT_PIC_UNINITIALIZED) {
+         fprintf(stderr, " uninitialized");
+    }
+    fprintf(stderr, "\n");
+}
+#endif

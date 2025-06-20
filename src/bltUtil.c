@@ -1717,3 +1717,41 @@ Blt_ConvertListToList(int argc, const char **argv)
     return list;
 }
 
+
+#ifdef notdef
+#include "tclInterp.h"
+
+typedef struct _PkgAvail PkgAvail;
+
+typedef struct Package {
+    char *version;		/* Version that has been supplied in this
+				 * interpreter via "package provide"
+				 * (malloc'ed). NULL means the package doesn't
+				 * exist in this interpreter yet. */
+    PkgAvail *availPtr;		/* First in list of all available versions of
+				 * this package. */
+    ClientData clientData;	/* Client data. */
+} Package;
+
+static int
+Blt_PkgExists(Tcl_Interp *interp, const char *pkgName, const char **versionPtr)
+{
+    Interp *iPtr = (Interp *)interp;
+    Tcl_HashEntry *hPtr;
+    Package *pkgPtr;
+        
+    hPtr = Blt_FindHashEntry(&iPtr->packageTable, pkgName);
+    if (hPtr == NULL) {
+        Tcl_AppendResult(interp, "Can't find a package \"", pkgName, "\"",
+                         (char *)NULL);
+        return TCL_ERROR;
+    }
+    pkgPtr = Tcl_GetHashValue(hPtr);
+    if (pkgPtr->version == NULL) {
+        *versionPtr = NULL;
+    }
+    *versionPtr = pkgPtr->version;
+    return TCL_OK;
+}
+
+#endif

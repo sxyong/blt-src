@@ -38,18 +38,6 @@
 #ifndef _BLT_ALLOC_H
 #define _BLT_ALLOC_H
 
-/*
- *      Memory allocation/deallocation within BLT can be set to use
- *      specific memory allocators using Blt_AllocInit. The routine
- *      Blt_AllocInit allows you to specify your own memory
- *      allocation/deallocation routines for BLT on a library-wide basis.
- */
-typedef void *(Blt_MallocProc) (size_t size);
-typedef void *(Blt_ReallocProc) (void *ptr, size_t size);
-typedef void (Blt_FreeProc) (void *ptr);
-
-BLT_EXTERN void Blt_AllocInit(Blt_MallocProc *mallocProc, 
-        Blt_ReallocProc *reallocProc, Blt_FreeProc *freeProc);
 BLT_EXTERN void *Blt_Malloc(size_t size);
 BLT_EXTERN void Blt_Free(const void *mem);
 BLT_EXTERN void *Blt_Realloc(void *ptr, size_t size);

@@ -47,12 +47,15 @@
 #include <X11/Xutil.h>
 #include "bltMath.h"
 #include "bltBind.h"
+#include "bltPdf.h"
 #include "bltPs.h"
+#include "bltSvg.h"
 #include "bltBg.h"
 #include "tkDisplay.h"
 #include "bltImage.h"
 #include "bltPalette.h"
 #include "bltPicture.h"
+#include "bltPaintBrush.h"
 #include "bltGraph.h"
 #include "bltGrAxis.h"
 #include "bltGrLegd.h"
@@ -61,9 +64,24 @@
 
 #define JCLAMP(c)       ((((c) < 0.0) ? 0.0 : ((c) > 1.0) ? 1.0 : (c)))
 
+#define SIN15           0.2588190451
+#define COS15           0.96592582628
+#define SIN18           0.3090169
+#define COS18           0.90929
+#define COS30           0.86602540378443871
+#define COS36           0.8090169
+#define COS45           0.7071067
+#define COS72           0.3090169
+#define SIN30           0.5
+#define SIN36           0.5877852
+#define SIN45           0.7071067
+#define SIN72           0.9510565
 #define SQRT_PI         1.77245385090552
 #define S_RATIO         0.886226925452758
 
+#define TAN36           0.7265425
+#define TAN72           3.0776835
+#define TAN18           0.3249196
 /* Trace flags. */
 #define RECOUNT         (1<<10)         /* Trace needs to be fixed. */
 
@@ -92,12 +110,13 @@
                                          * bars for y-coordinates. */
 
 #define NOTPLAYING(g,i) \
-    (((g)->play.enabled) && (((i) < (g)->play.t1) || ((i) > (g)->play.t2)))
+    (((g)->subset.enabled) && (((i) < (g)->subset.t1) || \
+                               ((i) > (g)->subset.t2)))
 
 #define PLAYING(t,i) \
-    ((!(t)->elemPtr->obj.graphPtr->play.enabled) || \
-     (((i) >= (t)->elemPtr->obj.graphPtr->play.t1) && \
-      ((i) <= (t)->elemPtr->obj.graphPtr->play.t2)))
+    ((!(t)->elemPtr->obj.graphPtr->subset.enabled) || \
+     (((i) >= (t)->elemPtr->obj.graphPtr->subset.t1) && \
+      ((i) <= (t)->elemPtr->obj.graphPtr->subset.t2)))
 
 #define DRAWN(t,f)     (((f) & (t)->drawFlags) == (t)->drawFlags)
 
@@ -121,7 +140,6 @@
 #define MAX_DRAWRECTANGLES(d)   Blt_MaxRequestSize(d, sizeof(XRectangle))
 #define MAX_DRAWARCS(d)         Blt_MaxRequestSize(d, sizeof(XArc))
 
-#define COLOR_DEFAULT   (XColor *)1
 #define PATTERN_SOLID   ((Pixmap)1)
 
 #define PEN_INCREASING  1               /* Draw line segments for only
@@ -164,61 +182,10 @@ static SmoothingTable smoothingTable[] = {
     { (char *)NULL,             0                                       }
 };
 
-/* Symbol types for line elements */
-typedef enum {
-    SYMBOL_NONE,                        /*  0 */
-    SYMBOL_SQUARE,                      /*  1 */
-    SYMBOL_CIRCLE,                      /*  2 */
-    SYMBOL_DIAMOND,                     /*  3 */
-    SYMBOL_PLUS,                        /*  4 */
-    SYMBOL_CROSS,                       /*  5 */
-    SYMBOL_SPLUS,                       /*  6 */
-    SYMBOL_SCROSS,                      /*  7 */
-    SYMBOL_TRIANGLE,                    /*  8 */
-    SYMBOL_ARROW,                       /*  9 */
-    SYMBOL_IMAGE                        /* 10 */
-} SymbolType;
-
-typedef struct {
-    const char *name;
-    int minChars;
-    SymbolType type;
-} SymbolTable;
-
-static SymbolTable symbolTable[] = {
-    { "arrow",    1, SYMBOL_ARROW,      },
-    { "circle",   2, SYMBOL_CIRCLE,     },
-    { "cross",    2, SYMBOL_CROSS,      }, 
-    { "diamond",  1, SYMBOL_DIAMOND,    }, 
-    { "image",    0, SYMBOL_IMAGE,      }, 
-    { "none",     1, SYMBOL_NONE,       }, 
-    { "plus",     1, SYMBOL_PLUS,       }, 
-    { "scross",   2, SYMBOL_SCROSS,     }, 
-    { "splus",    2, SYMBOL_SPLUS,      }, 
-    { "square",   2, SYMBOL_SQUARE,     }, 
-    { "triangle", 1, SYMBOL_TRIANGLE,   }, 
-    { NULL,       0, 0                  }, 
-};
-
 typedef struct _LineElement LineElement;
 
 typedef struct {
-    SymbolType type;                    /* Type of symbol to be
-                                         * drawn/printed */
-    int size;                           /* Requested size of symbol in
-                                         * pixels */
-    XColor *outlineColor;               /* Outline color */
-    int outlineWidth;                   /* Width of the outline */
-    GC outlineGC;                       /* Outline graphics context */
-    XColor *fillColor;                  /* Normal fill color */
-    GC fillGC;                          /* Fill graphics context */
-    Tk_Image image;                     /* This is used of image symbols.  */
-} Symbol;
-
-typedef struct {
-    const char *name;                   /* Pen style identifier.  If NULL
-                                         * pen was statically allocated. */
-    ClassId classId;                    /* Type of pen */
+    GraphObject obj;
     const char *typeId;                 /* String token identifying the
                                          * type of pen. */
     unsigned int flags;                 /* Indicates if the pen element is
@@ -229,8 +196,7 @@ typedef struct {
     Blt_ConfigSpec *configSpecs;        /* Configuration specifications */
     PenConfigureProc *configProc;
     PenDestroyProc *destroyProc;
-    Graph *graphPtr;                    /* Graph that the pen is associated
-                                         * with. */
+    XColor *disabledColor;
 
     /* Symbol attributes. */
     Symbol symbol;                      /* Element symbol type */
@@ -240,6 +206,7 @@ typedef struct {
     XColor *traceColor;                 /* Line segment color */
     XColor *traceOffColor;              /* Line segment dash gap color */
     GC traceGC;                         /* Line segment graphics context */
+    GC disabledTraceGC;                 /* Line segment graphics context */
     int traceWidth;                     /* Width of the line segments. If
                                          * lineWidth is 0, no line will be
                                          * drawn, only symbols. */
@@ -250,6 +217,7 @@ typedef struct {
     int errorCapWidth;                  /* Width of the cap on error bars. */
     XColor *errorColor;                 /* Color of the error bar. */
     GC errorGC;                         /* Error bar graphics context. */
+    GC disabledErrorGC;                 /* Error bar graphics context. */
 
     /* Show value attributes. */
     unsigned int valueFlags;            /* Indicates whether to display
@@ -258,6 +226,29 @@ typedef struct {
     const char *valueFormat;            /* A printf format string. */
     TextStyle valueStyle;               /* Text attributes (color, font,
                                          * rotation, etc.) of the value. */
+    Tcl_Obj *colorObjPtr;               /* Default color name.  May be
+                                         * "auto" to automatically rotate
+                                         * through different colors. */
+    Tcl_Obj *errorObjPtr;               /* Color for the errorbar. "defcolor" 
+                                         * selects the -color value. */
+    Tcl_Obj *outlineObjPtr;             /* Color for the 3D border outline
+                                         * and the stipple.  "defcolor" 
+                                         * selects the -color value. */
+    Tcl_Obj *fillObjPtr;                /* Color for the background of the
+                                         * bar. May be "". "defcolor" selects
+                                         * the -color value. */
+    Tcl_Obj *valueObjPtr;               /* Color for the value text.
+                                         * "defcolor" selects the -color
+                                         * value. */
+    Tcl_Obj *stippleObjPtr;             /* Color for the stipple foreground.
+                                         * "defcolor" selects the -color
+                                         * value. */
+    Tcl_Obj *traceObjPtr;               /* Color for the trace. "defcolor" 
+                                         * selects the -color
+                                         * value. */
+    Tcl_Obj *traceOffObjPtr;            /* Color for the off dash trace.
+                                         * May be "". "defcolor" selects
+                                         * the -color value. */
 } LinePen;
 
 /* 
@@ -279,29 +270,12 @@ typedef struct _TraceSegment {
 } TraceSegment;
 
 /* 
- * A TracePoint represents the individual point in a trace. 
- */
-typedef struct _TracePoint {
-    struct _TracePoint *next;           /* Pointer to next point in trace. */
-    float x, y;                         /* Screen coordinate of the point. */
-    int index;                          /* Index of this coordinate
-                                         * pointing back to the raw world
-                                         * values in the individual data
-                                         * arrays. This index is replicated
-                                         * for generated values. */
-    unsigned int flags;                 /* Flags associated with a point
-                                         * are described below. */
-} TracePoint;
-
-
-/* 
  * A trace represents a polyline of connected line segments using the same
  * line and symbol style.  They are stored in a chain of traces.
  */
 typedef struct _Trace {
     LineElement *elemPtr;
     TracePoint *head, *tail;
-    int numPoints;                      /* # of points in the trace. */
     Blt_ChainLink link;
     LinePen *penPtr;
     unsigned short flags;               /* Flags associated with a trace
@@ -309,6 +283,9 @@ typedef struct _Trace {
     unsigned short drawFlags;           /* Flags for individual points and
                                          * segments when drawing the
                                          * trace. */
+    int numPoints;                      /* # of points in the trace. */
+
+    /* Fields specific to the line trace. */
     TraceSegment *segments;             /* Segments used for errorbars. */
     int numSegments;
     Point2d *fillPts;                   /* Polygon representing the area
@@ -324,16 +301,13 @@ typedef struct {
 } LineStyle;
 
 struct _LineElement {
-    GraphObj obj;                       /* Must be first field in element. */
+    GraphObject obj;                  /* Must be first field in element. */
     unsigned int flags;         
     Blt_HashEntry *hashPtr;
 
     /* Fields specific to elements. */
     Blt_ChainLink link;                 /* Element's link in display list. */
     const char *label;                  /* Label displayed in legend */
-    unsigned short row, col;            /* Position of the entry in the
-                                         * legend. */
-    int legendRelief;                   /* Relief of label in legend. */
     Axis2d axes;                        /* X-axis and Y-axis mapping the
                                          * element */
     ElemValues x, y, w;                 /* Contains array of floating point
@@ -352,7 +326,8 @@ struct _LineElement {
                                          * active. */
     ElementProcs *procsPtr;
     Blt_ConfigSpec *configSpecs;        /* Configuration specifications. */
-    LinePen *activePenPtr;              /* Standard Pens */
+    /* Standard Pens */
+    LinePen *activePenPtr;              
     LinePen *normalPenPtr;
     LinePen *builtinPenPtr;
     Blt_Chain styles;                   /* Palette of pens. */
@@ -391,10 +366,6 @@ struct _LineElement {
     /* Drawing-related data structures. */
 
     /* Area-under-curve fill attributes. */
-    XColor *fillFgColor;
-    XColor *fillBgColor;
-    GC fillGC;
-
     Blt_Bg areaBg;                      /* Background representing the
                                          * color of the area under the
                                          * curve. */
@@ -419,6 +390,8 @@ struct _LineElement {
     Axis *zAxisPtr;
 };
 
+typedef struct _Blt_Picture Pict;
+
 static Blt_OptionParseProc ObjToSmooth;
 static Blt_OptionPrintProc SmoothToObj;
 static Blt_CustomOption smoothOption =
@@ -440,14 +413,6 @@ static Blt_CustomOption errorbarsOption =
     ObjToErrorBars, ErrorBarsToObj, NULL, (ClientData)0
 };
 
-static Blt_OptionFreeProc FreeSymbolProc;
-static Blt_OptionParseProc ObjToSymbol;
-static Blt_OptionPrintProc SymbolToObj;
-static Blt_CustomOption symbolOption =
-{
-    ObjToSymbol, SymbolToObj, FreeSymbolProc, (ClientData)0
-};
-
 static Blt_OptionFreeProc FreeBackground;
 static Blt_OptionParseProc ObjToBackground;
 static Blt_OptionPrintProc BackgroundToObj;
@@ -455,6 +420,14 @@ static Blt_CustomOption backgroundOption = {
     ObjToBackground, BackgroundToObj, FreeBackground, (ClientData)0
 };
 
+static Blt_OptionFreeProc FreePenColorsProc;
+static Blt_OptionParseProc ObjToPenColorsProc;
+static Blt_OptionPrintProc PenColorsToObjProc;
+static Blt_CustomOption penColorsOption = {
+    ObjToPenColorsProc, PenColorsToObjProc, FreePenColorsProc, (ClientData)0
+};
+
+BLT_EXTERN Blt_CustomOption bltElementSymbolOption;
 BLT_EXTERN Blt_CustomOption bltAxisOption;
 BLT_EXTERN Blt_CustomOption bltColorOption;
 BLT_EXTERN Blt_CustomOption bltElementTagsOption;
@@ -469,7 +442,6 @@ BLT_EXTERN Blt_CustomOption bltYAxisOption;
 #define DEF_AXIS_X              "x"
 #define DEF_AXIS_Y              "y"
 #define DEF_DATA                (char *)NULL
-#define DEF_FILL_COLOR          "defcolor"
 #define DEF_HIDE                "no"
 #define DEF_LABEL               (char *)NULL
 #define DEF_LABEL_RELIEF        "flat"
@@ -481,32 +453,32 @@ BLT_EXTERN Blt_CustomOption bltYAxisOption;
 #define DEF_SCALE_SYMBOLS       "yes"
 #define DEF_SMOOTH              "linear"
 #define DEF_STATE               "normal"
-#define DEF_STIPPLE             (char *)NULL
 #define DEF_STYLES              ""
 #define DEF_SYMBOL              "circle"
 #define DEF_TAGS                "all"
 #define DEF_X_DATA              (char *)NULL
 #define DEF_Y_DATA              (char *)NULL
-#define DEF_PEN_ACTIVE_COLOR    RGB_BLUE
-#define DEF_PEN_COLOR           RGB_NAVYBLUE
-#define DEF_PEN_DASHES          (char *)NULL
-#define DEF_PEN_DASHES          (char *)NULL
-#define DEF_PEN_DIRECTION       "both"
 
+
+#define DEF_PEN_ACTIVE_COLOR            "red2"
+#define DEF_PEN_DASHES                  (char *)NULL
+#define DEF_PEN_DIRECTION               "both"
+#define DEF_PEN_DISABLED_COLOR          "gray40"
 #define DEF_PEN_ERRORBARS               "both"
 #define DEF_PEN_ERRORBAR_CAPWIDTH       "0"
-#define DEF_PEN_ERRORBAR_COLOR          "defcolor"
+#define DEF_PEN_ERRORBAR_COLOR          RGB_BLACK
 #define DEF_PEN_ERRORBAR_LINEWIDTH      "1"
-
-#define DEF_PEN_FILL_COLOR              "defcolor"
 #define DEF_PEN_LINEWIDTH               "1"
-#define DEF_PEN_NORMAL_COLOR            RGB_NAVYBLUE
-#define DEF_PEN_OFFDASH_COLOR           (char *)NULL
-#define DEF_PEN_OUTLINE_COLOR           "defcolor"
+#define DEF_PEN_LINE_COLOR              "defcolor"
+#define DEF_PEN_NORMAL_COLOR            "auto"
+#define DEF_PEN_OFFDASH_COLOR           ""
 #define DEF_PEN_OUTLINE_WIDTH           "1"
 #define DEF_PEN_PIXELS                  "0.1i"
 #define DEF_PEN_SHOW_VALUES             "no"
 #define DEF_PEN_SYMBOL                  "circle"
+#define DEF_PEN_SYMBOL_FILL_COLOR       "defcolor"
+#define DEF_PEN_SYMBOL_OUTLINE_COLOR    "defcolor"
+#define DEF_PEN_TRACE_COLOR             "defcolor"
 #define DEF_PEN_TYPE                    "line"
 #define DEF_PEN_VALUE_ANCHOR            "s"
 #define DEF_PEN_VALUE_ANGLE             (char *)NULL
@@ -519,25 +491,25 @@ static Blt_ConfigSpec lineSpecs[] =
     {BLT_CONFIG_CUSTOM, "-activepen", "activePen", "ActivePen",
         DEF_ACTIVE_PEN, Blt_Offset(LineElement, activePenPtr),
         BLT_CONFIG_NULL_OK, &bltLinePenOption},
-    {BLT_CONFIG_COLOR, "-areaforeground", "areaForeground", "AreaForeground",
-        DEF_PATTERN_FG, Blt_Offset(LineElement, fillFgColor), 
-        BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_CUSTOM, "-areabackground", "areaBackground", 
         "AreaBackground", DEF_PATTERN_BG, 0, BLT_CONFIG_NULL_OK,
         &backgroundOption},
     {BLT_CONFIG_SYNONYM, "-bindtags", "tags"},
-    {BLT_CONFIG_COLOR, "-color", "color", "Color", DEF_PEN_COLOR, 
-        Blt_Offset(LineElement, builtinPen.traceColor), 0},
+    {BLT_CONFIG_CUSTOM, "-color", "color", "Color", DEF_PEN_NORMAL_COLOR, 
+        Blt_Offset(LineElement, builtinPen.colorObjPtr), 0, &penColorsOption},
     {BLT_CONFIG_DASHES, "-dashes", "dashes", "Dashes", DEF_PEN_DASHES, 
         Blt_Offset(LineElement, builtinPen.traceDashes), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_CUSTOM, "-data", "data", "Data", DEF_DATA, 0, 0, 
         &bltValuePairsOption},
+    {BLT_CONFIG_COLOR, "-disabledcolor", "disabledColor", "DisabledColor",
+       DEF_PEN_DISABLED_COLOR,
+       Blt_Offset(LineElement, builtinPen.disabledColor), 0},
     {BLT_CONFIG_CUSTOM, "-errorbars", "errorBars", "ErrorBars",
         DEF_PEN_ERRORBARS, Blt_Offset(LineElement, builtinPen.errorFlags), 
         BLT_CONFIG_DONT_SET_DEFAULT, &errorbarsOption},
-    {BLT_CONFIG_CUSTOM, "-errorbarcolor", "errorBarColor", "ErrorBarColor",
-        DEF_PEN_ERRORBAR_COLOR, 
-        Blt_Offset(LineElement, builtinPen.errorColor), 0, &bltColorOption},
+    {BLT_CONFIG_OBJ, "-errorbarcolor", "errorBarColor", "ErrorBarColor",
+        DEF_PEN_ERRORBAR_COLOR,
+        Blt_Offset(LineElement, builtinPen.errorObjPtr), 0},
     {BLT_CONFIG_PIXELS_NNEG,"-errorbarlinewidth", "errorBarLineWidth", 
         "ErrorBarLineWidth", DEF_PEN_ERRORBAR_LINEWIDTH, 
         Blt_Offset(LineElement, builtinPen.errorLineWidth),
@@ -546,17 +518,15 @@ static Blt_ConfigSpec lineSpecs[] =
         "ErrorBarCapWidth", DEF_PEN_ERRORBAR_CAPWIDTH, 
         Blt_Offset(LineElement, builtinPen.errorCapWidth),
         BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_CUSTOM, "-fill", "fill", "Fill", DEF_PEN_FILL_COLOR, 
-        Blt_Offset(LineElement, builtinPen.symbol.fillColor), 
-        BLT_CONFIG_NULL_OK, &bltColorOption},
+    {BLT_CONFIG_OBJ, "-fill", "fill", "Fill", DEF_PEN_SYMBOL_FILL_COLOR, 
+        Blt_Offset(LineElement, builtinPen.fillObjPtr), 0},
     {BLT_CONFIG_BITMASK, "-hide", "hide", "Hide", DEF_HIDE, 
         Blt_Offset(LineElement, flags), BLT_CONFIG_DONT_SET_DEFAULT,
         (Blt_CustomOption *)HIDDEN},
     {BLT_CONFIG_STRING, "-label", "label", "Label", (char *)NULL, 
         Blt_Offset(LineElement, label), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_RELIEF, "-legendrelief", "legendRelief", "LegendRelief",
-        DEF_LABEL_RELIEF, Blt_Offset(LineElement, legendRelief),
-        BLT_CONFIG_DONT_SET_DEFAULT}, 
+    {BLT_CONFIG_OBJ, "-linecolor", "lineColor", "LineColor", DEF_PEN_LINE_COLOR,
+        Blt_Offset(LineElement, builtinPen.traceObjPtr), 0},
     {BLT_CONFIG_PIXELS_NNEG, "-linewidth", "lineWidth", "LineWidth",
         DEF_PEN_LINEWIDTH, Blt_Offset(LineElement, builtinPen.traceWidth),
         BLT_CONFIG_DONT_SET_DEFAULT},
@@ -567,14 +537,11 @@ static Blt_ConfigSpec lineSpecs[] =
     {BLT_CONFIG_INT_NNEG, "-maxsymbols", "maxSymbols", "MaxSymbols",
         DEF_MAX_SYMBOLS, Blt_Offset(LineElement, reqMaxSymbols),
         BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_CUSTOM, "-offdash", "offDash", "OffDash", 
-        DEF_PEN_OFFDASH_COLOR, 
-        Blt_Offset(LineElement, builtinPen.traceOffColor),
-        BLT_CONFIG_NULL_OK, &bltColorOption},
-    {BLT_CONFIG_CUSTOM, "-outline", "outline", "Outline", 
-        DEF_PEN_OUTLINE_COLOR, 
-        Blt_Offset(LineElement, builtinPen.symbol.outlineColor), 
-        0, &bltColorOption},
+    {BLT_CONFIG_OBJ, "-offdash", "offDash", "OffDash", DEF_PEN_OFFDASH_COLOR, 
+        Blt_Offset(LineElement, builtinPen.traceOffObjPtr), 0},
+    {BLT_CONFIG_OBJ, "-outline", "outline", "Outline", 
+        DEF_PEN_SYMBOL_OUTLINE_COLOR, 
+        Blt_Offset(LineElement, builtinPen.outlineObjPtr), 0},
     {BLT_CONFIG_PIXELS_NNEG, "-outlinewidth", "outlineWidth", "OutlineWidth",
         DEF_PEN_OUTLINE_WIDTH, 
         Blt_Offset(LineElement, builtinPen.symbol.outlineWidth),
@@ -586,9 +553,11 @@ static Blt_ConfigSpec lineSpecs[] =
         Blt_Offset(LineElement, zAxisPtr), 0, &bltAxisOption},
     {BLT_CONFIG_PIXELS_NNEG, "-pixels", "pixels", "Pixels", DEF_PEN_PIXELS, 
         Blt_Offset(LineElement, builtinPen.symbol.size), GRAPH | STRIPCHART}, 
+#ifdef notdef
     {BLT_CONFIG_FLOAT, "-reduce", "reduce", "Reduce",
         DEF_REDUCE, Blt_Offset(LineElement, rTolerance),
         GRAPH | STRIPCHART | BLT_CONFIG_DONT_SET_DEFAULT},
+#endif
     {BLT_CONFIG_BOOLEAN, "-scalesymbols", "scaleSymbols", "ScaleSymbols",
         DEF_SCALE_SYMBOLS, Blt_Offset(LineElement, scaleSymbols),
         BLT_CONFIG_DONT_SET_DEFAULT},
@@ -604,7 +573,7 @@ static Blt_ConfigSpec lineSpecs[] =
         Blt_Offset(LineElement, styles), 0, &bltLineStylesOption},
     {BLT_CONFIG_CUSTOM, "-symbol", "symbol", "Symbol", DEF_PEN_SYMBOL, 
         Blt_Offset(LineElement, builtinPen.symbol), 
-        BLT_CONFIG_DONT_SET_DEFAULT, &symbolOption},
+        BLT_CONFIG_DONT_SET_DEFAULT, &bltElementSymbolOption},
     {BLT_CONFIG_CUSTOM, "-tags", "tags", "Tags", DEF_TAGS, 0,
         BLT_CONFIG_NULL_OK, &bltElementTagsOption},
     {BLT_CONFIG_CUSTOM, "-trace", "trace", "Trace", DEF_PEN_DIRECTION, 
@@ -613,9 +582,9 @@ static Blt_ConfigSpec lineSpecs[] =
     {BLT_CONFIG_ANCHOR, "-valueanchor", "valueAnchor", "ValueAnchor",
         DEF_PEN_VALUE_ANCHOR, 
         Blt_Offset(LineElement, builtinPen.valueStyle.anchor), 0},
-    {BLT_CONFIG_COLOR, "-valuecolor", "valueColor", "ValueColor",
+    {BLT_CONFIG_OBJ, "-valuecolor", "valueColor", "ValueColor",
         DEF_PEN_VALUE_COLOR, 
-        Blt_Offset(LineElement, builtinPen.valueStyle.color), 0},
+        Blt_Offset(LineElement, builtinPen.valueObjPtr), 0},
     {BLT_CONFIG_FONT, "-valuefont", "valueFont", "ValueFont",
         DEF_PEN_VALUE_FONT, 
         Blt_Offset(LineElement, builtinPen.valueStyle.font), 0},
@@ -655,25 +624,25 @@ static Blt_ConfigSpec stripSpecs[] =
     {BLT_CONFIG_CUSTOM, "-activepen", "activePen", "ActivePen",
         DEF_ACTIVE_PEN, Blt_Offset(LineElement, activePenPtr), 
         BLT_CONFIG_NULL_OK, &bltLinePenOption},
-    {BLT_CONFIG_COLOR, "-areaforeground", "areaForeground", "areaForeground",
-        DEF_PATTERN_FG, Blt_Offset(LineElement, fillFgColor), 
-        BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_CUSTOM, "-areabackground", "areaBackground", 
         "AreaBackground", DEF_PATTERN_BG, 0, BLT_CONFIG_NULL_OK,
         &backgroundOption},
     {BLT_CONFIG_SYNONYM, "-bindtags", "tags"},
-    {BLT_CONFIG_COLOR, "-color", "color", "Color", DEF_PEN_COLOR,
-        Blt_Offset(LineElement, builtinPen.traceColor), 0},
+    {BLT_CONFIG_CUSTOM, "-color", "color", "Color", DEF_PEN_NORMAL_COLOR,
+        Blt_Offset(LineElement, builtinPen.colorObjPtr), 0, &penColorsOption},
     {BLT_CONFIG_DASHES, "-dashes", "dashes", "Dashes", DEF_PEN_DASHES, 
         Blt_Offset(LineElement, builtinPen.traceDashes), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_CUSTOM, "-data", "data", "Data", DEF_DATA, 0, 0, 
         &bltValuePairsOption},
+    {BLT_CONFIG_COLOR, "-disabledcolor", "disabledColor", "DisabledColor",
+       DEF_PEN_DISABLED_COLOR,
+       Blt_Offset(LineElement, builtinPen.disabledColor), 0},
     {BLT_CONFIG_CUSTOM, "-errorbars", "errorBars", "ErrorBars",
         DEF_PEN_ERRORBARS, Blt_Offset(LineElement, builtinPen.errorFlags), 
         BLT_CONFIG_DONT_SET_DEFAULT, &errorbarsOption},
-    {BLT_CONFIG_CUSTOM, "-errorbarcolor", "errorBarColor", "ErrorBarColor",
-        DEF_PEN_ERRORBAR_COLOR, 
-        Blt_Offset(LineElement, builtinPen.errorColor), 0, &bltColorOption},
+    {BLT_CONFIG_OBJ, "-errorbarcolor", "errorBarColor", "ErrorBarColor",
+        DEF_PEN_ERRORBAR_COLOR,
+        Blt_Offset(LineElement, builtinPen.errorObjPtr), 0},
     {BLT_CONFIG_PIXELS_NNEG, "-errorbarlinewidth", "errorBarLineWidth", 
         "ErrorBarLineWidth", DEF_PEN_ERRORBAR_LINEWIDTH, 
         Blt_Offset(LineElement, builtinPen.errorLineWidth),
@@ -682,17 +651,15 @@ static Blt_ConfigSpec stripSpecs[] =
         "ErrorBarCapWidth", DEF_PEN_ERRORBAR_CAPWIDTH, 
         Blt_Offset(LineElement, builtinPen.errorCapWidth), 
         BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_CUSTOM, "-fill", "fill", "Fill", DEF_PEN_FILL_COLOR, 
-        Blt_Offset(LineElement, builtinPen.symbol.fillColor),
-        BLT_CONFIG_NULL_OK, &bltColorOption},
+    {BLT_CONFIG_OBJ, "-fill", "fill", "Fill", DEF_PEN_SYMBOL_FILL_COLOR, 
+        Blt_Offset(LineElement, builtinPen.fillObjPtr), 0},
     {BLT_CONFIG_BITMASK, "-hide", "hide", "Hide", DEF_HIDE, 
         Blt_Offset(LineElement, flags), BLT_CONFIG_DONT_SET_DEFAULT,
         (Blt_CustomOption *)HIDDEN},
     {BLT_CONFIG_STRING, "-label", "label", "Label", (char *)NULL, 
         Blt_Offset(LineElement, label), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_RELIEF, "-legendrelief", "legendRelief", "LegendRelief",
-        DEF_LABEL_RELIEF, Blt_Offset(LineElement, legendRelief),
-        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_OBJ, "-linecolor", "lineColor", "LineColor", DEF_PEN_LINE_COLOR,
+        Blt_Offset(LineElement, builtinPen.traceObjPtr), 0},
     {BLT_CONFIG_PIXELS_NNEG, "-linewidth", "lineWidth", "LineWidth", 
         DEF_PEN_LINEWIDTH, Blt_Offset(LineElement, builtinPen.traceWidth), 
         BLT_CONFIG_DONT_SET_DEFAULT},
@@ -703,14 +670,11 @@ static Blt_ConfigSpec stripSpecs[] =
     {BLT_CONFIG_INT_NNEG, "-maxsymbols", "maxSymbols", "MaxSymbols",
         DEF_MAX_SYMBOLS, Blt_Offset(LineElement, reqMaxSymbols),
         BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_CUSTOM, "-offdash", "offDash", "OffDash", 
-        DEF_PEN_OFFDASH_COLOR, 
-        Blt_Offset(LineElement, builtinPen.traceOffColor),
-        BLT_CONFIG_NULL_OK, &bltColorOption},
-    {BLT_CONFIG_CUSTOM, "-outline", "outline", "Outline",
-        DEF_PEN_OUTLINE_COLOR, 
-        Blt_Offset(LineElement, builtinPen.symbol.outlineColor), 0, 
-        &bltColorOption},
+    {BLT_CONFIG_OBJ, "-offdash", "offDash", "OffDash", DEF_PEN_OFFDASH_COLOR,
+        Blt_Offset(LineElement, builtinPen.traceOffObjPtr), 0},
+    {BLT_CONFIG_OBJ, "-outline", "outline", "Outline",
+        DEF_PEN_SYMBOL_OUTLINE_COLOR, 
+        Blt_Offset(LineElement, builtinPen.outlineObjPtr), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_PIXELS_NNEG, "-outlinewidth", "outlineWidth", "OutlineWidth",
         DEF_PEN_OUTLINE_WIDTH, 
         Blt_Offset(LineElement, builtinPen.symbol.outlineWidth),
@@ -733,15 +697,15 @@ static Blt_ConfigSpec stripSpecs[] =
         Blt_Offset(LineElement, styles), 0, &bltLineStylesOption},
     {BLT_CONFIG_CUSTOM, "-symbol", "symbol", "Symbol", DEF_PEN_SYMBOL, 
         Blt_Offset(LineElement, builtinPen.symbol), 
-        BLT_CONFIG_DONT_SET_DEFAULT, &symbolOption},
+        BLT_CONFIG_DONT_SET_DEFAULT, &bltElementSymbolOption},
     {BLT_CONFIG_CUSTOM, "-tags", "tags", "Tags", DEF_TAGS, 0,
         BLT_CONFIG_NULL_OK, &bltElementTagsOption},
     {BLT_CONFIG_ANCHOR, "-valueanchor", "valueAnchor", "ValueAnchor",
         DEF_PEN_VALUE_ANCHOR, 
         Blt_Offset(LineElement, builtinPen.valueStyle.anchor), 0},
-    {BLT_CONFIG_COLOR, "-valuecolor", "valueColor", "ValueColor",
+    {BLT_CONFIG_OBJ, "-valuecolor", "valueColor", "ValueColor",
         DEF_PEN_VALUE_COLOR, 
-        Blt_Offset(LineElement, builtinPen.valueStyle.color), 0},
+        Blt_Offset(LineElement, builtinPen.valueObjPtr), 0},
     {BLT_CONFIG_FONT, "-valuefont", "valueFont", "ValueFont",
         DEF_PEN_VALUE_FONT, 
         Blt_Offset(LineElement, builtinPen.valueStyle.font), 0},
@@ -778,33 +742,35 @@ static Blt_ConfigSpec stripSpecs[] =
 
 static Blt_ConfigSpec penSpecs[] =
 {
-    {BLT_CONFIG_COLOR, "-color", "color", "Color", DEF_PEN_ACTIVE_COLOR, 
-        Blt_Offset(LinePen, traceColor), ACTIVE_PEN},
-    {BLT_CONFIG_COLOR, "-color", "color", "Color", DEF_PEN_NORMAL_COLOR, 
-        Blt_Offset(LinePen, traceColor), NORMAL_PEN},
+    {BLT_CONFIG_CUSTOM, "-color", "color", "Color", DEF_PEN_ACTIVE_COLOR, 
+        Blt_Offset(LinePen, colorObjPtr), ACTIVE_PEN, &penColorsOption},
+    {BLT_CONFIG_CUSTOM, "-color", "color", "Color", DEF_PEN_NORMAL_COLOR, 
+        Blt_Offset(LinePen, colorObjPtr), NORMAL_PEN, &penColorsOption},
     {BLT_CONFIG_DASHES, "-dashes", "dashes", "Dashes", DEF_PEN_DASHES, 
         Blt_Offset(LinePen, traceDashes), BLT_CONFIG_NULL_OK | ALL_PENS},
+    {BLT_CONFIG_COLOR, "-disabledcolor", "disabledColor", "DisabledColor",
+       DEF_PEN_DISABLED_COLOR, Blt_Offset(LinePen, disabledColor), ALL_PENS},
     {BLT_CONFIG_CUSTOM, "-errorbars", "errorBars", "ErrorBars",
         DEF_PEN_ERRORBARS, Blt_Offset(LinePen, errorFlags),
         BLT_CONFIG_DONT_SET_DEFAULT, &errorbarsOption},
-    {BLT_CONFIG_CUSTOM, "-errorbarcolor", "errorBarColor", "ErrorBarColor",
-        DEF_PEN_ERRORBAR_COLOR, Blt_Offset(LinePen, errorColor), 
-        ALL_PENS, &bltColorOption},
+    {BLT_CONFIG_OBJ, "-errorbarcolor", "errorBarColor", "ErrorBarColor",
+        DEF_PEN_ERRORBAR_COLOR, Blt_Offset(LinePen, errorObjPtr), ALL_PENS},
     {BLT_CONFIG_PIXELS_NNEG, "-errorbarlinewidth", "errorBarLineWidth", 
         "ErrorBarLineWidth", DEF_PEN_ERRORBAR_LINEWIDTH, 
         Blt_Offset(LinePen, errorLineWidth), 
         ALL_PENS | BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_CUSTOM, "-fill", "fill", "Fill", DEF_PEN_FILL_COLOR, 
-        Blt_Offset(LinePen, symbol.fillColor), BLT_CONFIG_NULL_OK | ALL_PENS, 
-        &bltColorOption},
+    {BLT_CONFIG_OBJ, "-fill", "fill", "Fill", DEF_PEN_SYMBOL_FILL_COLOR, 
+        Blt_Offset(LinePen, fillObjPtr), ALL_PENS},
+    {BLT_CONFIG_OBJ, "-linecolor", "lineColor", "LineColor", DEF_PEN_LINE_COLOR,
+        Blt_Offset(LinePen, traceObjPtr), ALL_PENS},
     {BLT_CONFIG_PIXELS_NNEG, "-linewidth", "lineWidth", "LineWidth", 
         DEF_PEN_LINEWIDTH, Blt_Offset(LinePen, traceWidth), 
         ALL_PENS | BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_CUSTOM, "-offdash", "offDash", "OffDash", DEF_PEN_OFFDASH_COLOR,
-        Blt_Offset(LinePen, traceOffColor), BLT_CONFIG_NULL_OK | ALL_PENS, 
-        &bltColorOption},
-    {BLT_CONFIG_CUSTOM, "-outline", "outline", "Outline", DEF_PEN_OUTLINE_COLOR,
-        Blt_Offset(LinePen, symbol.outlineColor), ALL_PENS, &bltColorOption},
+    {BLT_CONFIG_OBJ, "-offdash", "offDash", "OffDash", DEF_PEN_OFFDASH_COLOR,
+        Blt_Offset(LinePen, traceOffObjPtr), ALL_PENS},
+    {BLT_CONFIG_OBJ, "-outline", "outline", "Outline",
+        DEF_PEN_SYMBOL_OUTLINE_COLOR, Blt_Offset(LinePen, outlineObjPtr),
+        ALL_PENS},
     {BLT_CONFIG_PIXELS_NNEG, "-outlinewidth", "outlineWidth", "OutlineWidth",
         DEF_PEN_OUTLINE_WIDTH, Blt_Offset(LinePen, symbol.outlineWidth),
         BLT_CONFIG_DONT_SET_DEFAULT | ALL_PENS},
@@ -815,13 +781,13 @@ static Blt_ConfigSpec penSpecs[] =
         ALL_PENS | BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_CUSTOM, "-symbol", "symbol", "Symbol", DEF_PEN_SYMBOL, 
         Blt_Offset(LinePen, symbol), BLT_CONFIG_DONT_SET_DEFAULT | ALL_PENS, 
-        &symbolOption},
+        &bltElementSymbolOption},
     {BLT_CONFIG_STRING, "-type", (char *)NULL, (char *)NULL, DEF_PEN_TYPE, 
         Blt_Offset(Pen, typeId), ALL_PENS | BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_ANCHOR, "-valueanchor", "valueAnchor", "ValueAnchor",
         DEF_PEN_VALUE_ANCHOR, Blt_Offset(LinePen, valueStyle.anchor), ALL_PENS},
-    {BLT_CONFIG_COLOR, "-valuecolor", "valueColor", "ValueColor",
-        DEF_PEN_VALUE_COLOR, Blt_Offset(LinePen, valueStyle.color), ALL_PENS},
+    {BLT_CONFIG_OBJ, "-valuecolor", "valueColor", "ValueColor",
+        DEF_PEN_VALUE_COLOR, Blt_Offset(LinePen, valueObjPtr), ALL_PENS},
     {BLT_CONFIG_FONT, "-valuefont", "valueFont", "ValueFont",
         DEF_PEN_VALUE_FONT, Blt_Offset(LinePen, valueStyle.font), ALL_PENS},
     {BLT_CONFIG_STRING, "-valueformat", "valueFormat", "ValueFormat",
@@ -848,6 +814,13 @@ static ElementExtentsProc ExtentsProc;
 static ElementToPostScriptProc ActiveToPostScriptProc;
 static ElementToPostScriptProc NormalToPostScriptProc;
 static ElementSymbolToPostScriptProc SymbolToPostScriptProc;
+static ElementToPdfProc ActiveToPdfProc;
+static ElementToPdfProc NormalToPdfProc;
+static ElementSymbolToPdfProc SymbolToPdfProc;
+static ElementToSvgProc ActiveToSvgProc;
+static ElementToSvgProc NormalToSvgProc;
+static ElementSymbolToSvgProc SymbolToSvgProc;
+
 static ElementMapProc MapProc;
 static DistanceProc DistanceToYProc;
 static DistanceProc DistanceToXProc;
@@ -879,126 +852,6 @@ static int tkpWinRopModes[] =
 
 #endif
 
-/*
- *---------------------------------------------------------------------------
- *      Custom configuration option (parse and print) routines
- *---------------------------------------------------------------------------
- */
-static void
-DestroySymbol(Display *display, Symbol *symbolPtr)
-{
-    if (symbolPtr->image != NULL) {
-        Tk_FreeImage(symbolPtr->image);
-        symbolPtr->image = NULL;
-    }
-    symbolPtr->type = SYMBOL_NONE;
-}
-/*
- *---------------------------------------------------------------------------
- *
- * ImageChangedProc
- *
- *
- * Results:
- *      None.
- *
- *---------------------------------------------------------------------------
- */
-/* ARGSUSED */
-static void
-ImageChangedProc(
-    ClientData clientData,
-    int x, int y, int w, int h,         /* Not used. */
-    int imageWidth, int imageHeight)    /* Not used. */
-{
-    Element *elemPtr;
-    Graph *graphPtr;
-
-    elemPtr = clientData;
-    elemPtr->flags |= MAP_ITEM;
-    graphPtr = elemPtr->obj.graphPtr;
-    graphPtr->flags |= CACHE_DIRTY;
-    Blt_EventuallyRedrawGraph(graphPtr);
-}
-
-/*ARGSUSED*/
-static void
-FreeSymbolProc(
-    ClientData clientData,              /* Not used. */
-    Display *display,                   /* Not used. */
-    char *widgRec,
-    int offset)
-{
-    Symbol *symbolPtr = (Symbol *)(widgRec + offset);
-
-    DestroySymbol(display, symbolPtr);
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * ObjToSymbol --
- *
- *      Convert the string representation of a line style or symbol name
- *      into its numeric form.
- *
- * Results:
- *      The return value is a standard TCL result.  The symbol type is
- *      written into the widget record.
- *
- *---------------------------------------------------------------------------
- */
-/*ARGSUSED*/
-static int
-ObjToSymbol(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
-            Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
-{
-    Symbol *symbolPtr = (Symbol *)(widgRec + offset);
-    const char *string;
-    SymbolTable *p;
-    int length;
-    char c;
-
-    string = Tcl_GetStringFromObj(objPtr, &length);
-    if (length == 0) {
-        /* Empty string means to symbol. */
-        DestroySymbol(Tk_Display(tkwin), symbolPtr);
-        symbolPtr->type = SYMBOL_NONE;
-        return TCL_OK;
-    }
-    c = string[0];
-    if (c == '@') {
-        Tk_Image tkImage;
-        Element *elemPtr = (Element *)widgRec;
-
-        /* Must be an image. */
-        tkImage = Tk_GetImage(interp, tkwin, string+1, ImageChangedProc, 
-                elemPtr);
-        if (tkImage == NULL) {
-            return TCL_ERROR;
-        }
-        DestroySymbol(Tk_Display(tkwin), symbolPtr);
-        symbolPtr->image = tkImage;
-        symbolPtr->type = SYMBOL_IMAGE;
-        return TCL_OK;
-    }
-
-    for (p = symbolTable; p->name != NULL; p++) {
-        if ((length < p->minChars) || (p->minChars == 0)) {
-            continue;
-        }
-        if ((c == p->name[0]) && (strncmp(string, p->name, length) == 0)) {
-            DestroySymbol(Tk_Display(tkwin), symbolPtr);
-            symbolPtr->type = p->type;
-            return TCL_OK;
-        }
-    }
-    Tcl_AppendResult(interp, "bad symbol type \"", string, 
-        "\": should be \"none\", \"circle\", \"square\", \"diamond\", "
-        "\"plus\", \"cross\", \"splus\", \"scross\", \"triangle\", "
-        "\"arrow\" or @imageName ", (char *)NULL);
-    return TCL_ERROR;
-}
 
 /*
  *---------------------------------------------------------------------------
@@ -1093,42 +946,6 @@ BackgroundToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
         string = "";
     }
     return Tcl_NewStringObj(string, -1);
-}
-
-
-/*
- *---------------------------------------------------------------------------
- *
- * SymbolToObj --
- *
- *      Convert the symbol value into a string.
- *
- * Results:
- *      The string representing the symbol type or line style is returned.
- *
- *---------------------------------------------------------------------------
- */
-/*ARGSUSED*/
-static Tcl_Obj *
-SymbolToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
-            char *widgRec, int offset, int flags)
-{
-    Symbol *symbolPtr = (Symbol *)(widgRec + offset);
-    SymbolTable *p;
-
-    if (symbolPtr->type == SYMBOL_IMAGE) {
-        Tcl_Obj *objPtr;
-
-        objPtr = Tcl_NewStringObj("@", 1);
-        Tcl_AppendToObj(objPtr, Blt_Image_Name(symbolPtr->image), -1);
-        return objPtr;
-    }
-    for (p = symbolTable; p->name != NULL; p++) {
-        if (p->type == symbolPtr->type) {
-            return Tcl_NewStringObj(p->name, -1);
-        }
-    }
-    return Tcl_NewStringObj("?unknown symbol type?", -1);
 }
 
 /*
@@ -1408,10 +1225,442 @@ PenDirToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     return Tcl_NewStringObj(NameOfPenDir(penDir), -1);
 }
 
+static XColor *
+GetSymbolColors(LinePen *penPtr, XColor **fillColorPtr,
+                XColor **outlineColorPtr)
+{
+    XColor *outlineColor, *fillColor, *defaultColor;
+    
+    /* Set line and foreground attributes */
+    outlineColor = penPtr->symbol.outlineColor;
+    fillColor    = penPtr->symbol.fillColor;
+    defaultColor = penPtr->traceColor;
+    
+    *outlineColorPtr = outlineColor;
+    *fillColorPtr = fillColor;
+    return defaultColor;
+}
+
+static const char *
+NextColor(Graph *graphPtr)
+{
+    const char *color;
+    static const char *autoColors[] = {
+#ifdef notdef
+        "#FFA4A4", "#A4FFA4", "#FFE1A4", "#ABC6FF", "#FFFFCC", "#E0A9FF",
+        "#FFB2A4", "#A4FFCB", "#FFE6CC", "#B0B9FF", "#F4FFA4", "#FFCCFF",
+        "#FFC4A4", "#b3ffe6", "#FFfBb3", "#B7B0FF", "#e6ffcc", "#FFA4EE",
+        "#FFCCb3", "#A4FFFF", "#FFCFA4", "#aacce6", "#E1FFA4", "#FFA4D7",
+        "#dFD5A4", "#ABE3FF", "#bFD4A4", "#CBACFF", "#D5FFA4", "#ffb3e8",
+        "#FFDBA4", "#ABD3FF", "#FFE9A4", "#D4ABFF", "#C4FFA4", "#FFB7B7",
+#endif
+        "#0072BD",	
+        "#D95319",
+        "#EDB120",
+        "#7E2F8E",
+        "#77AC30",
+        "#4DBEEE",
+        "#A2142F",
+        /*old*/
+	"#74FF00",                      /* V8 */
+	"#E100FF",                      /* V9 */
+	"#0099FF",                      /* V10 */
+	"#FFBF00",                      /* V11 */
+	"#FF001A",                      /* V12 */
+	"#0099FF",                      /* V13 */
+	"#B5FF00",                      /* v14 */
+	"#00FFF3",                      /* V15 */
+	"#FF00A5",                      /* V16 */
+	"#FFF400",                      /* V17 */
+	"#FF6300",                      /* V18 */
+	"#0039FF",                      /* V19 */
+	"#3600FF",                      /* V20 */
+	"#00FF24",                      /* V21 */
+	"#00FF81",                      /* V22 */
+	"#0039FF",                      /* V23 */
+	"#7300FF",                      /* V24 */
+	"#FFF400",                      /* V25 */
+        "#3a5fcd", "#cdcd00", "#cd1076", "#0000cd", "#cd0000",
+        "#00cd00", "#009acd", "#00c5cd", "#a2b5cd", "#7ac5cd",
+        "#66cdaa", "#a2cd5a", "#cd9b9b", "#cdba96", "#cd3333",
+        "#cd6600", "#cd8c95", "#cd00cd", "#9a32cd", "#6ca6cd",
+        "#9ac0cd", "#9bcd9b", "#00cd66", "#cdc673", "#cdad00",
+        "#cd5555", "#cd853f", "#cd7054", "#cd5b45", "#cd6889",
+        "#cd69c9", "#551a8b"
+    };
+    static int numColors = sizeof(autoColors) / sizeof(char *);
+    if (graphPtr->nextColorIndex >= numColors) {
+        graphPtr->nextColorIndex = 0;
+    }
+    color = autoColors[graphPtr->nextColorIndex];
+    graphPtr->nextColorIndex++;
+    return color;
+    
+}
+
+static Tcl_Obj *
+NextColorObj(Graph *graphPtr)
+{
+    return Tcl_NewStringObj(NextColor(graphPtr), -1);
+}
+
 /*
  *---------------------------------------------------------------------------
  *
- * ConfigurePenProc --
+ * IsDarkShadowColor --
+ *
+ *---------------------------------------------------------------------------
+ */
+INLINE static int
+IsDarkShadowColor(Tcl_Obj *objPtr)
+{
+    const char *string;
+
+    string = Tcl_GetString(objPtr);
+    if ((string[0] == 'd') && (strcmp("darkshadow", string) == 0)) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * IsLightShadowColor --
+ *
+ *---------------------------------------------------------------------------
+ */
+INLINE static int
+IsLightShadowColor(Tcl_Obj *objPtr)
+{
+    const char *string;
+
+    string = Tcl_GetString(objPtr);
+    if ((string[0] == 'l') && (strcmp("lightshadow", string) == 0)) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * IsDefaultColor --
+ *
+ *---------------------------------------------------------------------------
+ */
+INLINE static int
+IsDefaultColor(Tcl_Obj *objPtr)
+{
+    const char *string;
+
+    string = Tcl_GetString(objPtr);
+    if ((string[0] == 'd') && (strcmp("defcolor", string) == 0)) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * IsEmptyColor --
+ *
+ *---------------------------------------------------------------------------
+ */
+INLINE static int
+IsEmptyColor(Tcl_Obj *objPtr)
+{
+    int length;
+
+    Tcl_GetStringFromObj(objPtr, &length);
+    if (length == 0) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FreePenColors --
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static void
+FreePenColors(LinePen *penPtr)
+{
+    if (penPtr->symbol.fillColor != NULL) {
+        Tk_FreeColor(penPtr->symbol.fillColor);
+    }
+    if (penPtr->symbol.outlineColor != NULL) {
+        Tk_FreeColor(penPtr->symbol.outlineColor);
+    }
+    if (penPtr->errorColor != NULL) {
+        Tk_FreeColor(penPtr->errorColor);
+    }
+    if (penPtr->valueStyle.color != NULL) {
+        Tk_FreeColor(penPtr->valueStyle.color);
+    }
+    if (penPtr->traceOffColor != NULL) {
+        Tk_FreeColor(penPtr->traceOffColor);
+    }
+    if (penPtr->traceColor != NULL) {
+        Tk_FreeColor(penPtr->traceColor);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ConfigurePenColors --
+ *
+ *      Builds fill, outline, errorbar, and value color resources according
+ *      the default color and the overrides given.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+ConfigurePenColors(Tcl_Interp *interp, Tk_Window tkwin, LinePen *penPtr)
+{
+    XColor *colorPtr;
+    Tcl_Obj *fillObjPtr, *outlineObjPtr, *errorObjPtr, *valueObjPtr;
+    Tcl_Obj *traceObjPtr, *traceOffObjPtr;
+    Blt_Pixel color, light, dark;
+    const char *colorName;
+    
+    traceOffObjPtr = traceObjPtr = valueObjPtr = errorObjPtr = outlineObjPtr =
+        fillObjPtr = penPtr->colorObjPtr;
+
+    if (Blt_GetPixel(interp, Tcl_GetString(penPtr->colorObjPtr), &color)) {
+        return TCL_ERROR;
+    }
+    Blt_GetShadows(color, &light, &dark);
+    if (!IsDefaultColor(penPtr->fillObjPtr)) {
+        fillObjPtr = penPtr->fillObjPtr;
+    }
+    if (!IsDefaultColor(penPtr->outlineObjPtr)) {
+        outlineObjPtr = penPtr->outlineObjPtr;
+    }
+    if (!IsDefaultColor(penPtr->errorObjPtr)) {
+        errorObjPtr = penPtr->errorObjPtr;
+    }
+    if (!IsDefaultColor(penPtr->valueObjPtr)) {
+        valueObjPtr = penPtr->valueObjPtr;
+    }
+    if (!IsDefaultColor(penPtr->traceOffObjPtr)) {
+        traceOffObjPtr = penPtr->traceOffObjPtr;
+    }
+    if (!IsDefaultColor(penPtr->traceObjPtr)) {
+        traceObjPtr = penPtr->traceObjPtr;
+    }
+
+    /* Trace color */
+    if (IsDarkShadowColor(traceObjPtr)) {
+        colorName = Blt_NameOfPixel(&dark);
+    } else if (IsLightShadowColor(traceObjPtr)) {
+        colorName = Blt_NameOfPixel(&light);
+    } else {
+        colorName = Tcl_GetString(traceObjPtr);
+    }
+    colorPtr = Tk_GetColor(interp, tkwin, colorName);
+    if (colorPtr == NULL) {
+        fprintf(stderr, "can't get trace color from %s\n", colorName);
+        return TCL_ERROR;
+    }
+    if (penPtr->traceColor != NULL) {
+        Tk_FreeColor(penPtr->traceColor);
+    }
+    penPtr->traceColor = colorPtr;
+
+    /* Trace off dash color */
+    if (IsEmptyColor(traceOffObjPtr)) {
+        colorPtr = NULL;
+    } else {
+        if (IsDarkShadowColor(traceOffObjPtr)) {
+            colorName = Blt_NameOfPixel(&dark);
+        } else if (IsLightShadowColor(traceOffObjPtr)) {
+            colorName = Blt_NameOfPixel(&light);
+        } else {
+            colorName = Tcl_GetString(traceOffObjPtr);
+        }
+        colorPtr = Tk_GetColor(interp, tkwin, colorName);
+        if (colorPtr == NULL) {
+            fprintf(stderr, "can't get trace off color from %s\n", colorName);
+            return TCL_ERROR;
+        }
+    }
+    if (penPtr->traceOffColor != NULL) {
+        Tk_FreeColor(penPtr->traceOffColor);
+    }
+    penPtr->traceOffColor = colorPtr;
+
+    /* Symbol background */
+    if (IsEmptyColor(fillObjPtr)) {
+        colorPtr = NULL;
+    } else {
+        const char *colorName;
+        
+        if (IsDarkShadowColor(fillObjPtr)) {
+            colorName = Blt_NameOfPixel(&dark);
+        } else if (IsLightShadowColor(fillObjPtr)) {
+            colorName = Blt_NameOfPixel(&light);
+        } else {
+            colorName = Tcl_GetString(fillObjPtr);
+        }
+        colorPtr = Tk_GetColor(interp, tkwin, colorName);
+        if (colorPtr == NULL) {
+            fprintf(stderr, "can't get background from %s\n",
+                    colorName);
+            return TCL_ERROR;
+        }
+    }
+    if (penPtr->symbol.fillColor != NULL) {
+        Tk_FreeColor(penPtr->symbol.fillColor);
+    }
+    penPtr->symbol.fillColor = colorPtr;
+
+    /* Symbol outline */
+    if (IsEmptyColor(outlineObjPtr)) {
+        colorPtr = NULL;
+    } else {
+        const char *colorName;
+        
+        if (IsDarkShadowColor(outlineObjPtr)) {
+            colorName = Blt_NameOfPixel(&dark);
+        } else if (IsLightShadowColor(outlineObjPtr)) {
+            colorName = Blt_NameOfPixel(&light);
+        } else {
+            colorName = Tcl_GetString(outlineObjPtr);
+        }
+        colorPtr = Tk_GetColor(interp, tkwin, colorName);
+        if (colorPtr == NULL) {
+            fprintf(stderr, "can't get outline from %s\n",
+                    colorName);
+            return TCL_ERROR;
+        }
+    }
+    if (penPtr->symbol.outlineColor != NULL) {
+        Tk_FreeColor(penPtr->symbol.outlineColor);
+    }
+    penPtr->symbol.outlineColor = colorPtr;
+
+    /* Error bar color */
+    colorPtr = Tk_AllocColorFromObj(interp, tkwin, errorObjPtr);
+    if (colorPtr == NULL) {
+        fprintf(stderr, "can't get error color from %s\n",
+                Tcl_GetString(errorObjPtr));
+        return TCL_ERROR;
+    }
+    if (penPtr->errorColor != NULL) {
+        Tk_FreeColor(penPtr->errorColor);
+    }
+    penPtr->errorColor = colorPtr;
+
+    /* Value color */
+    colorPtr = Tk_AllocColorFromObj(interp, tkwin, valueObjPtr);
+    if (colorPtr == NULL) {
+        fprintf(stderr, "can't get value color from %s\n",
+                Tcl_GetString(valueObjPtr));
+        return TCL_ERROR;
+    }
+    if (penPtr->valueStyle.color != NULL) {
+        Tk_FreeColor(penPtr->valueStyle.color);
+    }
+    penPtr->valueStyle.color = colorPtr;
+    return TCL_OK;
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FreePenColorsProc --
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static void
+FreePenColorsProc(ClientData clientData, Display *display, char *widgRec,
+               int offset)
+{
+    Tcl_Obj *colorObjPtr = *(Tcl_Obj **)(widgRec + offset);
+
+    if (colorObjPtr != NULL) {
+        Tcl_DecrRefCount(colorObjPtr);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ObjToPenColorsProc --
+ *
+ *      Convert the string representation of a color into a XColor pointer
+ *      and sets all the pen's colors to that color.
+ *
+ * Results:
+ *      The return value is a standard TCL result.  The color pointer is
+ *      written into the widget record.
+ *
+ * TODO
+ *      Add "auto" color.  Recognize the value hasn't changed.  
+ *      
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+ObjToPenColorsProc(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+                   Tcl_Obj *objPtr, char *widgRec, int offset, int flags)
+{
+    GraphObject *grObjPtr = (GraphObject *)widgRec;
+    Tcl_Obj **colorObjPtrPtr = (Tcl_Obj **)(widgRec + offset);
+    const char *string;
+    
+    string = Tcl_GetString(objPtr);
+    if ((string[0] == 'a') && (strcmp(string, "auto") == 0)) {
+        *colorObjPtrPtr = NextColorObj(grObjPtr->graphPtr);
+    } else {
+        Blt_Pixel pixel;
+        
+        if (Blt_GetPixel(interp, string, &pixel) != TCL_OK) {
+            return TCL_ERROR;
+        }
+        Tcl_IncrRefCount(objPtr);
+        *colorObjPtrPtr = objPtr;
+    }
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * PenColorsToObjProc --
+ *
+ *      Convert the color value into a string.
+ *
+ * Results:
+ *      The string representing the symbol color is returned.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static Tcl_Obj *
+PenColorsToObjProc(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+                   char *widgRec, int offset, int flags)
+{
+    Tcl_Obj *colorObjPtr = *(Tcl_Obj **)(widgRec + offset);
+
+    Tcl_IncrRefCount(colorObjPtr);
+    return colorObjPtr;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ConfigurePen --
  *
  *      Sets up the appropriate configuration parameters in the GC.  It is
  *      assumed the parameters have been previously set by a call to
@@ -1429,37 +1678,46 @@ PenDirToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
  */
 /*ARGSUSED*/
 static int
-ConfigurePenProc(Graph *graphPtr, Pen *basePtr)
+ConfigurePen(Graph *graphPtr, LinePen *penPtr)
 {
-    LinePen *penPtr = (LinePen *)basePtr;
     unsigned long gcMask;
     GC newGC;
     XGCValues gcValues;
     XColor *colorPtr;
 
+    if (ConfigurePenColors(graphPtr->interp, graphPtr->tkwin, penPtr)
+        != TCL_OK) {
+        return TCL_ERROR;
+    }
     /*
      * Set the outline GC for this pen: GCForeground is outline color.
      */
-    gcMask = (GCLineWidth | GCForeground);
+    gcMask = (GCLineWidth | GCForeground | GCLineStyle | GCCapStyle |
+        GCJoinStyle);
     colorPtr = penPtr->symbol.outlineColor;
-    if (colorPtr == COLOR_DEFAULT) {
-        colorPtr = penPtr->traceColor;
-    }
     gcValues.foreground = colorPtr->pixel;
     gcValues.line_width = LineWidth(penPtr->symbol.outlineWidth);
+    gcValues.cap_style = CapProjecting;
+    gcValues.join_style = JoinRound;
+    gcValues.line_style = LineSolid;
+
     newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
     if (penPtr->symbol.outlineGC != NULL) {
         Tk_FreeGC(graphPtr->display, penPtr->symbol.outlineGC);
     }
     penPtr->symbol.outlineGC = newGC;
 
+    gcValues.foreground = penPtr->disabledColor->pixel;
+    newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
+    if (penPtr->symbol.disabledOutlineGC != NULL) {
+        Tk_FreeGC(graphPtr->display, penPtr->symbol.disabledOutlineGC);
+    }
+    penPtr->symbol.disabledOutlineGC = newGC;
+    
     /* Fill GC for symbols: GCForeground is fill color */
 
     gcMask = (GCLineWidth | GCForeground);
     colorPtr = penPtr->symbol.fillColor;
-    if (colorPtr == COLOR_DEFAULT) {
-        colorPtr = penPtr->traceColor;
-    }
     newGC = NULL;
     if (colorPtr != NULL) {
         gcValues.foreground = colorPtr->pixel;
@@ -1470,19 +1728,23 @@ ConfigurePenProc(Graph *graphPtr, Pen *basePtr)
     }
     penPtr->symbol.fillGC = newGC;
 
+    gcValues.foreground = penPtr->disabledColor->pixel;
+    newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
+    if (penPtr->symbol.disabledFillGC != NULL) {
+        Tk_FreeGC(graphPtr->display, penPtr->symbol.disabledFillGC);
+    }
+    penPtr->symbol.disabledFillGC = newGC;
+
     /* Line segments */
 
     gcMask = (GCLineWidth | GCForeground | GCLineStyle | GCCapStyle |
         GCJoinStyle);
-    gcValues.cap_style = CapButt;
+    gcValues.cap_style = CapRound;
     gcValues.join_style = JoinRound;
     gcValues.line_style = LineSolid;
     gcValues.line_width = LineWidth(penPtr->traceWidth);
 
     colorPtr = penPtr->traceOffColor;
-    if (colorPtr == COLOR_DEFAULT) {
-        colorPtr = penPtr->traceColor;
-    }
     if (colorPtr != NULL) {
         gcMask |= GCBackground;
         gcValues.background = colorPtr->pixel;
@@ -1503,11 +1765,20 @@ ConfigurePenProc(Graph *graphPtr, Pen *basePtr)
     }
     penPtr->traceGC = newGC;
 
+    gcValues.foreground = penPtr->disabledColor->pixel;
+    gcValues.background = penPtr->disabledColor->pixel;
+    newGC = Blt_GetPrivateGC(graphPtr->tkwin, gcMask, &gcValues);
+    if (LineIsDashed(penPtr->traceDashes)) {
+        penPtr->traceDashes.offset = penPtr->traceDashes.values[0] / 2;
+        Blt_SetDashes(graphPtr->display, newGC, &penPtr->traceDashes);
+    }
+    if (penPtr->disabledTraceGC != NULL) {
+        Blt_FreePrivateGC(graphPtr->display, penPtr->disabledTraceGC);
+    }
+    penPtr->disabledTraceGC = newGC;
+
     gcMask = (GCLineWidth | GCForeground);
     colorPtr = penPtr->errorColor;
-    if (colorPtr == COLOR_DEFAULT) {
-        colorPtr = penPtr->traceColor;
-    }
     gcValues.line_width = LineWidth(penPtr->errorLineWidth);
     gcValues.foreground = colorPtr->pixel;
     newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
@@ -1516,13 +1787,19 @@ ConfigurePenProc(Graph *graphPtr, Pen *basePtr)
     }
     penPtr->errorGC = newGC;
 
+    gcValues.foreground = penPtr->disabledColor->pixel;
+    newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
+    if (penPtr->disabledErrorGC != NULL) {
+        Tk_FreeGC(graphPtr->display, penPtr->disabledErrorGC);
+    }
+    penPtr->disabledErrorGC = newGC;
     return TCL_OK;
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * DestroyPenProc --
+ * DestroyPen --
  *
  *      Release memory and resources allocated for the style.
  *
@@ -1535,10 +1812,9 @@ ConfigurePenProc(Graph *graphPtr, Pen *basePtr)
  *---------------------------------------------------------------------------
  */
 static void
-DestroyPenProc(Graph *graphPtr, Pen *basePtr)
+DestroyPen(Graph *graphPtr, LinePen *penPtr)
 {
-    LinePen *penPtr = (LinePen *)basePtr;
-
+    FreePenColors(penPtr);
     Blt_Ts_FreeStyle(graphPtr->display, &penPtr->valueStyle);
     if (penPtr->symbol.outlineGC != NULL) {
         Tk_FreeGC(graphPtr->display, penPtr->symbol.outlineGC);
@@ -1552,6 +1828,30 @@ DestroyPenProc(Graph *graphPtr, Pen *basePtr)
     if (penPtr->traceGC != NULL) {
         Blt_FreePrivateGC(graphPtr->display, penPtr->traceGC);
     }
+    if (penPtr->symbol.disabledOutlineGC != NULL) {
+        Tk_FreeGC(graphPtr->display, penPtr->symbol.disabledOutlineGC);
+    }
+    if (penPtr->symbol.disabledFillGC != NULL) {
+        Tk_FreeGC(graphPtr->display, penPtr->symbol.disabledFillGC);
+    }
+    if (penPtr->disabledErrorGC != NULL) {
+        Tk_FreeGC(graphPtr->display, penPtr->disabledErrorGC);
+    }
+    if (penPtr->disabledTraceGC != NULL) {
+        Blt_FreePrivateGC(graphPtr->display, penPtr->disabledTraceGC);
+    }
+}
+
+static int
+ConfigurePenProc(Graph *graphPtr, Pen *basePtr)
+{
+    return ConfigurePen(graphPtr, (LinePen *)basePtr);
+}
+
+static void
+DestroyPenProc(Graph *graphPtr, Pen *basePtr)
+{
+    DestroyPen(graphPtr, (LinePen *)basePtr);
 }
 
 static void
@@ -1564,24 +1864,23 @@ InitPen(LinePen *penPtr)
     penPtr->configSpecs = penSpecs;
     penPtr->destroyProc = DestroyPenProc;
     penPtr->flags = NORMAL_PEN;
-    penPtr->symbol.outlineColor = penPtr->symbol.fillColor = COLOR_DEFAULT;
     penPtr->symbol.outlineWidth = penPtr->traceWidth = 1;
     penPtr->symbol.type = SYMBOL_CIRCLE;
     penPtr->valueFlags = SHOW_NONE;
 }
 
 Pen *
-Blt_CreateLinePen2(Graph *graphPtr, ClassId id, Blt_HashEntry *hPtr)
+Blt_Graph_CreateLinePen2(Graph *graphPtr, unsigned int id, Blt_HashEntry *hPtr)
 {
     LinePen *penPtr;
 
     penPtr = Blt_AssertCalloc(1, sizeof(LinePen));
-    penPtr->name = Blt_GetHashKey(&graphPtr->penTable, hPtr);
-    penPtr->classId = id;
-    penPtr->graphPtr = graphPtr;
+    penPtr->obj.name = Blt_GetHashKey(&graphPtr->penTable, hPtr);
+    penPtr->obj.classId = id;
+    penPtr->obj.graphPtr = graphPtr;
     penPtr->hashPtr = hPtr;
     InitPen(penPtr);
-    if (strcmp(penPtr->name, "activeLine") == 0) {
+    if (strcmp(penPtr->obj.name, "activeLine") == 0) {
         penPtr->flags = ACTIVE_PEN;
     }
     Blt_SetHashValue(hPtr, penPtr);
@@ -1936,7 +2235,7 @@ NewPoint(LineElement *elemPtr, double x, double y, int index)
     p->flags = 0;
     p->x = x;
     p->y = y;
-    Blt_GraphExtents(elemPtr, &exts);
+    Blt_Graph_Extents(elemPtr, &exts);
     if (PointInRegion(&exts, p->x, p->y)) {
         p->flags |= VISIBLE;
     }
@@ -2032,8 +2331,6 @@ AppendPoint(Trace *tracePtr, TracePoint *p)
 static void
 ResetElement(LineElement *elemPtr) 
 {
-    Blt_ChainLink link, next;
-
     if (elemPtr->pointPool != NULL) {
         Blt_Pool_Destroy(elemPtr->pointPool);
     }
@@ -2044,15 +2341,17 @@ ResetElement(LineElement *elemPtr)
     }
     elemPtr->segmentPool = Blt_Pool_Create(BLT_FIXED_SIZE_ITEMS);
 
-    for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL; 
-         link = next) {
-        Trace *tracePtr;
-
-        next = Blt_Chain_NextLink(link);
-        tracePtr = Blt_Chain_GetValue(link);
-        FreeTrace(elemPtr->traces, tracePtr);
-    }
     if (elemPtr->traces != NULL) {
+        Blt_ChainLink link, next;
+
+        for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL; 
+             link = next) {
+            Trace *tracePtr;
+            
+            next = Blt_Chain_NextLink(link);
+            tracePtr = Blt_Chain_GetValue(link);
+            FreeTrace(elemPtr->traces, tracePtr);
+        }
         Blt_Chain_Destroy(elemPtr->traces);
         elemPtr->traces = NULL;
     }
@@ -2112,7 +2411,7 @@ GetScreenPoints(LineElement *elemPtr)
         if (j == n) {
             break;
         }
-        r = Blt_Map2D(graphPtr, x[j], y[j], &elemPtr->axes);
+        r = Blt_Graph_Map2D(graphPtr, x[j], y[j], &elemPtr->axes);
         p = NewPoint(elemPtr, r.x, r.y, j);
         p->flags |= KNOT;
         broken = TRUE;
@@ -2324,7 +2623,7 @@ GenerateParametricSplineOld(Trace *tracePtr)
     Blt_Spline xspline, yspline;
     int smooth;
 
-    Blt_GraphExtents(elemPtr, &exts);
+    Blt_Graph_Extents(elemPtr, &exts);
     xspline = yspline = NULL;
 
     /* 
@@ -2440,7 +2739,8 @@ GenerateParametricSplineOld(Trace *tracePtr)
  *      based upon spline.
  *
  * FIXME:  Can't interpolate knots along the Y-axis.   Need to break
- *         up point array into interchangable X and Y vectors earlier. *           Pass extents (left/right or top/bottom) as parameters.
+ *         up point array into interchangable X and Y vectors earlier. 
+ *         Pass extents (left/right or top/bottom) as parameters.
  *
  *---------------------------------------------------------------------------
  */
@@ -2455,7 +2755,7 @@ GenerateParametricCubicSpline(Trace *tracePtr)
     int i, count;
     TracePoint *p, *q;
 
-    Blt_GraphExtents(elemPtr, &exts);
+    Blt_Graph_Extents(elemPtr, &exts);
 
     /* 
      * Populate the x2 array with both the original X-coordinates and extra
@@ -2526,8 +2826,9 @@ GenerateParametricCubicSpline(Trace *tracePtr)
     result = Blt_ComputeNaturalParametricSpline(points, tracePtr->numPoints, 
         &exts, FALSE, iPts, niPts);
     if (!result) {
-        /* The spline interpolation failed.  We will fall back to the current
-         * coordinates and do no smoothing (standard line segments).  */
+        /* The spline interpolation failed.  We will fall back to the
+         * current coordinates and do no smoothing (standard line
+         * segments).  */
         elemPtr->smooth = SMOOTH_NONE;
         Blt_Free(iPts);
         return;
@@ -2624,7 +2925,7 @@ GenerateCatromSpline(Trace *tracePtr)
     if (spline == NULL) {
         return;                         /* Can't interpolate. */
     }
-    Blt_GraphExtents(elemPtr, &exts);
+    Blt_Graph_Extents(elemPtr, &exts);
     for (i = 0, p = tracePtr->head, q = p->next; q != NULL; q = q->next, i++) {
         Point2d p1, p2;
         double d, dp, dq;
@@ -2770,7 +3071,8 @@ static double
 DistanceToXProc(
     int x, int y,                       /* Test X-Y coordinate. */
     Point2d *p, 
-    Point2d *q,                         /* End points of the line segment. */
+    Point2d *q,                         /* End points of the line
+                                           segment. */
     Point2d *t)                         /* (out) Point on line segment. */
 {
     double dx, dy;
@@ -2778,11 +3080,13 @@ DistanceToXProc(
 
     if (p->x > q->x) {
         if ((x > p->x) || (x < q->x)) {
-            return DBL_MAX;             /* X-coordinate outside line segment. */
+            return DBL_MAX;             /* X-coordinate outside line
+                                           segment. */
         }
     } else {
         if ((x > q->x) || (x < p->x)) {
-            return DBL_MAX;             /* X-coordinate outside line segment. */
+            return DBL_MAX;             /* X-coordinate outside line
+                                           segment. */
         }
     }
     dx = p->x - q->x;
@@ -2791,8 +3095,8 @@ DistanceToXProc(
     if (FABS(dx) < DBL_EPSILON) {
         double d1, d2;
         /* 
-         * Same X-coordinate indicates a vertical line.  Pick the closest end
-         * point.
+         * Same X-coordinate indicates a vertical line.  Pick the closest
+         * end point.
          */
         d1 = p->y - y;
         d2 = q->y - y;
@@ -2839,8 +3143,8 @@ DistanceToYProc(
     if (FABS(dy) < DBL_EPSILON) {
         double d1, d2;
 
-        /* Save Y-coordinate indicates an horizontal line. Pick the closest end
-         * point. */
+        /* Save Y-coordinate indicates an horizontal line. Pick the closest
+         * end point. */
         d1 = p->x - x;
         d2 = q->x - x;
         if (FABS(d1) < FABS(d2)) {
@@ -2880,7 +3184,8 @@ static void
 NearestPoint(
     LineElement *elemPtr,               /* Line element to be searched. */
     NearestElement *nearestPtr)         /* Assorted information related to
-                                         * searching for the nearest point */
+                                         * searching for the nearest
+                                         * point */
 {
     Blt_ChainLink link;
 
@@ -2973,7 +3278,7 @@ NearestSegment(
                 nearestPtr->index = p->index;
                 nearestPtr->distance = d;
                 nearestPtr->item = elemPtr;
-                nearestPtr->point = Blt_InvMap2D(graphPtr, b.x, b.y, 
+                nearestPtr->point = Blt_Graph_InvMap2D(graphPtr, b.x, b.y, 
                         &elemPtr->axes);
             }
             p = q;
@@ -2987,8 +3292,8 @@ NearestSegment(
  *
  * NearestProc --
  *
- *      Find the closest point or line segment (if interpolated) to the given
- *      window coordinate in the line element.
+ *      Find the closest point or line segment (if interpolated) to the
+ *      given window coordinate in the line element.
  *
  * Results:
  *      Returns the distance of the closest point among other information.
@@ -3190,7 +3495,7 @@ ExtentsProc(Element *basePtr)
             double left;
             
             if ((elemPtr->xLow.min <= 0.0) && (IsLogScale(elemPtr->axes.x))) {
-                left = Blt_FindElemValuesMinimum(&elemPtr->xLow, DBL_MIN);
+                left = Blt_Graph_FindElemValuesMinimum(&elemPtr->xLow, DBL_MIN);
             } else {
                 left = elemPtr->xLow.min;
             }
@@ -3233,7 +3538,7 @@ ExtentsProc(Element *basePtr)
             double top;
             
             if ((elemPtr->yLow.min <= 0.0) && (IsLogScale(elemPtr->axes.y))) {
-                top = Blt_FindElemValuesMinimum(&elemPtr->yLow, DBL_MIN);
+                top = Blt_Graph_FindElemValuesMinimum(&elemPtr->yLow, DBL_MIN);
             } else {
                 top = elemPtr->yLow.min;
             }
@@ -3277,7 +3582,7 @@ BackgroundChangedProc(ClientData clientData)
     graphPtr = elemPtr->obj.graphPtr;
     if (graphPtr->tkwin != NULL) {
         graphPtr->flags |= REDRAW_WORLD;
-        Blt_EventuallyRedrawGraph(graphPtr);
+        Blt_Graph_EventuallyRedraw(graphPtr);
     }
 }
 
@@ -3301,7 +3606,7 @@ BrushChangedProc(ClientData clientData, Blt_PaintBrush brush)
     graphPtr = elemPtr->obj.graphPtr;
     if (graphPtr->tkwin != NULL) {
         graphPtr->flags |= REDRAW_WORLD;
-        Blt_EventuallyRedrawGraph(graphPtr);
+        Blt_Graph_EventuallyRedraw(graphPtr);
     }
 }
 
@@ -3329,13 +3634,10 @@ static int
 ConfigureProc(Graph *graphPtr, Element *basePtr)
 {
     LineElement *elemPtr = (LineElement *)basePtr;
-    unsigned long gcMask;
-    XGCValues gcValues;
-    GC newGC;
     Blt_ChainLink link;
     LineStyle *stylePtr;
 
-    if (ConfigurePenProc(graphPtr, (Pen *)&elemPtr->builtinPen) != TCL_OK) {
+    if (ConfigurePen(graphPtr, &elemPtr->builtinPen) != TCL_OK) {
         return TCL_ERROR;
     }
     /*
@@ -3355,32 +3657,15 @@ ConfigureProc(Graph *graphPtr, Element *basePtr)
     if (elemPtr->brush != NULL) {
         Blt_CreateBrushNotifier(elemPtr->brush, BrushChangedProc, elemPtr);
     }
-    /*
-     * Set the outline GC for this pen: GCForeground is outline color.
-     */
-    gcMask = 0;
-    if (elemPtr->fillFgColor != NULL) {
-        gcMask |= GCForeground;
-        gcValues.foreground = elemPtr->fillFgColor->pixel;
-    }
-    if (elemPtr->fillBgColor != NULL) {
-        gcMask |= GCBackground;
-        gcValues.background = elemPtr->fillBgColor->pixel;
-    }
-    newGC = Tk_GetGC(graphPtr->tkwin, gcMask, &gcValues);
-    if (elemPtr->fillGC != NULL) {
-        Tk_FreeGC(graphPtr->display, elemPtr->fillGC);
-    }
-    elemPtr->fillGC = newGC;
 
     if (Blt_ConfigModified(elemPtr->configSpecs, "-scalesymbols", 
                            (char *)NULL)) {
-        elemPtr->flags |= (MAP_ITEM | SCALE_SYMBOL);
+        elemPtr->flags |= (MAP_PENDING | SCALE_SYMBOL);
     }
     if (Blt_ConfigModified(elemPtr->configSpecs, "-pixels", "-trace", 
         "-*data", "-smooth", "-map*", "-label", "-hide", "-x", "-y", 
         "-areabackground", (char *)NULL)) {
-        elemPtr->flags |= MAP_ITEM;
+        elemPtr->flags |= MAP_PENDING;
     }
     return TCL_OK;
 }
@@ -3464,7 +3749,7 @@ MapAreaUnderTrace(Trace *tracePtr)
         count++;
         points[count] = points[0];
     }
-    Blt_GraphExtents(tracePtr->elemPtr, &exts);
+    Blt_Graph_Extents(tracePtr->elemPtr, &exts);
 
     clipPts = Blt_AssertMalloc(sizeof(Point2d) * n * 3);
     n = Blt_PolyRectClip(&exts, points, n - 1, clipPts);
@@ -3608,8 +3893,8 @@ ReducePoints(MapInfo *mapPtr, double tolerance)
  *
  * MapErrorBars --
  *
- *      Creates two arrays of points and pen indices, filled with the screen
- *      coordinates of the visible
+ *      Creates two arrays of points and pen indices, filled with the
+ *      screen coordinates of the visible.
  *
  * Results:
  *      None.
@@ -3627,7 +3912,7 @@ MapErrorBars(LineElement *elemPtr)
     Region2d exts;
 
     graphPtr = elemPtr->obj.graphPtr;
-    Blt_GraphExtents(elemPtr, &exts);
+    Blt_Graph_Extents(elemPtr, &exts);
     for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL;
         link = Blt_Chain_NextLink(link)) {
         Trace *tracePtr;
@@ -3665,7 +3950,7 @@ MapErrorBars(LineElement *elemPtr)
                  *             |          
                  */
                 
-                p1 = high = Blt_Map2D(graphPtr, xHigh, y, &elemPtr->axes);
+                p1 = high = Blt_Graph_Map2D(graphPtr, xHigh, y, &elemPtr->axes);
                 p2.x = p->x, p2.y = p->y;
                 /* Stem from the low x to point x at y. */
                 if (Blt_LineRectClip(&exts, &p1, &p2)) {
@@ -3709,7 +3994,7 @@ MapErrorBars(LineElement *elemPtr)
                  *   xlow,y----x,y
                  *     |          
                  */
-                p1 = low = Blt_Map2D(graphPtr, xLow, y, &elemPtr->axes);
+                p1 = low = Blt_Graph_Map2D(graphPtr, xLow, y, &elemPtr->axes);
                 p2.x = p->x, p2.y = p->y;
                 /* Stem from the low x to point x at y. */
                 if (Blt_LineRectClip(&exts, &p1, &p2)) {
@@ -3754,7 +4039,7 @@ MapErrorBars(LineElement *elemPtr)
                  *        |
                  *       x,y
                  */
-                p1 = high = Blt_Map2D(graphPtr, x, yHigh, &elemPtr->axes);
+                p1 = high = Blt_Graph_Map2D(graphPtr, x, yHigh, &elemPtr->axes);
                 p2.x = p->x, p2.y = p->y;
                 /* Stem from the low x to point x at y. */
                 if (Blt_LineRectClip(&exts, &p1, &p2)) {
@@ -3797,7 +4082,7 @@ MapErrorBars(LineElement *elemPtr)
                  *        |
                  *    --ylow,y--
                  */
-                p1 = low = Blt_Map2D(graphPtr, x, yLow, &elemPtr->axes);
+                p1 = low = Blt_Graph_Map2D(graphPtr, x, yLow, &elemPtr->axes);
                 p2.x = p->x, p2.y = p->y;
                 /* Stem from the low x to point x at y. */
                 if (Blt_LineRectClip(&exts, &p1, &p2)) {
@@ -3834,9 +4119,9 @@ MapErrorBars(LineElement *elemPtr)
  * MapPolyline --
  *
  *      Adjust the trace by testing each segment of the trace to the graph
- *      area.  If the segment is totally off screen, remove it from the trace.
- *      If one end point is off screen, replace it with the clipped point.
- *      Create new traces as necessary.
+ *      area.  If the segment is totally off screen, remove it from the
+ *      trace.  If one end point is off screen, replace it with the clipped
+ *      point.  Create new traces as necessary.
  *      
  * Results:
  *      None.
@@ -3852,7 +4137,7 @@ MapPolyline(LineElement *elemPtr, Trace *tracePtr)
     TracePoint *p, *q;
     Region2d exts;
 
-    Blt_GraphExtents(elemPtr, &exts);
+    Blt_Graph_Extents(elemPtr, &exts);
     for (p = tracePtr->head, q = p->next; q != NULL; q = q->next) {
         if (p->flags & q->flags & VISIBLE) {
             p = q;
@@ -4012,19 +4297,20 @@ MapStyles(LineElement *elemPtr)
             if (penPtr != tracePtr->penPtr) {
                 TracePoint *t;
                 /* 
-                 * If the mapped style is not the current style, create a new
-                 * trace of that style and break the trace.
+                 * If the mapped style is not the current style, create a
+                 * new trace of that style and break the trace.
                  */
 
-                /* Create a copy of the current point and insert it as new end
-                 * point for the current trace.  This point will not be a
-                 * knot. */
+                /* Create a copy of the current point and insert it as new
+                 * end point for the current trace.  This point will not be
+                 * a knot. */
                 t = NewPoint(elemPtr, q->x, q->y, q->index);
                 tracePtr->tail = t;
                 p->next = t;            /* Point t terminates the trace. */
 
                 /* Now create a new trace.  The first point will be the
-                 * current point. The pen for the trace is the current pen. */
+                 * current point. The pen for the trace is the current
+                 * pen. */
                 tracePtr->flags |= RECOUNT;
                 tracePtr = NewTrace(elemPtr);
                 tracePtr->penPtr = penPtr;
@@ -4042,16 +4328,17 @@ MapStyles(LineElement *elemPtr)
  * MapProc --
  *
  *      Converts the graph coordinates into screen coordinates representing
- *      the line element.  The screen coordinates are stored in a linked list
- *      or points representing a set of connected point (a trace).  Generated
- *      points may be added to the traces because of smoothing.  Points may be
- *      removed if the are off screen.  A trace may contain one or more points.
+ *      the line element.  The screen coordinates are stored in a linked
+ *      list or points representing a set of connected point (a trace).
+ *      Generated points may be added to the traces because of smoothing.
+ *      Points may be removed if the are off screen.  A trace may contain
+ *      one or more points.
  *
  *      Originally all points are in a single list (trace).  They are
  *      processed and possibly split into new traces until each trace
  *      represents a contiguous set of on-screen points using the same line
- *      style (pen).  New traces are broken when the points go off screen or
- *      use a different line style than the previous point.
+ *      style (pen).  New traces are broken when the points go off screen
+ *      or use a different line style than the previous point.
  *      
  * Results:
  *      None.
@@ -4075,8 +4362,8 @@ MapProc(Graph *graphPtr, Element *basePtr)
     if (n > 1) {
         /* Note to users: For scatter plots, don't turn on smoothing.  We
          * can't check if the traceWidth is 0, because we haven't mapped
-         * styles yet.  But we need to smooth before the traces get split by
-         * styles. */
+         * styles yet.  But we need to smooth before the traces get split
+         * by styles. */
         if (elemPtr->smooth != SMOOTH_NONE) {
             SmoothElement(elemPtr);
         }
@@ -4118,7 +4405,7 @@ GradientCalcProc(ClientData clientData, int x, int y, double *valuePtr)
     
     graphPtr = elemPtr->obj.graphPtr;
     axisPtr = elemPtr->zAxisPtr;
-    p = Blt_InvMap2D(graphPtr, x, y, &elemPtr->axes);
+    p = Blt_Graph_InvMap2D(graphPtr, x, y, &elemPtr->axes);
     if (axisPtr->obj.classId == CID_AXIS_Y) {
         s = p.y;
     } else if (axisPtr->obj.classId == CID_AXIS_X) {
@@ -4133,42 +4420,66 @@ GradientCalcProc(ClientData clientData, int x, int y, double *valuePtr)
     return TCL_OK;
 }
 
-static void
-GetPolygonBBox(XPoint *points, int n, int *leftPtr, int *rightPtr, int *topPtr, 
-               int *bottomPtr)
+/*
+ *---------------------------------------------------------------------------
+ *
+ * PolygonToPicture --
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static Blt_Picture
+PolygonToPicture(Graph *graphPtr, LineElement *elemPtr, int numPoints,
+                 Point2d *points, double *xPtr, double *yPtr)
 {
-    XPoint *p, *pend;
-    int left, right, bottom, top;
-
-    /* Determine the bounding box of the polygon. */
-    left = right = points[0].x;
-    top = bottom = points[0].y;
-    for (p = points, pend = p + n; p < pend; p++) {
-        if (p->x < left) {
-            left = p->x;
-        } 
-        if (p->x > right) {
-            right = p->x;
-        }
-        if (p->y < top) {
-            top = p->y;
-        } 
-        if (p->y > bottom) {
-            bottom = p->y;
-        }
+    Blt_PaintBrush brush;
+    Blt_Picture picture;
+    Point2d *vertices;
+    double x1, x2, y1, y2;
+    int freeBrush;
+    int i;
+    int w, h;
+    
+    /* Determine the rectangular background that contains the polygon. */
+    Blt_GetPolygonBoundingBox(points, numPoints, &x1, &y1, &x2, &y2);
+    w = x2 - x1 + 1;
+    h = y2 - y1 + 1;
+    picture = Blt_CreatePicture(w, h);
+    assert(picture != NULL);
+    Blt_BlankPicture(picture, 0x0);
+    Blt_Picture_SetCompositeFlag(picture);
+    vertices = Blt_AssertMalloc(numPoints * sizeof(Point2d));
+    /* Translate the polygon */
+    for (i = 0; i < numPoints; i++) {
+        vertices[i].x = points[i].x - x1;
+        vertices[i].y = points[i].y - y1;
     }
-    if (leftPtr != NULL) {
-        *leftPtr = left;
+    freeBrush = FALSE;
+    brush = NULL;
+    if ((elemPtr->zAxisPtr != NULL) && (elemPtr->zAxisPtr->palette != NULL)) {
+        brush = Blt_NewLinearGradientBrush();
+        Blt_SetBrushOrigin(brush, -x1, -y1);
+        Blt_SetLinearGradientBrushPalette(brush, elemPtr->zAxisPtr->palette);
+        Blt_SetLinearGradientBrushCalcProc(brush, GradientCalcProc, elemPtr);
+        freeBrush = TRUE;
+    } else if (elemPtr->brush != NULL) {
+        brush = elemPtr->brush;
+        Blt_SetBrushArea(brush, 0, 0, w, h);
+    } else if (elemPtr->areaBg != NULL) {
+        brush = Blt_Bg_PaintBrush(elemPtr->areaBg);
+        Blt_SetBrushArea(brush, 0, 0, w, h);
+    } else {
+        assert(0);
     }
-    if (rightPtr != NULL) {
-        *rightPtr = right;
+    Blt_PaintPolygon(picture, numPoints, vertices, brush);
+    if ((brush != NULL) && (freeBrush)) {
+        Blt_FreeBrush(brush);
     }
-    if (topPtr != NULL) {
-        *topPtr = top;
-    }
-    if (bottomPtr != NULL) {
-        *bottomPtr = bottom;
-    }
+    *xPtr = x1;
+    *yPtr = y1;
+    return picture;
 }
 
 /*
@@ -4183,57 +4494,19 @@ GetPolygonBBox(XPoint *points, int n, int *leftPtr, int *rightPtr, int *topPtr,
  */
 static void
 PaintPolygon(Graph *graphPtr, Drawable drawable, LineElement *elemPtr, 
-             int numPoints, XPoint *points)
+             int numPoints, Point2d *points)
 {
-    Blt_PaintBrush brush;
     Blt_Painter painter;
     Blt_Picture picture;
-    Point2d *vertices;
-    int i;
     int w, h;
-    int x1, x2, y1, y2;
+    double x, y;
 
-    if (numPoints < 3) {
-        return;                         /* Not enough points for polygon */
-    }
-    /* Determine the rectangular background that contains the polygon. */
-    GetPolygonBBox(points, numPoints, &x1, &x2, &y1, &y2);
-    w = x2 - x1 + 1;
-    h = y2 - y1 + 1;
-    picture = Blt_CreatePicture(w, h);
-    if (picture == NULL) {
-        return;                         /* Background is obscured. */
-    }
-    Blt_BlankPicture(picture, 0x0);
-    Blt_Picture_SetCompositeFlag(picture);
-    vertices = Blt_AssertMalloc(numPoints * sizeof(Point2d));
-    /* Translate the polygon */
-    for (i = 0; i < numPoints; i++) {
-        vertices[i].x = points[i].x - x1;
-        vertices[i].y = points[i].y - y1;
-    }
-    if ((elemPtr->zAxisPtr != NULL) && (elemPtr->zAxisPtr->palette != NULL)) {
-        brush = Blt_NewLinearGradientBrush();
-        Blt_SetBrushOrigin(brush, -x1, -y1);
-        Blt_SetLinearGradientBrushPalette(brush, elemPtr->zAxisPtr->palette);
-        Blt_SetLinearGradientBrushCalcProc(brush, GradientCalcProc, elemPtr);
-    } else if (elemPtr->brush != NULL) {
-        brush = elemPtr->brush;
-        Blt_SetBrushArea(brush, 0, 0, w, h);
-    } else if (elemPtr->areaBg != NULL) {
-        brush = Blt_Bg_PaintBrush(elemPtr->areaBg);
-        Blt_SetBrushArea(brush, 0, 0, w, h);
-    } else {
-        Blt_Free(vertices);
-        return;
-    }
-    Blt_PaintPolygon(picture, numPoints, vertices, brush);
-    if ((elemPtr->zAxisPtr != NULL) && (elemPtr->zAxisPtr->palette != NULL)) {
-        Blt_FreeBrush(brush);
-    }
-    Blt_Free(vertices);
+    picture = PolygonToPicture(graphPtr, elemPtr, numPoints, points, &x, &y);
+    assert(picture != NULL);
+    w = Blt_Picture_Width(picture);
+    h = Blt_Picture_Height(picture);
     painter = Blt_GetPainter(graphPtr->tkwin, 1.0);
-    Blt_PaintPicture(painter, drawable, picture, 0, 0, w, h, x1, y1);
+    Blt_PaintPicture(painter, drawable, picture, 0, 0, w, h, (int)x, (int)y);
     Blt_FreePicture(picture);
 }
 
@@ -4250,21 +4523,13 @@ DrawAreaUnderCurve(Graph *graphPtr, Drawable drawable, LineElement *elemPtr)
     for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL; 
          link = Blt_Chain_NextLink(link)) {
         Trace *tracePtr;
-        XPoint *points;
-        int i;
 
         tracePtr = Blt_Chain_GetValue(link);
-        if (tracePtr->numFillPts == 0) {
+        if (tracePtr->numFillPts < 3) {
             continue;
         }
-        /* Convert to X points. */
-        points = Blt_AssertMalloc(sizeof(XPoint) * tracePtr->numFillPts);
-        for (i = 0; i < tracePtr->numFillPts; i++) {
-            points[i].x = tracePtr->fillPts[i].x;
-            points[i].y = tracePtr->fillPts[i].y;
-        }
-        PaintPolygon(graphPtr, drawable, elemPtr, tracePtr->numFillPts, points);
-        Blt_Free(points);
+        PaintPolygon(graphPtr, drawable, elemPtr, tracePtr->numFillPts,
+                     tracePtr->fillPts);
     }
 }
 
@@ -4290,17 +4555,23 @@ DrawPolyline(Graph *graphPtr, Drawable drawable, Trace *tracePtr,
     TkWinDCState state;
     TracePoint *p;
     size_t numMax, numReq, count;
+    GC traceGC;
+    
+    traceGC = penPtr->traceGC;
+    if (tracePtr->elemPtr->state == STATE_DISABLED) {
+        traceGC = penPtr->disabledTraceGC;
+    }
 
     /*  
-     * If the line is wide (> 1 pixel), arbitrarily break the line in sections
-     * of 100 points.  This bit of weirdness has to do with wide geometric
-     * pens.  The longer the polyline, the slower it draws.  The trade off is
-     * that we lose dash and cap uniformity for unbearably slow polyline
-     * draws.
+     * If the line is wide (> 1 pixel), arbitrarily break the line in
+     * sections of 100 points.  This bit of weirdness has to do with wide
+     * geometric pens.  The longer the polyline, the slower it draws.  The
+     * trade off is that we lose dash and cap uniformity for unbearably
+     * slow polyline draws.
      */
     numReq = tracePtr->numPoints;
     numMax = 100;                       /* Default small size for polyline. */
-    if (penPtr->traceGC->line_width < 2) {
+    if (traceGC->line_width < 2) {
         numMax = Blt_MaxRequestSize(graphPtr->display, sizeof(POINT)) - 1;
     }
     if ((numMax == 0) || (numMax > numReq)) {
@@ -4312,11 +4583,11 @@ DrawPolyline(Graph *graphPtr, Drawable drawable, Trace *tracePtr,
 
     /* FIXME: Add clipping region here. */
 
-    pen = Blt_GCToPen(dc, penPtr->traceGC);
+    pen = Blt_GCToPen(dc, traceGC);
     oldPen = SelectPen(dc, pen);
-    brush = CreateSolidBrush(penPtr->traceGC->foreground);
+    brush = CreateSolidBrush(traceGC->foreground);
     oldBrush = SelectBrush(dc, brush);
-    SetROP2(dc, tkpWinRopModes[penPtr->traceGC->function]);
+    SetROP2(dc, tkpWinRopModes[traceGC->function]);
 
     count = 0;
     for (p = tracePtr->head; p != NULL; p = p->next) {
@@ -4358,6 +4629,12 @@ DrawPolyline(Graph *graphPtr, Drawable drawable, Trace *tracePtr,
     TracePoint *p;
     XPoint *points;
     size_t numMax, numReq, count;
+    GC traceGC;
+    
+    traceGC = penPtr->traceGC;
+    if (tracePtr->elemPtr->state == STATE_DISABLED) {
+        traceGC = penPtr->disabledTraceGC;
+    }
 
     numReq = tracePtr->numPoints;
     numMax = MAX_DRAWLINES(graphPtr->display);
@@ -4374,15 +4651,15 @@ DrawPolyline(Graph *graphPtr, Drawable drawable, Trace *tracePtr,
         points[count].y = ROUND(p->y);
         count++;
         if (count >= numMax) {
-            XDrawLines(graphPtr->display, drawable, penPtr->traceGC, points,
-                       count, CoordModeOrigin);
+            XDrawLines(graphPtr->display, drawable, traceGC, points, count,
+                       CoordModeOrigin);
             points[0] = points[count - 1];
             count = 1;
         }
     }
     if (count > 1) {
-        XDrawLines(graphPtr->display, drawable, penPtr->traceGC, points,
-                   count, CoordModeOrigin);
+        XDrawLines(graphPtr->display, drawable, traceGC, points, count,
+                   CoordModeOrigin);
     }
     Blt_Free(points);
 }
@@ -4391,12 +4668,13 @@ DrawPolyline(Graph *graphPtr, Drawable drawable, Trace *tracePtr,
 /* 
  * DrawErrorBars --
  *
- *      Draws the segments representing the parts of the the error bars.  As
- *      many segments are draw as once as can fit into an X server request.
+ *      Draws the segments representing the parts of the the error bars.
+ *      As many segments are draw as once as can fit into an X server
+ *      request.
  *
  *      Errorbars are only drawn at the knots of the trace (i.e. original
- *      points, not generated).  The "play" function can limit what bars are
- *      drawn.
+ *      points, not generated).  The "play" function can limit what bars
+ *      are drawn.
  */
 static void 
 DrawErrorBars(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
@@ -4449,8 +4727,9 @@ DrawErrorBars(Graph *graphPtr, Drawable drawable, Trace *tracePtr,
  *
  *      Draws text of the numeric values of the point.
  *
- *      Values are only drawn at the knots of the trace (i.e. original points,
- *      not generated).  The "play" function can limit what value are drawn.
+ *      Values are only drawn at the knots of the trace (i.e. original
+ *      points, not generated).  The "play" function can limit what value
+ *      are drawn.
  */
 static void
 DrawValues(Graph *graphPtr, Drawable drawable, Trace *tracePtr, LinePen *penPtr)
@@ -4493,16 +4772,21 @@ DrawValues(Graph *graphPtr, Drawable drawable, Trace *tracePtr, LinePen *penPtr)
  *
  *      Draws the symbols of the trace as points.
  *
- *      Symbols are only drawn at the knots of the trace (i.e. original points,
- *      not generated).  The "play" function can limit what points are drawn.
+ *      Symbols are only drawn at the knots of the trace (i.e. original
+ *      points, not generated).  The "play" function can limit what points
+ *      are drawn.
  */
 static void
 DrawPointSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
-                 LinePen *penPtr)
+                 Symbol *symbolPtr)
 {
     TracePoint *p;
     XPoint *points;
     size_t numMax, numReq, count;
+    GC gc;
+    
+    gc = (tracePtr->elemPtr->state == STATE_DISABLED)
+        ? symbolPtr->disabledFillGC : symbolPtr->fillGC;
 
     numReq = tracePtr->numPoints;
     numMax = MAX_DRAWPOINTS(graphPtr->display);
@@ -4525,524 +4809,16 @@ DrawPointSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr,
         points[count].y = ROUND(p->y);
         count++;
         if (count >= numMax) {
-            XDrawPoints(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                        points, count, CoordModeOrigin);
+            XDrawPoints(graphPtr->display, drawable, gc, points, count,
+                        CoordModeOrigin);
             count = 0;
         }
     }
     if (count > 0) {
-        XDrawPoints(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                    points, count, CoordModeOrigin);
+        XDrawPoints(graphPtr->display, drawable, gc, points, count,
+                    CoordModeOrigin);
     }
     Blt_Free(points);
-}
-
-
-#ifdef WIN32
-
-/* 
- * DrawCircleSymbols --
- *
- *      Draws the symbols of the trace as circles.  The outlines of circles
- *      are drawn after circles are filled.  This is speed tradeoff: drawn
- *      many circles at once, or drawn one symbol at a time.
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original points,
- *      not generated).  The "play" function can limit what circles are drawn.
- *
- */
-static void
-DrawCircleSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
-                  LinePen *penPtr, int size)
-{
-    HBRUSH brush, oldBrush;
-    HPEN pen, oldPen;
-    HDC dc;
-    TkWinDCState state;
-    int r;
-    TracePoint *p;
-
-    r = (int)ceil(size * 0.5);
-    if (drawable == None) {
-        return;                         /* Huh? */
-    }
-    if ((penPtr->symbol.fillGC == NULL) && 
-        (penPtr->symbol.outlineWidth == 0)) {
-        return;
-    }
-    dc = TkWinGetDrawableDC(graphPtr->display, drawable, &state);
-    /* SetROP2(dc, tkpWinRopModes[penPtr->symbol.fillGC->function]); */
-    if (penPtr->symbol.fillGC != NULL) {
-        brush = CreateSolidBrush(penPtr->symbol.fillGC->foreground);
-    } else {
-        brush = GetStockBrush(NULL_BRUSH);
-    }
-    if (penPtr->symbol.outlineWidth > 0) {
-        pen = Blt_GCToPen(dc, penPtr->symbol.outlineGC);
-    } else {
-        pen = GetStockPen(NULL_PEN);
-    }
-    oldPen = SelectPen(dc, pen);
-    oldBrush = SelectBrush(dc, brush);
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        int rx, ry;
-
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        if (!PLAYING(tracePtr, p->index)) {
-            continue;
-        }
-        rx = ROUND(p->x);
-        ry = ROUND(p->y);
-        Ellipse(dc, rx - r, ry - r, rx + r + 1, ry + r + 1);
-    }
-    DeleteBrush(SelectBrush(dc, oldBrush));
-    DeletePen(SelectPen(dc, oldPen));
-    TkWinReleaseDrawableDC(drawable, dc, &state);
-}
-
-#else
-
-/* 
- * DrawCircleSymbols --
- *
- *      Draws the symbols of the trace as circles.  The outlines of circles
- *      are drawn after circles are filled.  This is speed tradeoff: draw
- *      many circles at once, or drawn one symbol at a time.
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original points,
- *      not generated).  The "play" function can limit what circles are drawn.
- *
- */
-static void
-DrawCircleSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
-                  LinePen *penPtr, int size)
-{
-    XArc *arcs;
-    TracePoint *p;
-    int r, s;
-    size_t numMax, numReq, count;
-
-    numReq = tracePtr->numPoints;
-    numMax = MAX_DRAWARCS(graphPtr->display);
-    if ((numMax == 0) || (numMax > numReq)) {
-        numMax = numReq;
-    }
-    arcs = Blt_Malloc(numMax * sizeof(XArc));
-    if (arcs == NULL) {
-        return;
-    }
-    r = (int)ceil(size * 0.5);
-    s = r + r;
-    count = 0;                          /* Counter for arcs. */
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        if (!PLAYING(tracePtr, p->index)) {
-            continue;
-        }
-        arcs[count].x = ROUND(p->x - r);
-        arcs[count].y = ROUND(p->y - r);
-        arcs[count].width = (unsigned short)s;
-        arcs[count].height = (unsigned short)s;
-        arcs[count].angle1 = 0;
-        arcs[count].angle2 = 23040;
-        count++;
-        if (count >= numMax) {
-            if (penPtr->symbol.fillGC != NULL) {
-                XFillArcs(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                        arcs, count);
-            }
-            if (penPtr->symbol.outlineWidth > 0) {
-                XDrawArcs(graphPtr->display, drawable, penPtr->symbol.outlineGC,
-                          arcs, count);
-            }
-            count = 0;
-        }
-    }
-    if (count > 0) {
-        if (penPtr->symbol.fillGC != NULL) {
-            XFillArcs(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                      arcs, count);
-        }
-        if (penPtr->symbol.outlineWidth > 0) {
-            XDrawArcs(graphPtr->display, drawable, penPtr->symbol.outlineGC,
-                      arcs, count);
-        }
-    }
-    Blt_Free(arcs);
-}
-
-#endif
-
-/* 
- * DrawSquareSymbols --
- *
- *      Draws the symbols of the trace as squares.  The outlines of squares
- *      are drawn after squares are filled.  This is speed tradeoff: draw
- *      many squares at once, or drawn one symbol at a time.
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original points,
- *      not generated).  The "play" function can limit what squares are drawn.
- *
- */
-static void
-DrawSquareSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
-                  LinePen *penPtr, int size)
-{
-    XRectangle *rectangles;
-    TracePoint *p;
-    size_t numMax, numReq, count;
-    int r, s;
-
-    numReq = tracePtr->numPoints;
-    numMax = MAX_DRAWRECTANGLES(graphPtr->display);
-    if ((numMax == 0) || (numMax > numReq)) {
-        numMax = numReq;
-    } 
-    rectangles = Blt_Malloc(numMax * sizeof(XRectangle));
-    if (rectangles == NULL) {
-        return;
-    }
-
-    r = (int)ceil(size * S_RATIO * 0.5);
-    s = r + r;
-
-    count = 0;                          /* Counter for rectangles. */
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        if (!PLAYING(tracePtr, p->index)) {
-            continue;
-        }
-        rectangles[count].x = ROUND(p->x - r);
-        rectangles[count].y = ROUND(p->y - r);
-        rectangles[count].width = s;
-        rectangles[count].height = s;
-        count++;
-        if (count >= numMax) {
-            if (penPtr->symbol.fillGC != NULL) {
-                XFillRectangles(graphPtr->display, drawable, 
-                        penPtr->symbol.fillGC, rectangles, count);
-            }
-            if (penPtr->symbol.outlineWidth > 0) {
-                XDrawRectangles(graphPtr->display, drawable, 
-                        penPtr->symbol.outlineGC, rectangles, count);
-            }
-            count = 0;
-        }
-    }
-    if (count > 0) {
-        if (penPtr->symbol.fillGC != NULL) {
-            XFillRectangles(graphPtr->display, drawable, penPtr->symbol.fillGC,
-                            rectangles, count);
-        }
-        if (penPtr->symbol.outlineWidth > 0) {
-            XDrawRectangles(graphPtr->display, drawable, 
-                penPtr->symbol.outlineGC, rectangles, count);
-        }
-    }
-    Blt_Free(rectangles);
-}
-
-/* 
- * DrawSkinnyCrossPlusSymbols --
- *
- *      Draws the symbols of the trace as single line crosses or pluses.  
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original points,
- *      not generated).  The "play" function can limit what symbols are drawn.
- */
-static void
-DrawSkinnyCrossPlusSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr,
-                           LinePen *penPtr, int size)
-{
-    TracePoint *p;
-    XPoint pattern[4];                  /* Template for polygon symbols */
-    XSegment *segments;
-    size_t numMax, numReq, count;
-    int r;
-
-    /* Two line segments for each point in the trace. */
-    numReq = tracePtr->numPoints * 2;
-    /* Limit the size of the segment array to the maximum request size of the
-     * X11 server. */
-    numMax = MAX_DRAWSEGMENTS(graphPtr->display);
-    numMax &= ~0x1;             /* Max # segments must be even. */
-    if ((numMax == 0) || (numMax > numReq)) {
-        numMax = numReq;
-    }
-    segments = Blt_Malloc(numMax * sizeof(XSegment));
-    if (segments == NULL) {
-        return;
-    }
-    r = (int)ceil(size * 0.5);
-    if (penPtr->symbol.type == SYMBOL_SCROSS) {
-        r = ROUND((double)r * M_SQRT1_2);
-        pattern[3].y = pattern[2].x = pattern[0].x = pattern[0].y = -r;
-        pattern[3].x = pattern[2].y = pattern[1].y = pattern[1].x = r;
-    } else {
-        pattern[0].y = pattern[1].y = pattern[2].x = pattern[3].x = 0;
-        pattern[0].x = pattern[2].y = -r;
-        pattern[1].x = pattern[3].y = r;
-    }
-    count = 0;                          /* Counter for segments. */
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        int rx, ry;
-
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        if (!PLAYING(tracePtr, p->index)) {
-            continue;
-        }
-        rx = ROUND(p->x);
-        ry = ROUND(p->y);
-        segments[count].x1 = pattern[0].x + rx;
-        segments[count].y1 = pattern[0].y + ry;
-        segments[count].x2 = pattern[1].x + rx;
-        segments[count].y2 = pattern[1].y + ry;
-        count++;
-        segments[count].x1 = pattern[2].x + rx;
-        segments[count].y1 = pattern[2].y + ry;
-        segments[count].x2 = pattern[3].x + rx;
-        segments[count].y2 = pattern[3].y + ry;
-        count++;
-        if (count >= numMax) {
-            XDrawSegments(graphPtr->display, drawable,  
-                  penPtr->symbol.outlineGC, segments, count);
-            count = 0;
-        }
-    }
-    if (count > 0) {
-        XDrawSegments(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                      segments, count);
-    }
-    Blt_Free(segments);
-}
-
-static void
-DrawCrossPlusSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
-                     LinePen *penPtr, int size)
-{
-    TracePoint *p;
-    XPoint polygon[13];
-    XPoint pattern[13];
-    int r;
-    int d;                      /* Small delta for cross/plus
-                                 * thickness */
-    
-    r = (int)ceil(size * S_RATIO * 0.5);
-    d = (r / 3);
-    /*
-     *
-     *          2   3       The plus/cross symbol is a closed polygon
-     *                      of 12 points. The diagram to the left
-     *    0,12  1   4    5  represents the positions of the points
-     *           x,y        which are computed below. The extra
-     *     11  10   7    6  (thirteenth) point connects the first and
-     *                      last points.
-     *          9   8
-     */
-    pattern[0].x = pattern[11].x = pattern[12].x = -r;
-    pattern[2].x = pattern[1].x = pattern[10].x = pattern[9].x = -d;
-    pattern[3].x = pattern[4].x = pattern[7].x = pattern[8].x = d;
-    pattern[5].x = pattern[6].x = r;
-    pattern[2].y = pattern[3].y = -r;
-    pattern[0].y = pattern[1].y = pattern[4].y = pattern[5].y =
-        pattern[12].y = -d;
-    pattern[11].y = pattern[10].y = pattern[7].y = pattern[6].y = d;
-    pattern[9].y = pattern[8].y = r;
-    
-    if (penPtr->symbol.type == SYMBOL_CROSS) {
-        int i;
-
-        /* For the cross symbol, rotate the points by 45 degrees. */
-        for (i = 0; i < 12; i++) {
-            double dx, dy;
-            
-            dx = (double)pattern[i].x * M_SQRT1_2;
-            dy = (double)pattern[i].y * M_SQRT1_2;
-            pattern[i].x = ROUND(dx - dy);
-            pattern[i].y = ROUND(dx + dy);
-        }
-        pattern[12] = pattern[0];
-    }
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        int rx, ry;
-        int i;
-
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        if (!PLAYING(tracePtr, p->index)) {
-            continue;
-        }
-        rx = ROUND(p->x);
-        ry = ROUND(p->y);
-        for (i = 0; i < 13; i++) {
-            polygon[i].x = pattern[i].x + rx;
-            polygon[i].y = pattern[i].y + ry;
-        }
-        if (penPtr->symbol.fillGC != NULL) {
-            XFillPolygon(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                         polygon, 13, Complex, CoordModeOrigin);
-        }
-        if (penPtr->symbol.outlineWidth > 0) {
-            XDrawLines(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                        polygon, 13, CoordModeOrigin);
-        }
-    }
-}
-
-static void
-DrawTriangleArrowSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
-                         LinePen *penPtr, int size)
-{
-    XPoint pattern[4];
-    double b;
-    int b2, h1, h2;
-    TracePoint *p;
-
-#define H_RATIO         1.1663402261671607
-#define B_RATIO         1.3467736870885982
-#define TAN30           0.57735026918962573
-#define COS30           0.86602540378443871
-    b  = ROUND(size * B_RATIO * 0.7);
-    b2 = ROUND(b * 0.5);
-    h2 = ROUND(TAN30 * b2);
-    h1 = ROUND(b2 / COS30);
-    /*
-     *
-     *                      The triangle symbol is a closed polygon
-     *           0,3        of 3 points. The diagram to the left
-     *                      represents the positions of the points
-     *           x,y        which are computed below. The extra
-     *                      (fourth) point connects the first and
-     *      2           1   last points.
-     *
-     */
-    
-    if (penPtr->symbol.type == SYMBOL_ARROW) {
-        pattern[3].x = pattern[0].x = 0;
-        pattern[3].y = pattern[0].y = h1;
-        pattern[1].x = b2;
-        pattern[2].y = pattern[1].y = -h2;
-        pattern[2].x = -b2;
-    } else {
-        pattern[3].x = pattern[0].x = 0;
-        pattern[3].y = pattern[0].y = -h1;
-        pattern[1].x = b2;
-        pattern[2].y = pattern[1].y = h2;
-        pattern[2].x = -b2;
-    }
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        XPoint polygon[4];
-        int rx, ry;
-        int i;
-
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        if (!PLAYING(tracePtr, p->index)) {
-            continue;
-        }
-        rx = ROUND(p->x);
-        ry = ROUND(p->y);
-        for (i = 0; i < 4; i++) {
-            polygon[i].x = pattern[i].x + rx;
-            polygon[i].y = pattern[i].y + ry;
-        }
-        if (penPtr->symbol.fillGC != NULL) {
-            XFillPolygon(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                         polygon, 4, Convex, CoordModeOrigin);
-        }
-        if (penPtr->symbol.outlineWidth > 0) {
-            XDrawLines(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                       polygon, 4, CoordModeOrigin);
-        }
-    }
-}
-
-
-static void
-DrawDiamondSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
-                   LinePen *penPtr, int size)
-{
-    TracePoint *p;
-    XPoint pattern[5];
-    int r1;
-    /*
-     *
-     *                      The diamond symbol is a closed polygon
-     *            1         of 4 points. The diagram to the left
-     *                      represents the positions of the points
-     *       0,4 x,y  2     which are computed below. The extra
-     *                      (fifth) point connects the first and
-     *            3         last points.
-     *
-     */
-    r1 = (int)ceil(size * 0.5);
-    pattern[1].y = pattern[0].x = -r1;
-    pattern[2].y = pattern[3].x = pattern[0].y = pattern[1].x = 0;
-    pattern[3].y = pattern[2].x = r1;
-    pattern[4] = pattern[0];
-    
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        XPoint polygon[5];
-        int rx, ry;
-        int i;
-
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        if (!PLAYING(tracePtr, p->index)) {
-            continue;
-        }
-        rx = ROUND(p->x);
-        ry = ROUND(p->y);
-        for (i = 0; i < 5; i++) {
-            polygon[i].x = pattern[i].x + rx;
-            polygon[i].y = pattern[i].y + ry;
-        }
-        if (penPtr->symbol.fillGC != NULL) {
-            XFillPolygon(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                polygon, 5, Convex, CoordModeOrigin);
-        }
-        if (penPtr->symbol.outlineWidth > 0) {
-            XDrawLines(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                polygon, 5, CoordModeOrigin);
-        }
-    } 
-}
-
-static void
-DrawImageSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr, 
-                 LinePen *penPtr, int size)
-{
-    int w, h;
-    int dx, dy;
-    TracePoint *p;
-
-    Tk_SizeOfImage(penPtr->symbol.image, &w, &h);
-    dx = w / 2;
-    dy = h / 2;
-    for (p = tracePtr->head; p != NULL; p = p->next) {
-        int x, y;
-
-        if (!DRAWN(tracePtr, p->flags)) {
-            continue;
-        }
-        if (!PLAYING(tracePtr, p->index)) {
-            continue;
-        }
-        x = ROUND(p->x) - dx;
-        y = ROUND(p->y) - dy;
-        Tk_RedrawImage(penPtr->symbol.image, 0, 0, w, h, drawable, x, y);
-    }
 }
 
 /*
@@ -5050,8 +4826,8 @@ DrawImageSymbols(Graph *graphPtr, Drawable drawable, Trace *tracePtr,
  *
  * DrawSymbols --
  *
- *      Draw the symbols centered at the each given x,y coordinate in the array
- *      of points.
+ *      Draw the symbols centered at the each given x,y coordinate in the
+ *      array of points.
  *
  * Results:
  *      None.
@@ -5067,7 +4843,7 @@ DrawSymbols(
     Graph *graphPtr,                    /* Graph widget record */
     Drawable drawable,                  /* Pixmap or window to draw into */
     Trace *tracePtr,
-    LinePen *penPtr)
+    Symbol *symbolPtr)
 {
     int size;
 
@@ -5091,52 +4867,18 @@ DrawSymbols(
         tracePtr->drawFlags |= SYMBOL;
     }
     if (tracePtr->elemPtr->scaleSymbols) {
-        size =  ScaleSymbol(tracePtr->elemPtr, penPtr->symbol.size);
+        size =  ScaleSymbol(tracePtr->elemPtr, symbolPtr->size);
     } else {
-        size = penPtr->symbol.size;
+        size = symbolPtr->size;
     }
     if (size < 3) {
-        if (penPtr->symbol.fillGC != NULL) {
-            DrawPointSymbols(graphPtr, drawable, tracePtr, penPtr);
+        if (symbolPtr->fillGC != NULL) {
+            DrawPointSymbols(graphPtr, drawable, tracePtr, symbolPtr);
         }
         return;
     }
-    switch (penPtr->symbol.type) {
-    case SYMBOL_NONE:
-        break;
-        
-    case SYMBOL_SQUARE:
-        DrawSquareSymbols(graphPtr, drawable, tracePtr, penPtr, size);
-        break;
-        
-    case SYMBOL_CIRCLE:
-        DrawCircleSymbols(graphPtr, drawable, tracePtr, penPtr, size);
-        break;
-        
-    case SYMBOL_SPLUS:
-    case SYMBOL_SCROSS:
-        DrawSkinnyCrossPlusSymbols(graphPtr, drawable, tracePtr, penPtr, size);
-        break;
-        
-    case SYMBOL_PLUS:
-    case SYMBOL_CROSS:
-        DrawCrossPlusSymbols(graphPtr, drawable, tracePtr, penPtr, size);
-        break;
-        
-    case SYMBOL_DIAMOND:
-        DrawDiamondSymbols(graphPtr, drawable, tracePtr, penPtr, size);
-        break;
-        
-    case SYMBOL_TRIANGLE:
-    case SYMBOL_ARROW:
-        DrawTriangleArrowSymbols(graphPtr, drawable, tracePtr, penPtr, size);
-        break;
-        
-    case SYMBOL_IMAGE:
-        DrawImageSymbols(graphPtr, drawable, tracePtr, penPtr, size);
-        break;
-        
-    }
+    Blt_Graph_DrawSymbols(graphPtr, drawable, (ElementTrace *)tracePtr,
+                          symbolPtr, size);
     tracePtr->drawFlags &= ~(KNOT | VISIBLE | SYMBOL);
 }
 
@@ -5179,7 +4921,7 @@ DrawTrace(Graph *graphPtr, Drawable drawable, Trace *tracePtr)
     }
     /* Draw symbols at knots (original points). */
     if (penPtr->symbol.type != SYMBOL_NONE) {
-        DrawSymbols(graphPtr, drawable, tracePtr, penPtr);
+        DrawSymbols(graphPtr, drawable, tracePtr, &penPtr->symbol);
     }
 }
 
@@ -5211,7 +4953,7 @@ DrawActiveTrace(Graph *graphPtr, Drawable drawable, Trace *tracePtr)
             /* Indicate that we only want to draw active symbols. */
             tracePtr->drawFlags |= ACTIVE_POINT;
         }
-        DrawSymbols(graphPtr, drawable, tracePtr, penPtr);
+        DrawSymbols(graphPtr, drawable, tracePtr, &penPtr->symbol);
         tracePtr->drawFlags &= ~ACTIVE_POINT;
     }
 }
@@ -5221,10 +4963,11 @@ DrawActiveTrace(Graph *graphPtr, Drawable drawable, Trace *tracePtr)
  *
  * DrawActiveProc --
  *
- *      Draws the connected line(s) representing the element. If the line is
- *      made up of non-line symbols and the line width parameter has been set
- *      (linewidth > 0), the element will also be drawn as a line (with the
- *      linewidth requested).  The line may consist of separate line segments.
+ *      Draws the connected line(s) representing the element. If the line
+ *      is made up of non-line symbols and the line width parameter has
+ *      been set (linewidth > 0), the element will also be drawn as a line
+ *      (with the linewidth requested).  The line may consist of separate
+ *      line segments.
  *
  * Results:
  *      None.
@@ -5257,10 +5000,11 @@ DrawActiveProc(Graph *graphPtr, Drawable drawable, Element *basePtr)
  *
  * DrawNormalProc --
  *
- *      Draws the connected line(s) representing the element. If the line is
- *      made up of non-line symbols and the line width parameter has been set
- *      (linewidth > 0), the element will also be drawn as a line (with the
- *      linewidth requested).  The line may consist of separate line segments.
+ *      Draws the connected line(s) representing the element. If the line
+ *      is made up of non-line symbols and the line width parameter has
+ *      been set (linewidth > 0), the element will also be drawn as a line
+ *      (with the linewidth requested).  The line may consist of separate
+ *      line segments.
  *
  * Results:
  *      None.
@@ -5277,7 +5021,10 @@ DrawNormalProc(Graph *graphPtr, Drawable drawable, Element *basePtr)
     Blt_ChainLink link;
 
     /* Fill area under curve. Only for non-active elements. */
-    DrawAreaUnderCurve(graphPtr, drawable, elemPtr);
+    if (((elemPtr->zAxisPtr != NULL) && (elemPtr->zAxisPtr->palette != NULL)) ||
+        (elemPtr->brush != NULL) || (elemPtr->areaBg != NULL)) {
+        DrawAreaUnderCurve(graphPtr, drawable, elemPtr);
+    }
     for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL;
         link = Blt_Chain_NextLink(link)) {
         Trace *tracePtr;
@@ -5398,45 +5145,50 @@ static void
 AreaUnderCurveToPostScript(Blt_Ps ps, LineElement *elemPtr)
 {
     Blt_ChainLink link;
+    Graph *graphPtr;
 
+    graphPtr = Blt_Ps_GetClientData(ps);
+    Blt_Ps_Format(ps, "%% Area under curve for %s\n",
+                  elemPtr->obj.name);
     for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL; 
          link = Blt_Chain_NextLink(link)) {
         Trace *tracePtr;
-
+        double x, y;
+        int w, h;
+        Blt_Picture picture;
+        
         tracePtr = Blt_Chain_GetValue(link);
         if (tracePtr->numFillPts == 0) {
             continue;
         }
-        if (elemPtr->areaBg != NULL) {
-            /* Create a path to use for both the polygon and its outline. */
-            Blt_Ps_Append(ps, "% start fill area\n");
-            Blt_Ps_Polyline(ps, tracePtr->numFillPts, tracePtr->fillPts);
-
-            /* If the background fill color was specified, draw the polygon in a
-             * solid fashion with that color.  */
-            Blt_Ps_XSetBackground(ps, Blt_Bg_BorderColor(elemPtr->areaBg));
-            Blt_Ps_Append(ps, "gsave fill grestore\n");
-
-            Blt_Ps_XSetForeground(ps, elemPtr->fillFgColor);
-            if (elemPtr->areaBg != NULL) {
-                Blt_Ps_Append(ps, "gsave fill grestore\n");
-                /* TBA: Transparent tiling is the hard part. */
-            } else {
-                Blt_Ps_Append(ps, "gsave fill grestore\n");
-            }
-            Blt_Ps_Append(ps, "% end fill area\n");
-        }
+        picture = PolygonToPicture(graphPtr, elemPtr, tracePtr->numFillPts,
+                                   tracePtr->fillPts, &x, &y);
+        assert(picture != NULL);
+        w = Blt_Picture_Width(picture);
+        h = Blt_Picture_Height(picture);
+        Blt_Picture_SetDisposalFlag(picture);
+        Blt_Ps_Format(ps, "%% Element \"%s\" area under curve \n",
+                       elemPtr->obj.name);
+        Blt_Ps_Polygon(ps, tracePtr->fillPts, tracePtr->numFillPts);
+        Blt_Ps_Format(ps,
+                      "  gsave\n"
+                      "    clip\n"
+                      "    %g %g translate\n"
+                      "    %d %d scale\n",
+                      x, y+h, w, -h);
+        Blt_Ps_DrawPicture(ps, picture);
+        Blt_Ps_Append(ps, "  grestore\n");
+        Blt_FreePicture(picture);
     }
 }
-
 
 /*
  *---------------------------------------------------------------------------
  *
- * GetSymbolPostScriptInfo --
+ * SymbolInfoToPostScript --
  *
- *      Set up the PostScript environment with the macros and attributes needed
- *      to draw the symbols of the element.
+ *      Set up the PostScript environment with the macros and attributes
+ *      needed to draw the symbols of the element.
  *
  * Results:
  *      None.
@@ -5444,22 +5196,12 @@ AreaUnderCurveToPostScript(Blt_Ps ps, LineElement *elemPtr)
  *---------------------------------------------------------------------------
  */
 static void
-GetSymbolPostScriptInfo(Blt_Ps ps, LineElement *elemPtr, LinePen *penPtr, 
-                        int size)
+SymbolInfoToPostScript(Blt_Ps ps, LinePen *penPtr, double size)
 {
     XColor *outlineColor, *fillColor, *defaultColor;
 
-    /* Set line and foreground attributes */
-    outlineColor = penPtr->symbol.outlineColor;
-    fillColor    = penPtr->symbol.fillColor;
-    defaultColor = penPtr->traceColor;
+    defaultColor = GetSymbolColors(penPtr, &fillColor, &outlineColor);
 
-    if (fillColor == COLOR_DEFAULT) {
-        fillColor = defaultColor;
-    }
-    if (outlineColor == COLOR_DEFAULT) {
-        outlineColor = defaultColor;
-    }
     if (penPtr->symbol.type == SYMBOL_NONE) {
         Blt_Ps_XSetLineAttributes(ps, defaultColor, penPtr->traceWidth + 2,
                  &penPtr->traceDashes, CapButt, JoinMiter);
@@ -5467,28 +5209,12 @@ GetSymbolPostScriptInfo(Blt_Ps ps, LineElement *elemPtr, LinePen *penPtr,
         Blt_Ps_XSetLineWidth(ps, penPtr->symbol.outlineWidth);
         Blt_Ps_XSetDashes(ps, (Blt_Dashes *)NULL);
     }
-
     /*
      * Build a PostScript procedure to draw the symbols. Otherwise fill and
-     * stroke the path formed already.
+     * stroke the path already formed.
      */
-    Blt_Ps_Append(ps, "\n/DrawSymbolProc {\n");
-    switch (penPtr->symbol.type) {
-    case SYMBOL_NONE:
-        break;                          /* Do nothing */
-    default:
-        if (fillColor != NULL) {
-            Blt_Ps_Append(ps, "  ");
-            Blt_Ps_XSetBackground(ps, fillColor);
-            Blt_Ps_Append(ps, "  gsave fill grestore\n");
-        }
-        if ((outlineColor != NULL) && (penPtr->symbol.outlineWidth > 0)) {
-            Blt_Ps_Append(ps, "  ");
-            Blt_Ps_XSetForeground(ps, outlineColor);
-            Blt_Ps_Append(ps, "  stroke\n");
-        }
-        break;
-    }
+    Blt_Ps_Append(ps, "\n/Sy {\n");
+    Blt_Graph_SymbolToPostScript(ps, &penPtr->symbol, size);
     Blt_Ps_Append(ps, "} def\n\n");
 }
 
@@ -5497,8 +5223,8 @@ GetSymbolPostScriptInfo(Blt_Ps ps, LineElement *elemPtr, LinePen *penPtr,
  *
  * SymbolsToPostScript --
  *
- *      Draw a symbol centered at the given x,y window coordinate based upon
- *      the element symbol type and size.
+ *      Draw a symbol centered at the given x,y window coordinate based
+ *      upon the element symbol type and size.
  *
  * Results:
  *      None.
@@ -5515,37 +5241,20 @@ SymbolsToPostScript(Blt_Ps ps, Trace *tracePtr, LinePen *penPtr)
     TracePoint *p;
     double size;
     int symbolSize;
-    static const char *symbolMacros[] = {
-        "Li", "Sq", "Ci", "Di", "Pl", "Cr", "Sp", "Sc", "Tr", "Ar", "Bm", 
-        (char *)NULL,
-    };
+    int xdpi, ydpi;
+    Graph *graphPtr;
 
     if (tracePtr->elemPtr->scaleSymbols) {
         symbolSize = ScaleSymbol(tracePtr->elemPtr, penPtr->symbol.size);
     } else {
         symbolSize = penPtr->symbol.size;
     }
-    GetSymbolPostScriptInfo(ps, tracePtr->elemPtr, penPtr, symbolSize);
-    size = (double)symbolSize;
-    switch (penPtr->symbol.type) {
-    case SYMBOL_SQUARE:
-    case SYMBOL_CROSS:
-    case SYMBOL_PLUS:
-    case SYMBOL_SCROSS:
-    case SYMBOL_SPLUS:
-        size = (double)ROUND(size * S_RATIO);
-        break;
-    case SYMBOL_TRIANGLE:
-    case SYMBOL_ARROW:
-        size = (double)ROUND(size * 0.7);
-        break;
-    case SYMBOL_DIAMOND:
-        size = (double)ROUND(size * M_SQRT1_2);
-        break;
 
-    default:
-        break;
-    }
+    graphPtr = Blt_Ps_GetClientData(ps);
+    Blt_ScreenDPI(graphPtr->tkwin, &xdpi, &ydpi);
+    size = (symbolSize / (double)xdpi) * 300.0;
+
+    SymbolInfoToPostScript(ps, penPtr, size);
     tracePtr->drawFlags |= KNOT;
     if (tracePtr->elemPtr->reqMaxSymbols > 0) {
         tracePtr->drawFlags |= SYMBOL;
@@ -5554,8 +5263,12 @@ SymbolsToPostScript(Blt_Ps ps, Trace *tracePtr, LinePen *penPtr)
         if (!DRAWN(tracePtr, p->flags)) {
             continue;
         }
-        Blt_Ps_Format(ps, "%g %g %g %s\n", p->x, p->y, size, 
-                symbolMacros[penPtr->symbol.type]);
+        Blt_Ps_Format(ps,
+                      "gsave\n"
+                      "  %g %g translate\n"
+                      "  Sy\n"
+                      "grestore\n",
+                      p->x, p->y, size);
     }
 }
 
@@ -5564,8 +5277,8 @@ SymbolsToPostScript(Blt_Ps ps, Trace *tracePtr, LinePen *penPtr)
  *
  * SymbolToPostScriptProc --
  *
- *      Draw a symbol centered at the given x,y window coordinate based upon
- *      the element symbol type and size.
+ *      Draw a symbol centered at the given x,y window coordinate based
+ *      upon the element symbol type and size.
  *
  * Results:
  *      None.
@@ -5577,49 +5290,29 @@ SymbolsToPostScript(Blt_Ps ps, Trace *tracePtr, LinePen *penPtr)
  *---------------------------------------------------------------------------
  */
 static void
-SymbolToPostScriptProc(
-    Graph *graphPtr,                    /* Graph widget record */
-    Blt_Ps ps,
-    Element *basePtr,                   /* Line element information */
-    double x, double y,                 /* Center position of symbol */
-    int size)                           /* Size of symbol.  May override the
-                                         * size configured in the element. */
+SymbolToPostScriptProc(Blt_Ps ps, double x, double y, Pen *basePenPtr,
+                       int size)
 {
-    LineElement *elemPtr = (LineElement *)basePtr;
-    LinePen *penPtr;
+    LinePen *penPtr = (LinePen *)basePenPtr;
     double symbolSize;
-    static const char *symbolMacros[] =
-    {
-        "Li", "Sq", "Ci", "Di", "Pl", "Cr", "Sp", "Sc", "Tr", "Ar", "Bm", 
-        (char *)NULL,
-    };
-
-    penPtr = NORMALPEN(elemPtr);
-    GetSymbolPostScriptInfo(ps, elemPtr, penPtr, size);
-
-    symbolSize = (double)size;
-    switch (penPtr->symbol.type) {
-    case SYMBOL_SQUARE:
-    case SYMBOL_CROSS:
-    case SYMBOL_PLUS:
-    case SYMBOL_SCROSS:
-    case SYMBOL_SPLUS:
-        symbolSize = (double)ROUND(size * S_RATIO);
-        break;
-    case SYMBOL_TRIANGLE:
-    case SYMBOL_ARROW:
-        symbolSize = (double)ROUND(size * 0.7);
-        break;
-    case SYMBOL_DIAMOND:
-        symbolSize = (double)ROUND(size * M_SQRT1_2);
-        break;
-
-    default:
-        break;
+    
+    if (penPtr->traceWidth > 0) {
+        SetLineAttributes(ps, penPtr);
+        Blt_Ps_Append(ps, "% start symbolline\n");
+        Blt_Ps_Append(ps, "newpath\n");
+        Blt_Ps_Format(ps, "  %g %g moveto %g %g lineto\n", 
+                      x - size, y, x + size, y);
+        Blt_Ps_Append(ps, "DashesProc stroke\n");
+        Blt_Ps_Append(ps, "% end segments\n");
     }
-
-    Blt_Ps_Format(ps, "%g %g %g %s\n", x, y, symbolSize, 
-                  symbolMacros[penPtr->symbol.type]);
+    symbolSize = size;
+    SymbolInfoToPostScript(ps, penPtr, symbolSize);
+    Blt_Ps_Format(ps,
+                  "gsave\n"
+                  "  %g %g translate\n"
+                  "  Sy\n"
+                  "grestore\n",
+                  x, y);
 }
 
 /*
@@ -5688,7 +5381,10 @@ NormalToPostScriptProc(Graph *graphPtr, Blt_Ps ps, Element *basePtr)
     LineElement *elemPtr = (LineElement *)basePtr;
     Blt_ChainLink link;
 
-    AreaUnderCurveToPostScript(ps, elemPtr);
+    if (((elemPtr->zAxisPtr != NULL) && (elemPtr->zAxisPtr->palette != NULL)) ||
+        (elemPtr->brush != NULL) || (elemPtr->areaBg != NULL)) {
+        AreaUnderCurveToPostScript(ps, elemPtr);
+    }
     for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL;
         link = Blt_Chain_NextLink(link)) {
         Trace *tracePtr;
@@ -5778,439 +5474,6 @@ ActiveToPostScriptProc(Graph *graphPtr, Blt_Ps ps, Element *basePtr)
     }
 }
 
-
-#ifdef WIN32
-/* 
- *---------------------------------------------------------------------------
- *
- * DrawCircleSymbol --
- *
- *      Draws a circle symbol centered at x, y.  The outlines of circles
- *      are drawn after circles are filled.  This is speed tradeoff: draw
- *      many circles at once, or drawn one symbol at a time.
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original
- *      points, not generated).  The "play" function can limit what circles
- *      are drawn.
- *
- *---------------------------------------------------------------------------
- */
-static void
-DrawCircleSymbol(Graph *graphPtr, Drawable drawable, LinePen *penPtr, 
-                 int x, int y, int size)
-{
-    HBRUSH brush, oldBrush;
-    HPEN pen, oldPen;
-    HDC dc;
-    TkWinDCState state;
-    int r;
-
-    r = (int)ceil(size * 0.5);
-    if (drawable == None) {
-        return;                         /* Huh? */
-    }
-    if ((penPtr->symbol.fillGC == NULL) && 
-        (penPtr->symbol.outlineWidth == 0)) {
-        return;
-    }
-    dc = TkWinGetDrawableDC(graphPtr->display, drawable, &state);
-    /* SetROP2(dc, tkpWinRopModes[penPtr->symbol.fillGC->function]); */
-    if (penPtr->symbol.fillGC != NULL) {
-        brush = CreateSolidBrush(penPtr->symbol.fillGC->foreground);
-    } else {
-        brush = GetStockBrush(NULL_BRUSH);
-    }
-    if (penPtr->symbol.outlineWidth > 0) {
-        pen = Blt_GCToPen(dc, penPtr->symbol.outlineGC);
-    } else {
-        pen = GetStockPen(NULL_PEN);
-    }
-    oldPen = SelectPen(dc, pen);
-    oldBrush = SelectBrush(dc, brush);
-    Ellipse(dc, x - r, y - r, x + r + 1, y + r + 1);
-    DeleteBrush(SelectBrush(dc, oldBrush));
-    DeletePen(SelectPen(dc, oldPen));
-    TkWinReleaseDrawableDC(drawable, dc, &state);
-}
-
-#else
-
-/* 
- *---------------------------------------------------------------------------
- *
- * DrawCircleSymbol --
- *
- *      Draws a circle symbol centered at x, y.  The outlines of circles
- *      are drawn after circles are filled.  This is speed tradeoff: draw
- *      many circles at once, or drawn one symbol at a time.
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original
- *      points, not generated).  The "play" function can limit what circles
- *      are drawn.
- *
- *---------------------------------------------------------------------------
- */
-static void
-DrawCircleSymbol(Graph *graphPtr, Drawable drawable, LinePen *penPtr, 
-                 int x, int y, int size)
-{
-    int r, s;
-
-    r = (int)ceil(size * 0.5);
-    s = r + r;
-    if (penPtr->symbol.fillGC != NULL) {
-        XFillArc(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                  x - r, y - r,  s,  s, 0, 23040);
-    }
-    if (penPtr->symbol.outlineWidth > 0) {
-        XDrawArc(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                  x - r, y - r,  s,  s, 0, 23040);
-    }
-}
-
-#endif  /* WIN32 */
-
-/* 
- *---------------------------------------------------------------------------
- *
- * DrawSquareSymbol --
- *
- *      Draws a square plus symbol centered at x, y.  The outlines of
- *      squares are drawn after squares are filled.  This is speed
- *      tradeoff: draw many squares at once, or drawn one symbol at a time.
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original
- *      points, not generated).  The "play" function can limit what squares
- *      are drawn.
- *
- *---------------------------------------------------------------------------
- */
-static void
-DrawSquareSymbol(Graph *graphPtr, Drawable drawable, LinePen *penPtr, 
-                 int x, int y, int size)
-{
-    int r, s;
-
-    r = (int)ceil(size * S_RATIO * 0.5);
-    s = r + r;
-    if (penPtr->symbol.fillGC != NULL) {
-        XFillRectangle(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                        x - r, y - r,  s, s);
-    }
-    if (penPtr->symbol.outlineWidth > 0) {
-        XDrawRectangle(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                        x - r, y - r,  s, s);
-    }
-}
-
-/* 
- *---------------------------------------------------------------------------
- *
- * DrawSkinnyCrossPlusSymbol --
- *
- *      Draws a single line cross or plus symbol centered at x, y. 
- *
- *      Symbols are only drawn at the knots of the trace (i.e. original
- *      points, not generated).  The "play" function can limit what symbols
- *      are drawn.
- *
- *---------------------------------------------------------------------------
- */
-static void
-DrawSkinnyCrossPlusSymbol(Graph *graphPtr, Drawable drawable, LinePen *penPtr, 
-                          int x, int y, int size)
-{
-    XPoint pattern[13];                 /* Template for polygon symbols */
-    XSegment segments[2];
-    int r;
-
-    r = (int)ceil(size * 0.5);
-    if (penPtr->symbol.type == SYMBOL_SCROSS) {
-        r = ROUND((double)r * M_SQRT1_2);
-        pattern[3].y = pattern[2].x = pattern[0].x = pattern[0].y = -r;
-        pattern[3].x = pattern[2].y = pattern[1].y = pattern[1].x = r;
-    } else {
-        pattern[0].y = pattern[1].y = pattern[2].x = pattern[3].x = 0;
-        pattern[0].x = pattern[2].y = -r;
-        pattern[1].x = pattern[3].y = r;
-    }
-    segments[0].x1 = pattern[0].x + x;
-    segments[0].y1 = pattern[0].y + y;
-    segments[0].x2 = pattern[1].x + x;
-    segments[0].y2 = pattern[1].y + y;
-    segments[1].x1 = pattern[2].x + x;
-    segments[1].y1 = pattern[2].y + y;
-    segments[1].x2 = pattern[3].x + x;
-    segments[1].y2 = pattern[3].y + y;
-    XDrawSegments(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-        segments, 2);
-}
-
-/* 
- *---------------------------------------------------------------------------
- *
- * DrawCrossPlusSymbol --
- *
- *      Draws a cross or plus symbol centered at x, y. 
- *
- *---------------------------------------------------------------------------
- */
-static void
-DrawCrossPlusSymbol(Graph *graphPtr, Drawable drawable, LinePen *penPtr, 
-                    int x, int y, int size)
-{
-    XPoint polygon[13];
-    int r;
-    int d;                      /* Small delta for cross/plus
-                                 * thickness */
-    int i;
-
-    r = (int)ceil(size * S_RATIO * 0.5);
-    d = (r / 3);
-    /*
-     *
-     *          2   3       The plus/cross symbol is a closed polygon
-     *                      of 12 points. The diagram to the left
-     *    0,12  1   4    5  represents the positions of the points
-     *           x,y        which are computed below. The extra
-     *     11  10   7    6  (thirteenth) point connects the first and
-     *                      last points.
-     *          9   8
-     */
-    polygon[0].x = polygon[11].x = polygon[12].x = -r;
-    polygon[2].x = polygon[1].x = polygon[10].x = polygon[9].x = -d;
-    polygon[3].x = polygon[4].x = polygon[7].x = polygon[8].x = d;
-    polygon[5].x = polygon[6].x = r;
-    polygon[2].y = polygon[3].y = -r;
-    polygon[0].y = polygon[1].y = polygon[4].y = polygon[5].y =
-        polygon[12].y = -d;
-    polygon[11].y = polygon[10].y = polygon[7].y = polygon[6].y = d;
-    polygon[9].y = polygon[8].y = r;
-    
-    if (penPtr->symbol.type == SYMBOL_CROSS) {
-        int i;
-
-        /* For the cross symbol, rotate the points by 45 degrees. */
-        for (i = 0; i < 12; i++) {
-            double dx, dy;
-            
-            dx = (double)polygon[i].x * M_SQRT1_2;
-            dy = (double)polygon[i].y * M_SQRT1_2;
-            polygon[i].x = ROUND(dx - dy);
-            polygon[i].y = ROUND(dx + dy);
-        }
-        polygon[12] = polygon[0];
-    }
-    for (i = 0; i < 13; i++) {
-        polygon[i].x += x;
-        polygon[i].y += y;
-    }
-    if (penPtr->symbol.fillGC != NULL) {
-        XFillPolygon(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-             polygon, 13, Complex, CoordModeOrigin);
-    }
-    if (penPtr->symbol.outlineWidth > 0) {
-        XDrawLines(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-           polygon, 13, CoordModeOrigin);
-    }
-}
-
-/* 
- *---------------------------------------------------------------------------
- *
- * DrawTriangleArrowSymbol --
- *
- *      Draws the a triangle or arrow symbol centered at x, y.
- *
- *---------------------------------------------------------------------------
- */
-static void
-DrawTriangleArrowSymbol(Graph *graphPtr, Drawable drawable, LinePen *penPtr, 
-                        int x, int y, int size)
-{
-    XPoint polygon[4];
-    double b;
-    int b2, h1, h2;
-    int i;
-
-#define H_RATIO         1.1663402261671607
-#define B_RATIO         1.3467736870885982
-#define TAN30           0.57735026918962573
-#define COS30           0.86602540378443871
-    b  = ROUND(size * B_RATIO * 0.7);
-    b2 = ROUND(b * 0.5);
-    h2 = ROUND(TAN30 * b2);
-    h1 = ROUND(b2 / COS30);
-    /*
-     *
-     *                      The triangle symbol is a closed polygon
-     *           0,3         of 3 points. The diagram to the left
-     *                      represents the positions of the points
-     *           x,y        which are computed below. The extra
-     *                      (fourth) point connects the first and
-     *      2           1   last points.
-     *
-     */
-    
-    if (penPtr->symbol.type == SYMBOL_ARROW) {
-        polygon[3].x = polygon[0].x = 0;
-        polygon[3].y = polygon[0].y = h1;
-        polygon[1].x = b2;
-        polygon[2].y = polygon[1].y = -h2;
-        polygon[2].x = -b2;
-    } else {
-        polygon[3].x = polygon[0].x = 0;
-        polygon[3].y = polygon[0].y = -h1;
-        polygon[1].x = b2;
-        polygon[2].y = polygon[1].y = h2;
-        polygon[2].x = -b2;
-    }
-    for (i = 0; i < 4; i++) {
-        polygon[i].x += x;
-        polygon[i].y += y;
-    }
-    if (penPtr->symbol.fillGC != NULL) {
-        XFillPolygon(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                     polygon, 4, Convex, CoordModeOrigin);
-    }
-    if (penPtr->symbol.outlineWidth > 0) {
-        XDrawLines(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                   polygon, 4, CoordModeOrigin);
-    }
-}
-
-/* 
- *---------------------------------------------------------------------------
- *
- * DrawDiamondSymbol --
- *
- *      Draws a diamond symbol centered at x, y.
- *
- *---------------------------------------------------------------------------
- */
-static void
-DrawDiamondSymbol(Graph *graphPtr, Drawable drawable, LinePen *penPtr, 
-                  int x, int y, int size)
-{
-    XPoint polygon[5];
-    int r;
-    int i;
-
-    /*
-     *
-     *                      The diamond symbol is a closed polygon
-     *            1         of 4 points. The diagram to the left
-     *                      represents the positions of the points
-     *       0,4 x,y  2     which are computed below. The extra
-     *                      (fifth) point connects the first and
-     *            3         last points.
-     *
-     */
-    r = (int)ceil(size * 0.5);
-    polygon[1].y = polygon[0].x = -r;
-    polygon[2].y = polygon[3].x = polygon[0].y = polygon[1].x = 0;
-    polygon[3].y = polygon[2].x = r;
-    polygon[4] = polygon[0];
-    
-    for (i = 0; i < 5; i++) {
-        polygon[i].x += x;
-        polygon[i].y += y;
-    }
-    if (penPtr->symbol.fillGC != NULL) {
-        XFillPolygon(graphPtr->display, drawable, penPtr->symbol.fillGC, 
-                     polygon, 5, Convex, CoordModeOrigin);
-    }
-    if (penPtr->symbol.outlineWidth > 0) {
-        XDrawLines(graphPtr->display, drawable, penPtr->symbol.outlineGC, 
-                   polygon, 5, CoordModeOrigin);
-    }
-}
-
-/* 
- *---------------------------------------------------------------------------
- *
- * DrawImageSymbol --
- *
- *      Draws the image symbol centered at x, y.
- *
- *---------------------------------------------------------------------------
- */
-static void
-DrawImageSymbol(Graph *graphPtr, Drawable drawable, LinePen *penPtr, 
-                int x, int y, int size)
-{
-    int w, h;
-    int dx, dy;
-
-    Tk_SizeOfImage(penPtr->symbol.image, &w, &h);
-    dx = w / 2;
-    dy = h / 2;
-    x = x - dx;
-    y = y - dy;
-    Tk_RedrawImage(penPtr->symbol.image, 0, 0, w, h, drawable, x, y);
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * DrawSymbol --
- *
- *      Draw the symbols centered at the each given x,y coordinate in the
- *      array of points.
- *
- * Results:
- *      None.
- *
- * Side Effects:
- *      Draws a symbol at each coordinate given.  If active, only those
- *      coordinates which are currently active are drawn.
- *
- *---------------------------------------------------------------------------
- */
-static void
-DrawSymbol(
-    Graph *graphPtr,                    /* Graph widget record */
-    Drawable drawable,                  /* Pixmap or window to draw into */
-    LinePen *penPtr, 
-    int x, int y, int size)
-{
-    switch (penPtr->symbol.type) {
-    case SYMBOL_NONE:
-        break;
-        
-    case SYMBOL_SQUARE:
-        DrawSquareSymbol(graphPtr, drawable, penPtr, x, y, size);
-        break;
-        
-    case SYMBOL_CIRCLE:
-        DrawCircleSymbol(graphPtr, drawable, penPtr, x, y, size);
-        break;
-        
-    case SYMBOL_SPLUS:
-    case SYMBOL_SCROSS:
-        DrawSkinnyCrossPlusSymbol(graphPtr, drawable, penPtr, x, y, size);
-        break;
-        
-    case SYMBOL_PLUS:
-    case SYMBOL_CROSS:
-        DrawCrossPlusSymbol(graphPtr, drawable, penPtr, x, y, size);
-        break;
-        
-    case SYMBOL_DIAMOND:
-        DrawDiamondSymbol(graphPtr, drawable, penPtr, x, y, size);
-        break;
-        
-    case SYMBOL_TRIANGLE:
-    case SYMBOL_ARROW:
-        DrawTriangleArrowSymbol(graphPtr, drawable, penPtr, x, y, size);
-        break;
-        
-    case SYMBOL_IMAGE:
-        DrawImageSymbol(graphPtr, drawable, penPtr, x, y, size);
-        break;
-    }
-}
-
 /*
  *---------------------------------------------------------------------------
  *
@@ -6230,27 +5493,27 @@ static void
 DrawSymbolProc(
     Graph *graphPtr,                    /* Graph widget record */
     Drawable drawable,                  /* Pixmap or window to draw into */
-    Element *basePtr,                   /* Line element information */
     int x, int y,                       /* Center position of symbol */
-    int size)                           /* Size of symbol. */
+    Pen *basePenPtr,
+    int size,                           /* Size of symbol. */
+    ClientData clientData)             
 {
-    LineElement *elemPtr = (LineElement *)basePtr;
-    LinePen *penPtr;
-
-    penPtr = NORMALPEN(elemPtr);
+    LinePen *penPtr = (LinePen *)basePenPtr;
+    GC gc;
+    
+    gc = penPtr->traceGC;
     if (penPtr->traceWidth > 0) {
         /*
          * Draw an extra line offset by one pixel from the previous to give a
          * thicker appearance.  This is only for the legend entry.  This
          * routine is never called for drawing the actual line segments.
          */
-        XDrawLine(graphPtr->display, drawable, penPtr->traceGC, 
-                  x - size, y, x + size, y);
-        XDrawLine(graphPtr->display, drawable, penPtr->traceGC, 
-                  x - size, y + 1, x + size, y + 1);
+        XDrawLine(graphPtr->display, drawable, gc, x - size, y, x + size, y);
+        XDrawLine(graphPtr->display, drawable, gc, x - size, y + 1, x + size,
+                  y + 1);
     }
     if (penPtr->symbol.type != SYMBOL_NONE) {
-        DrawSymbol(graphPtr, drawable, penPtr, x, y, size);
+        Blt_Graph_DrawSymbol(graphPtr, drawable, &penPtr->symbol, x, y, size);
     }
 }
 
@@ -6273,14 +5536,13 @@ static void
 DestroyProc(Graph *graphPtr, Element *basePtr)
 {
     LineElement *elemPtr = (LineElement *)basePtr;
-    Blt_ChainLink link, next;
 
-    DestroyPenProc(graphPtr, (Pen *)&elemPtr->builtinPen);
+    DestroyPen(graphPtr, &elemPtr->builtinPen);
     if (elemPtr->activePenPtr != NULL) {
-        Blt_FreePen((Pen *)elemPtr->activePenPtr);
+        Blt_Graph_FreePen((Pen *)elemPtr->activePenPtr);
     }
     if (elemPtr->styles != NULL) {
-        Blt_FreeStyles(elemPtr->styles);
+        Blt_Graph_FreeStyles(elemPtr->styles);
         Blt_Chain_Destroy(elemPtr->styles);
     }
     if (elemPtr->pointPool != NULL) {
@@ -6289,23 +5551,25 @@ DestroyProc(Graph *graphPtr, Element *basePtr)
     if (elemPtr->segmentPool != NULL) {
         Blt_Pool_Destroy(elemPtr->segmentPool);
     }
-    for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL; 
-         link = next) {
-        Trace *tracePtr;
+    if (elemPtr->traces != NULL) {
+        Blt_ChainLink link, next;
 
-        next = Blt_Chain_NextLink(link);
-        tracePtr = Blt_Chain_GetValue(link);
-        FreeTrace(elemPtr->traces, tracePtr);
-    }
-    if (elemPtr->fillGC != NULL) {
-        Tk_FreeGC(graphPtr->display, elemPtr->fillGC);
+        for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL; 
+             link = next) {
+            Trace *tracePtr;
+            
+            next = Blt_Chain_NextLink(link);
+            tracePtr = Blt_Chain_GetValue(link);
+            FreeTrace(elemPtr->traces, tracePtr);
+        }
+        Blt_Chain_Destroy(elemPtr->traces);
     }
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_LineElement --
+ * Blt_Graph_LineElement --
  *
  *      Allocate memory and initialize methods for the new line element.
  *
@@ -6319,8 +5583,6 @@ DestroyProc(Graph *graphPtr, Element *basePtr)
  */
 
 static ElementProcs lineProcs = {
-    NearestProc,                        /* Finds the closest element/data
-                                         * point */
     ConfigureProc,                      /* Configures the element. */
     DestroyProc,                        /* Destroys the element. */
     DrawActiveProc,                     /* Draws active element */
@@ -6330,15 +5592,23 @@ static ElementProcs lineProcs = {
                                          * data. */
     FindProc,                           /* Find the points within the search
                                          * radius. */
+    MapProc,                            /* Compute element's screen
+                                         * coordinates. */
+    NearestProc,                        /* Finds the closest element/data
+                                         * point */
     ActiveToPostScriptProc,             /* Prints active element. */
     NormalToPostScriptProc,             /* Prints normal element. */
     SymbolToPostScriptProc,             /* Prints the line's symbol. */
-    MapProc                             /* Compute element's screen
-                                         * coordinates. */
+    ActiveToPdfProc,                    /* Prints active element. */
+    NormalToPdfProc,                    /* Prints normal element. */
+    SymbolToPdfProc,                    /* Prints the line's symbol. */
+    ActiveToSvgProc,                    /* Prints active element. */
+    NormalToSvgProc,                    /* Prints normal element. */
+    SymbolToSvgProc,                    /* Prints the line's symbol. */
 };
 
 Element *
-Blt_LineElement2(Graph *graphPtr, ClassId id, Blt_HashEntry *hPtr)
+Blt_Graph_LineElement2(Graph *graphPtr, unsigned int id, Blt_HashEntry *hPtr)
 {
     LineElement *elemPtr;
 
@@ -6346,21 +5616,822 @@ Blt_LineElement2(Graph *graphPtr, ClassId id, Blt_HashEntry *hPtr)
     elemPtr->procsPtr = &lineProcs;
     elemPtr->configSpecs = (id == CID_ELEM_LINE) ? lineSpecs : stripSpecs;
     elemPtr->obj.name = Blt_GetHashKey(&graphPtr->elements.nameTable, hPtr);
-    Blt_GraphSetObjectClass(&elemPtr->obj, id);
+    Blt_Graph_SetObjectClass(&elemPtr->obj, id);
     elemPtr->flags = SCALE_SYMBOL;
     elemPtr->obj.graphPtr = graphPtr;
     /* By default an element's name and label are the same. */
     elemPtr->label = Blt_AssertStrdup(elemPtr->obj.name);
-    elemPtr->legendRelief = TK_RELIEF_FLAT;
     elemPtr->penDir = PEN_BOTH_DIRECTIONS;
     elemPtr->styles = Blt_Chain_Create();
     elemPtr->reqSmooth = SMOOTH_NONE;
     elemPtr->builtinPenPtr = &elemPtr->builtinPen;
+    elemPtr->builtinPen.obj.name = "builtin";
     InitPen(elemPtr->builtinPenPtr);
-    elemPtr->builtinPenPtr->graphPtr = graphPtr;
-    elemPtr->builtinPenPtr->classId = id;
+    elemPtr->builtinPenPtr->obj.graphPtr = graphPtr;
+    elemPtr->builtinPenPtr->obj.classId = id;
     bltLineStylesOption.clientData = (ClientData)sizeof(LineStyle);
     elemPtr->hashPtr = hPtr;
     Blt_SetHashValue(hPtr, elemPtr);
     return (Element *)elemPtr;
 }
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * GetSymbolPdfInfo --
+ *
+ *      Set up the PDF environment with the colors and attributes
+ *      needed to draw the symbols of the element.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+SymbolInfoToPdf(Blt_Pdf pdf, LinePen *penPtr, int size)
+{
+    XColor *outlineColor, *fillColor, *defaultColor;
+
+    if (penPtr->symbol.type == SYMBOL_NONE) {
+        return;
+    }
+
+    /* Set line and foreground attributes */
+    defaultColor = GetSymbolColors(penPtr, &fillColor, &outlineColor);
+
+    if (penPtr->symbol.type == SYMBOL_NONE) {
+        Blt_Pdf_XSetLineAttributes(pdf, defaultColor, penPtr->traceWidth + 2,
+                 &penPtr->traceDashes, CapButt, JoinMiter);
+    } else {
+        Blt_Pdf_XSetLineWidth(pdf, penPtr->symbol.outlineWidth);
+        Blt_Pdf_XSetDashes(pdf, (Blt_Dashes *)NULL);
+    }
+
+    if (fillColor != NULL) {
+        Blt_Pdf_SetFillColor(pdf, fillColor);
+    }
+    if ((outlineColor != NULL) && (penPtr->symbol.outlineWidth > 0)) {
+        Blt_Pdf_SetStrokeColor(pdf, outlineColor);
+    }
+    if (penPtr->symbol.type == SYMBOL_IMAGE) {
+        Blt_Pdf_GetTkImage(pdf, penPtr->symbol.tkImage);
+    }
+}
+
+
+static void
+SymbolToPdfProc(Blt_Pdf pdf, double x, double y, Pen *basePenPtr, int size) 
+{
+    LinePen *penPtr = (LinePen *)basePenPtr;
+    double symbolSize;
+    
+    symbolSize = size;
+    SymbolInfoToPdf(pdf, penPtr, symbolSize);
+
+    if (penPtr->traceWidth > 0) {
+        /* Add the sample trace line to sit underneath the symbol. */
+        Blt_Pdf_SetStrokeColor(pdf, penPtr->traceColor);
+        Blt_Pdf_XSetLineWidth(pdf, penPtr->symbol.outlineWidth);
+        Blt_Pdf_XSetDashes(pdf, &penPtr->traceDashes);
+        Blt_Pdf_Format(pdf,
+                       "%% Pen is %s\n"
+                       "  %g %g m %g %g l s\n",
+                       penPtr->obj.name,
+                       x - symbolSize, y, x + symbolSize, y);
+    }
+    Blt_Graph_SymbolToPdf(pdf, &penPtr->symbol, x, y, symbolSize);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * SymbolsToPdf --
+ *
+ *      Draw a symbol centered at the given x,y window coordinate based upon
+ *      the element symbol type and size.
+ *
+ * Results:
+ *      None.
+ *
+ * Problems:
+ *      Most notable is the round-off errors generated when calculating the
+ *      centered position of the symbol.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+SymbolsToPdf(Blt_Pdf pdf, Trace *tracePtr, LinePen *penPtr)
+{
+    TracePoint *p;
+    int isize;
+    Symbol *symbolPtr = &penPtr->symbol;
+    int xdpi, ydpi;
+    double size;
+    Graph *graphPtr;
+
+    if (tracePtr->elemPtr->scaleSymbols) {
+        isize = ScaleSymbol(tracePtr->elemPtr, symbolPtr->size);
+    } else {
+        isize = symbolPtr->size;
+    }
+    tracePtr->drawFlags |= KNOT;
+    
+    graphPtr = Blt_Pdf_GetClientData(pdf);
+    Blt_ScreenDPI(graphPtr->tkwin, &xdpi, &ydpi);
+    size = (isize / (double)xdpi) * 300.0;
+    SymbolInfoToPdf(pdf, penPtr, size);
+
+    if (tracePtr->elemPtr->reqMaxSymbols > 0) {
+        tracePtr->drawFlags |= SYMBOL;
+    }
+    Blt_Pdf_Format(pdf,
+                   "%% Trace pen is %s\n",
+                   penPtr->obj.name);
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        Blt_Graph_SymbolToPdf(pdf, &penPtr->symbol, (double)p->x, (double)p->y,
+                              size);
+    }
+}
+
+
+static void 
+ErrorBarsToPdf(Blt_Pdf pdf, Trace *tracePtr, LinePen *penPtr)
+{
+    TraceSegment *s;
+
+    Blt_Pdf_XSetLineAttributes(pdf, penPtr->traceColor,
+        penPtr->traceWidth, &penPtr->traceDashes, CapButt, JoinMiter);
+    Blt_Pdf_Append(pdf, "% Start error bars\n");
+    for (s = tracePtr->segments; s != NULL; s = s->next) {
+        if (!DRAWN(tracePtr, s->flags)) {
+            continue;
+        }
+        if (!PLAYING(tracePtr, s->index)) {
+            continue;
+        }
+        Blt_Pdf_DrawLine(pdf, s->x1, s->y1, s->x2, s->y2);
+    }
+    Blt_Pdf_Append(pdf, "% End error bars\n");
+}
+
+static void
+ValuesToPdf(Blt_Pdf pdf, Trace *tracePtr, LinePen *penPtr)
+{
+    TracePoint *p;
+    const char *fmt;
+    
+    fmt = penPtr->valueFormat;
+    if (fmt == NULL) {
+        fmt = "%g";
+    }
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        double x, y;
+        char string[TCL_DOUBLE_SPACE * 2 + 2];
+
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        if (!PLAYING(tracePtr, p->index)) {
+            continue;
+        }
+        x = tracePtr->elemPtr->x.values[p->index];
+        y = tracePtr->elemPtr->y.values[p->index];
+        if (penPtr->valueFlags == SHOW_X) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, x); 
+        } else if (penPtr->valueFlags == SHOW_Y) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, y); 
+        } else if (penPtr->valueFlags == SHOW_BOTH) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, x);
+            strcat(string, ",");
+            Blt_FmtString(string + strlen(string), TCL_DOUBLE_SPACE, fmt, y);
+        }
+        Blt_Pdf_DrawText(pdf, string, &penPtr->valueStyle, x, y);
+    }
+}
+
+static void
+PolylineToPdf(Blt_Pdf pdf, Trace *tracePtr, LinePen *penPtr)
+{
+    Point2d *points;
+    TracePoint *p;
+    int count;
+
+    Blt_Pdf_XSetLineAttributes(pdf, penPtr->traceColor,
+        penPtr->traceWidth, &penPtr->traceDashes, CapButt, JoinMiter);
+    points = Blt_AssertMalloc(tracePtr->numPoints * sizeof(Point2d));
+    count = 0;
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        if (!PLAYING(tracePtr, p->index)) {
+            continue;
+        }
+        points[count].x = p->x;
+        points[count].y = p->y;
+        count++;
+    }
+    Blt_Pdf_DrawPolyline(pdf, count, points);
+    Blt_Pdf_Format(pdf, "  s\n");
+    Blt_Free(points);
+}
+
+
+/* 
+ * AreaUnderCurveToPdf --
+ *
+ *      Draws the polygons under the traces.
+ */
+static void
+AreaUnderCurveToPdf(Blt_Pdf pdf, LineElement *elemPtr)
+{
+    Blt_ChainLink link;
+    Graph *graphPtr;
+
+    graphPtr = Blt_Pdf_GetClientData(pdf);
+    for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL; 
+         link = Blt_Chain_NextLink(link)) {
+        Trace *tracePtr;
+        Blt_Picture picture;
+        double x, y, w, h;
+        int id;
+        
+        tracePtr = Blt_Chain_GetValue(link);
+        if (tracePtr->numFillPts < 3) {
+            continue;
+        }
+        picture = PolygonToPicture(graphPtr, elemPtr, tracePtr->numFillPts,
+                                   tracePtr->fillPts, &x, &y);
+        assert(picture != NULL);
+        w = Blt_Picture_Width(picture);
+        h = Blt_Picture_Height(picture);
+        Blt_Picture_SetDisposalFlag(picture);
+        id = Blt_Pdf_GetPicture(pdf, picture);
+        Blt_Pdf_Format(pdf, "%% Element \"%s\" area under curve \n",
+                       elemPtr->obj.name);
+       Blt_Pdf_Append(pdf, "  q    % Begin image\n");
+#if 0
+        Blt_Pdf_Format(pdf,
+                       "    0 0 0 rg\n"
+                       "    %g %g %g %g re\n"
+                       "    f\n",
+                       x, y, w, h);
+#endif
+        Blt_Pdf_Format(pdf,
+                       "    %g 0 0 %g %g %g cm\n"
+                       "    /Im%d Do\n",
+                       w, -h, x, y + h, id);
+        Blt_Pdf_Append(pdf, "  Q    % End image\n");
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TraceToPdf --
+ *
+ *      Draws everything associated with the element's trace. This includes
+ *      the polyline, line symbols, errorbars, polygon representing the
+ *      area under the curve, and values.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      X drawing commands are output.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+TraceToPdf(Blt_Pdf pdf, Trace *tracePtr)
+{
+    LinePen *penPtr;
+
+    /* Set the pen to use when drawing the trace.  */
+    penPtr = tracePtr->penPtr;
+
+    /* Draw error bars at original points. */
+    if (tracePtr->numSegments > 0) {
+        ErrorBarsToPdf(pdf, tracePtr, penPtr);
+    }
+    /* Draw values at original points. */
+    if (penPtr->valueFlags != SHOW_NONE) {
+        ValuesToPdf(pdf, tracePtr, penPtr);
+    }   
+    /* Polyline for the trace. */
+    if (penPtr->traceWidth > 0) {
+        PolylineToPdf(pdf, tracePtr, penPtr);
+    }
+    /* Draw symbols at original points. */
+    if (penPtr->symbol.type != SYMBOL_NONE) {
+        SymbolsToPdf(pdf, tracePtr, penPtr);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ActiveTraceToPdf --
+ *
+ *      Draws everything associated with the element's trace. This includes
+ *      the polyline, line symbols, errorbars, polygon representing the
+ *      area under the curve, and values.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      X drawing commands are output.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+ActiveTraceToPdf(Blt_Pdf pdf, Trace *tracePtr)
+{
+    LinePen *penPtr;
+
+    /* Set the pen to use when drawing the trace.  */
+    penPtr = tracePtr->elemPtr->activePenPtr;
+
+    /* Draw error bars at original points. */
+    if (tracePtr->numSegments > 0) {
+        ErrorBarsToPdf(pdf, tracePtr, penPtr);
+    }
+    /* Draw values at original points. */
+    if (penPtr->valueFlags != SHOW_NONE) {
+        ValuesToPdf(pdf, tracePtr, penPtr);
+    }   
+    if ((tracePtr->elemPtr->numActiveIndices < 0) && (penPtr->traceWidth > 0)) {
+        PolylineToPdf(pdf, tracePtr, penPtr);
+    }
+    /* Draw symbols at original points. */
+    if (penPtr->symbol.type != SYMBOL_NONE) {
+        if (tracePtr->elemPtr->numActiveIndices >= 0) {
+            /* Indicate that we only want to draw active symbols. */
+            tracePtr->drawFlags |= ACTIVE_POINT;
+        }
+        SymbolsToPdf(pdf, tracePtr, penPtr);
+        tracePtr->drawFlags &= ~ACTIVE_POINT;
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ActiveToPdfProc --
+ *
+ *      Similar to the DrawLine procedure, prints PostScript related commands to
+ *      form the connected line(s) representing the element.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      PostScript pen width, dashes, and color settings are changed.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+ActiveToPdfProc(Graph *graphPtr, Blt_Pdf pdf, Element *basePtr)
+{
+    LineElement *elemPtr = (LineElement *)basePtr;
+    Blt_ChainLink link;
+
+    for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL;
+        link = Blt_Chain_NextLink(link)) {
+        Trace *tracePtr;
+
+        tracePtr = Blt_Chain_GetValue(link);
+        tracePtr->drawFlags = 0;
+        ActiveTraceToPdf(pdf, tracePtr);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * NormalToPdfProc --
+ *
+ *      Similar to the DrawLine procedure, prints PostScript related commands to
+ *      form the connected line(s) representing the element.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      PostScript pen width, dashes, and color settings are changed.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+NormalToPdfProc(Graph *graphPtr, Blt_Pdf pdf, Element *basePtr)
+{
+    LineElement *elemPtr = (LineElement *)basePtr;
+    Blt_ChainLink link;
+
+    if (((elemPtr->zAxisPtr != NULL) && (elemPtr->zAxisPtr->palette != NULL)) ||
+        (elemPtr->brush != NULL) || (elemPtr->areaBg != NULL)) {
+        AreaUnderCurveToPdf(pdf, elemPtr);
+    }
+    for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL;
+        link = Blt_Chain_NextLink(link)) {
+        Trace *tracePtr;
+
+        tracePtr = Blt_Chain_GetValue(link);
+        tracePtr->drawFlags = 0;
+        TraceToPdf(pdf, tracePtr);
+    }
+}
+
+/* SVG procedures */
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * GetSymbolSvgInfo --
+ *
+ *      Defines a line symbol "Ls#" that include all attributes.  
+ *
+ * Results:
+ *      Returns the unique id of the line symbol.
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+SymbolInfoToSvg(Blt_Svg svg, LinePen *penPtr, int size)
+{
+    int id;
+    
+    if (penPtr->symbol.type == SYMBOL_NONE) {
+        return -1;
+    }
+    Blt_Svg_Format(svg,
+                   "<defs>\n");
+    id = Blt_Svg_NextId(svg);
+    Blt_Svg_FormatAttribute(svg, "  id=\"Ls%d\"\n", id);
+    Blt_Graph_SymbolToSvg(svg, &penPtr->symbol, size);
+    Blt_Svg_Format(svg,
+                   "</defs>\n");
+    return id;
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * SymbolToSvg --
+ *
+ *      Draw a single symbol centered at the given x,y screen coordinate
+ *      with the given size.  This routine is called by the legend to
+ *      display the symbol next to the element label.
+ *
+ *      This differs from the plural version below in that 
+ *      1. Doesn't create a definition for the symbol and 
+ *      2. Draws a sample line (trace attributes) under the symbols.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+SymbolToSvgProc(Blt_Svg svg, double x, double y, Pen *basePenPtr, int size) 
+{
+    LinePen *penPtr = (LinePen *)basePenPtr;
+    double symbolSize;
+    
+    symbolSize = size;
+    if (penPtr->traceWidth > 0) {
+        /* Add the sample trace line to sit underneath the symbol. */
+        Blt_Svg_SetStrokeColor(svg, penPtr->traceColor);
+        Blt_Svg_XSetLineWidth(svg, penPtr->symbol.outlineWidth);
+        Blt_Svg_XSetDashes(svg, &penPtr->traceDashes);
+        Blt_Svg_Line(svg, x - symbolSize, y, x + symbolSize, y);
+    }
+    Blt_Svg_Format(svg,
+                   "<g transform=\"translate(%g,%g)\">\n",
+                   x, y);
+    Blt_Graph_SymbolToSvg(svg, &penPtr->symbol, size);
+    Blt_Svg_Format(svg,
+                   "</g>\n");
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * SymbolsToSvg --
+ *
+ *      Draw symbols centered at the given x,y screen coordinate based upon
+ *      the element symbol type and size.
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+SymbolsToSvg(Blt_Svg svg, Trace *tracePtr, LinePen *penPtr)
+{
+    TracePoint *p;
+    int isize;
+    Symbol *symbolPtr = &penPtr->symbol;
+    int id;
+    
+    if (tracePtr->elemPtr->scaleSymbols) {
+        isize = ScaleSymbol(tracePtr->elemPtr, symbolPtr->size);
+    } else {
+        isize = symbolPtr->size;
+    }
+    tracePtr->drawFlags |= KNOT;
+    
+    /* Define how to draw the symbol.  */
+    id = SymbolInfoToSvg(svg, penPtr, isize);
+
+    if (tracePtr->elemPtr->reqMaxSymbols > 0) {
+        tracePtr->drawFlags |= SYMBOL;
+    }
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        /* Use the definition at the specific coordinate. */
+        Blt_Svg_Format(svg,
+                       "<use href=\"#Ls%d\" x=\"%g\" y=\"%g\"/>\n",
+                       id, p->x, p->y);
+    }
+}
+
+
+static void 
+ErrorBarsToSvg(Blt_Svg svg, Trace *tracePtr, LinePen *penPtr)
+{
+    TraceSegment *s;
+
+    Blt_Svg_Append(svg, "<!-- Start error bars -->\n");
+    for (s = tracePtr->segments; s != NULL; s = s->next) {
+        if (!DRAWN(tracePtr, s->flags)) {
+            continue;
+        }
+        if (!PLAYING(tracePtr, s->index)) {
+            continue;
+        }
+        Blt_Svg_XSetLineAttributes(svg, penPtr->traceColor,
+                penPtr->traceWidth, &penPtr->traceDashes, CapButt, JoinMiter);
+        Blt_Svg_Line(svg, s->x1, s->y1, s->x2, s->y2);
+    }
+    Blt_Svg_Append(svg, "<!-- % End error bars -->\n");
+}
+
+static void
+ValuesToSvg(Blt_Svg svg, Trace *tracePtr, LinePen *penPtr)
+{
+    TracePoint *p;
+    const char *fmt;
+    
+    fmt = penPtr->valueFormat;
+    if (fmt == NULL) {
+        fmt = "%g";
+    }
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        double x, y;
+        char string[TCL_DOUBLE_SPACE * 2 + 2];
+
+        if (!DRAWN(tracePtr, p->flags)) {
+            continue;
+        }
+        if (!PLAYING(tracePtr, p->index)) {
+            continue;
+        }
+        x = tracePtr->elemPtr->x.values[p->index];
+        y = tracePtr->elemPtr->y.values[p->index];
+        if (penPtr->valueFlags == SHOW_X) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, x); 
+        } else if (penPtr->valueFlags == SHOW_Y) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, y); 
+        } else if (penPtr->valueFlags == SHOW_BOTH) {
+            Blt_FmtString(string, TCL_DOUBLE_SPACE, fmt, x);
+            strcat(string, ",");
+            Blt_FmtString(string + strlen(string), TCL_DOUBLE_SPACE, fmt, y);
+        }
+        Blt_Svg_DrawText(svg, string, &penPtr->valueStyle, x, y);
+    }
+}
+
+static void
+PolylineToSvg(Blt_Svg svg, Trace *tracePtr, LinePen *penPtr)
+{
+    Point2d *points;
+    TracePoint *p;
+    int count;
+
+    Blt_Svg_XSetLineAttributes(svg, penPtr->traceColor,
+        penPtr->traceWidth, &penPtr->traceDashes, CapButt, JoinMiter);
+    points = Blt_AssertMalloc(tracePtr->numPoints * sizeof(Point2d));
+    count = 0;
+    for (p = tracePtr->head; p != NULL; p = p->next) {
+        if (!PLAYING(tracePtr, p->index)) {
+            continue;
+        }
+        points[count].x = p->x;
+        points[count].y = p->y;
+        count++;
+    }
+    Blt_Svg_Polyline(svg, count, points);
+    Blt_Free(points);
+}
+
+
+/* 
+ * AreaUnderCurveToSvg --
+ *
+ *      Draws the polygons under the traces.
+ */
+static void
+AreaUnderCurveToSvg(Blt_Svg svg, LineElement *elemPtr)
+{
+    Blt_ChainLink link;
+    Graph *graphPtr;
+
+    graphPtr = Blt_Svg_GetClientData(svg);
+    for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL; 
+         link = Blt_Chain_NextLink(link)) {
+        Trace *tracePtr;
+        Blt_Picture picture;
+        double x, y;
+        
+        tracePtr = Blt_Chain_GetValue(link);
+        if (tracePtr->numFillPts < 3) {
+            continue;
+        }
+        picture = PolygonToPicture(graphPtr, elemPtr, tracePtr->numFillPts,
+                                   tracePtr->fillPts, &x, &y);
+        assert(picture != NULL);
+        Blt_Picture_SetDisposalFlag(picture);
+        Blt_Svg_Format(svg,
+                       "<g transform=\"translate(%g,%g)\">\n",
+                       x, y);
+        Blt_Svg_DrawPicture(svg, picture);
+        Blt_Svg_Append(svg, "</g>\n");
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TraceToSvg --
+ *
+ *      Draws everything associated with the element's trace. This includes
+ *      the polyline, line symbols, errorbars, polygon representing the
+ *      area under the curve, and values.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      X drawing commands are output.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+TraceToSvg(Blt_Svg svg, Trace *tracePtr)
+{
+    LinePen *penPtr;
+
+    /* Set the pen to use when drawing the trace.  */
+    penPtr = tracePtr->penPtr;
+
+    /* Draw error bars at original points. */
+    if (tracePtr->numSegments > 0) {
+        ErrorBarsToSvg(svg, tracePtr, penPtr);
+    }
+    /* Draw values at original points. */
+    if (penPtr->valueFlags != SHOW_NONE) {
+        ValuesToSvg(svg, tracePtr, penPtr);
+    }   
+    /* Polyline for the trace. */
+    if (penPtr->traceWidth > 0) {
+        PolylineToSvg(svg, tracePtr, penPtr);
+    }
+    /* Draw symbols at original points. */
+    if (penPtr->symbol.type != SYMBOL_NONE) {
+        SymbolsToSvg(svg, tracePtr, penPtr);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ActiveTraceToSvg --
+ *
+ *      Draws everything associated with the element's trace. This includes
+ *      the polyline, line symbols, errorbars, polygon representing the
+ *      area under the curve, and values.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      X drawing commands are output.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+ActiveTraceToSvg(Blt_Svg svg, Trace *tracePtr)
+{
+    LinePen *penPtr;
+
+    /* Set the pen to use when drawing the trace.  */
+    penPtr = tracePtr->elemPtr->activePenPtr;
+
+    /* Draw error bars at original points. */
+    if (tracePtr->numSegments > 0) {
+        ErrorBarsToSvg(svg, tracePtr, penPtr);
+    }
+    /* Draw values at original points. */
+    if (penPtr->valueFlags != SHOW_NONE) {
+        ValuesToSvg(svg, tracePtr, penPtr);
+    }   
+    if ((tracePtr->elemPtr->numActiveIndices < 0) && (penPtr->traceWidth > 0)) {
+        PolylineToSvg(svg, tracePtr, penPtr);
+    }
+    /* Draw symbols at original points. */
+    if (penPtr->symbol.type != SYMBOL_NONE) {
+        if (tracePtr->elemPtr->numActiveIndices >= 0) {
+            /* Indicate that we only want to draw active symbols. */
+            tracePtr->drawFlags |= ACTIVE_POINT;
+        }
+        SymbolsToSvg(svg, tracePtr, penPtr);
+        tracePtr->drawFlags &= ~ACTIVE_POINT;
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ActiveToSvgProc --
+ *
+ *      Similar to the DrawLine procedure, prints PostScript related commands to
+ *      form the connected line(s) representing the element.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      PostScript pen width, dashes, and color settings are changed.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+ActiveToSvgProc(Graph *graphPtr, Blt_Svg svg, Element *basePtr)
+{
+    LineElement *elemPtr = (LineElement *)basePtr;
+    Blt_ChainLink link;
+
+    for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL;
+        link = Blt_Chain_NextLink(link)) {
+        Trace *tracePtr;
+
+        tracePtr = Blt_Chain_GetValue(link);
+        tracePtr->drawFlags = 0;
+        ActiveTraceToSvg(svg, tracePtr);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * NormalToSvgProc --
+ *
+ *      Similar to the DrawLine procedure, prints PostScript related commands to
+ *      form the connected line(s) representing the element.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      PostScript pen width, dashes, and color settings are changed.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+NormalToSvgProc(Graph *graphPtr, Blt_Svg svg, Element *basePtr)
+{
+    LineElement *elemPtr = (LineElement *)basePtr;
+    Blt_ChainLink link;
+
+    if (((elemPtr->zAxisPtr != NULL) && (elemPtr->zAxisPtr->palette != NULL)) ||
+        (elemPtr->brush != NULL) || (elemPtr->areaBg != NULL)) {
+        AreaUnderCurveToSvg(svg, elemPtr);
+    }
+    for (link = Blt_Chain_FirstLink(elemPtr->traces); link != NULL;
+        link = Blt_Chain_NextLink(link)) {
+        Trace *tracePtr;
+
+        tracePtr = Blt_Chain_GetValue(link);
+        tracePtr->drawFlags = 0;
+        TraceToSvg(svg, tracePtr);
+    }
+}
+

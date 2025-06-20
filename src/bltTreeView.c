@@ -133,11 +133,13 @@
 
 #define DEF_CELL_STATE                  "normal"
 #define DEF_CELL_STYLE                  (char *)NULL
+#define DEF_CELL_ICON                   (char *)NULL
+#define DEF_CELL_TEXT                   (char *)NULL
 
 #ifdef WIN32
-  #define DEF_ACTIVE_BG                   RGB_GREY85
+  #define DEF_ACTIVE_BG                 RGB_GREY85
 #else
-  #define DEF_ACTIVE_BG                   RGB_GREY95
+  #define DEF_ACTIVE_BG                 RGB_GREY95
 #endif
 
 #define DEF_DISABLE_BG                  RGB_GREY97
@@ -263,9 +265,14 @@ static Tk_LostSelProc LostSelection;
 static Blt_OptionParseProc ObjToIcon;
 static Blt_OptionPrintProc IconToObj;
 static Blt_OptionFreeProc FreeIconProc;
-
 static Blt_CustomOption iconOption = {
     ObjToIcon, IconToObj, FreeIconProc, NULL,
+};
+
+static Blt_OptionParseProc ObjToCell;
+static Blt_OptionPrintProc CellToObj;
+Blt_CustomOption bltCellOption = {
+    ObjToCell, CellToObj, NULL, NULL,
 };
 
 static Blt_OptionParseProc ObjToTree;
@@ -403,8 +410,12 @@ static Blt_ConfigSpec cellSpecs[] = {
     {BLT_CONFIG_CUSTOM, "-state", "state", "State", DEF_CELL_STATE, 
         Blt_Offset(Cell, flags), BLT_CONFIG_DONT_SET_DEFAULT, 
         &stateOption},
+    {BLT_CONFIG_CUSTOM, "-icon", "icon", "Icon", DEF_CELL_ICON, 
+        Blt_Offset(Cell, icon), BLT_CONFIG_NULL_OK, &iconOption},
     {BLT_CONFIG_CUSTOM, "-style", "style", "Style", DEF_CELL_STYLE, 
         Blt_Offset(Cell, stylePtr), BLT_CONFIG_NULL_OK, &styleOption},
+    {BLT_CONFIG_OBJ, "-text", "text", "Text", DEF_CELL_TEXT, 
+        Blt_Offset(Cell, textObjPtr), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_END, NULL, NULL, NULL, NULL, 0, 0}
 };
 
@@ -466,11 +477,11 @@ static Blt_ConfigSpec viewSpecs[] = {
     {BLT_CONFIG_OBJ, "-closecommand", "closeCommand", "CloseCommand",
         (char *)NULL, Blt_Offset(TreeView, entries.closeCmdObjPtr), 
 	BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_ACTIVE_CURSOR, "-cursor", "cursor", "Cursor", (char *)NULL, 
-        Blt_Offset(TreeView, cursor), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_OBJ, "-columncommand", "columnCommand", "ColumnCommand", 
         DEF_COLUMNCOMMAND, Blt_Offset(TreeView, columns.cmdObjPtr),
         BLT_CONFIG_DONT_SET_DEFAULT | BLT_CONFIG_NULL_OK}, 
+    {BLT_CONFIG_ACTIVE_CURSOR, "-cursor", "cursor", "Cursor", (char *)NULL, 
+        Blt_Offset(TreeView, cursor), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_DASHES, "-dashes", "dashes", "Dashes",  DEF_DASHES, 
         Blt_Offset(TreeView, entries.dashes), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_BACKGROUND, "-disabledbackground", "disabledBackground", 
@@ -549,12 +560,12 @@ static Blt_ConfigSpec viewSpecs[] = {
         DEF_SCROLL_MODE, Blt_Offset(TreeView, scrollMode),
         BLT_CONFIG_DONT_SET_DEFAULT, &scrollModeOption},
     {BLT_CONFIG_BACKGROUND, "-selectbackground", "selectBackground", 
-        "Foreground", DEF_SELECT_BG, Blt_Offset(TreeView, selectedBg), 0},
+        "Foreground", DEF_SELECT_BG, Blt_Offset(TreeView, selectBg), 0},
     {BLT_CONFIG_OBJ, "-selectcommand", "selectCommand", "SelectCommand",
         (char *)NULL, Blt_Offset(TreeView, sel.cmdObjPtr), 
         BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_COLOR, "-selectforeground", "selectForeground", "Background",
-        DEF_SELECT_FOREGROUND, Blt_Offset(TreeView, selectedFg), 0},
+        DEF_SELECT_FOREGROUND, Blt_Offset(TreeView, selectFg), 0},
     {BLT_CONFIG_CUSTOM, "-selectmode", "selectMode", "SelectMode",
         DEF_SELECT_MODE, Blt_Offset(TreeView, sel.mode), 
         BLT_CONFIG_DONT_SET_DEFAULT, &selectModeOption},
@@ -724,9 +735,6 @@ static Blt_ConfigSpec columnTitleSpecs[] = {
     {BLT_CONFIG_OBJ, "-text", "text", "Text", (char *)NULL,
         Blt_Offset(Column, titleObjPtr),
         BLT_CONFIG_NULL_OK | BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_DOUBLE, "-weight", (char *)NULL, (char *)NULL,
-        DEF_COLUMN_WEIGHT, Blt_Offset(Column, weight), 
-        BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_END, (char *)NULL, (char *)NULL, (char *)NULL,
         (char *)NULL, 0, 0}
 };
@@ -837,10 +845,10 @@ static Blt_SwitchSpec createSwitches[] = {
        Blt_Offset(CreateSwitches, before), 0, 0, &afterSwitch},
     {BLT_SWITCH_CUSTOM, "-before", "entryName", (char *)NULL,
        Blt_Offset(CreateSwitches, before), 0, 0, &beforeSwitch},
-    {BLT_SWITCH_BITS_NOARG, "-parents", "", (char *)NULL,
-        Blt_Offset(CreateSwitches, flags), 0, CREATE_PARENTS},
     {BLT_SWITCH_BITS_NOARG, "-nodups",  "", (char *)NULL,
         Blt_Offset(CreateSwitches, flags), 0, CREATE_NODUPS},
+    {BLT_SWITCH_BITS_NOARG, "-parents", "", (char *)NULL,
+        Blt_Offset(CreateSwitches, flags), 0, CREATE_PARENTS},
     {BLT_SWITCH_CUSTOM, "-root", "entryName", (char *)NULL,
         Blt_Offset(CreateSwitches, rootPtr), 0, 0, &entrySwitch},
     {BLT_SWITCH_END}
@@ -864,10 +872,12 @@ static Blt_SwitchSpec insertSwitches[] = {
 
 typedef struct {
     int flags;
+    Tcl_Obj *varNameObjPtr;
 } NearestSwitches;
 
 #define NEAREST_ROOT    (1<<0)          /* X and Y are root coordinates.  */
 #define NEAREST_TITLE   (1<<1)          /* Return only in title. */
+#define NEAREST_EXACT   (1<<1)          /* Return only if over entry. */
 
 static Blt_SwitchSpec nearestColumnSwitches[] = {
     {BLT_SWITCH_BITS_NOARG, "-root", "", (char *)NULL,
@@ -880,6 +890,10 @@ static Blt_SwitchSpec nearestColumnSwitches[] = {
 static Blt_SwitchSpec nearestEntrySwitches[] = {
     {BLT_SWITCH_BITS_NOARG, "-root", "", (char *)NULL,
         Blt_Offset(NearestSwitches, flags), 0, NEAREST_ROOT},
+    {BLT_SWITCH_BITS_NOARG, "-exact", "", (char *)NULL,
+        Blt_Offset(NearestSwitches, flags), 0, NEAREST_EXACT},
+    {BLT_SWITCH_OBJ, "-where", "", (char *)NULL,
+        Blt_Offset(NearestSwitches, varNameObjPtr), 0},
     {BLT_SWITCH_END}
 };
 
@@ -986,6 +1000,8 @@ static int ComputeVisibleEntries(TreeView *viewPtr);
 static void UpdateView(TreeView *viewPtr);
 static int GetEntryFromObj(Tcl_Interp *interp, TreeView *viewPtr, 
         Tcl_Obj *objPtr, Entry **entryPtrPtr);
+static int GetCellFromObj(Tcl_Interp *interp, TreeView *viewPtr, Tcl_Obj *objPtr, 
+        Cell **cellPtrPtr);
 
 /*
  *---------------------------------------------------------------------------
@@ -1084,6 +1100,7 @@ NodeToEntry(TreeView *viewPtr, Blt_TreeNode node)
 {
     Blt_HashEntry *hPtr;
 
+    assert(node != NULL);
     hPtr = Blt_FindHashEntry(&viewPtr->entries.table, (char *)node);
     if (hPtr == NULL) {
         Blt_Warn("NodeToEntry: can't find node %s\n", 
@@ -1723,7 +1740,7 @@ AddCell(Entry *entryPtr, Column *colPtr)
     cellPtr->colPtr = colPtr;
     cellPtr->nextPtr = entryPtr->cells;
     entryPtr->cells = cellPtr;
-    cellPtr->dataObjPtr = objPtr;
+    cellPtr->textObjPtr = objPtr;
     cellPtr->flags |= GEOMETRY;
     entryPtr->flags |= GEOMETRY;
     viewPtr->flags |= LAYOUT_PENDING;   /* Says that the current
@@ -2004,7 +2021,7 @@ GetCurrentColumn(TreeView *viewPtr)
     TreeViewObj *objPtr;
     ItemType type;
     
-    type = (ItemType)Blt_GetCurrentHint(viewPtr->bindTable);
+    type = (ItemType)(intptr_t)Blt_GetCurrentHint(viewPtr->bindTable);
     objPtr = Blt_GetCurrentItem(viewPtr->bindTable);
     if ((objPtr == NULL) || (objPtr->flags & DELETED)) {
         return NULL;
@@ -2567,38 +2584,28 @@ FreeCachedObj(TreeView *viewPtr, Tcl_Obj *objPtr)
 }
 
 static void
-DestroyStyle(CellStyle *stylePtr)
-{
-    TreeView *viewPtr;
-
-    viewPtr = stylePtr->viewPtr;
-    iconOption.clientData = viewPtr;
-    Blt_FreeOptions(stylePtr->classPtr->specs, (char *)stylePtr, 
-                    viewPtr->display, 0);
-    (*stylePtr->classPtr->freeProc)(stylePtr); 
-    /* 
-     * Removing the style from the hash tables frees up the style name
-     * again.  The style itself may not be removed until it's been released
-     * by everything using it.
-     */
-    if (stylePtr->hashPtr != NULL) {
-        Blt_DeleteHashEntry(&viewPtr->styleTable, stylePtr->hashPtr);
-        stylePtr->hashPtr = NULL;
-    } 
-    if (stylePtr->link != NULL) {
-        /* Only user-generated styles will be in the list. */
-        Blt_Chain_DeleteLink(viewPtr->userStyles, stylePtr->link);
-    }
-    Blt_Free(stylePtr);
-}
-
-static void
 FreeStyle(CellStyle *stylePtr)
 {
     stylePtr->refCount--;
     /* If no cell is using the style, remove it.*/
     if (stylePtr->refCount <= 0) {
-        DestroyStyle(stylePtr);
+        (*stylePtr->classPtr->freeProc)(stylePtr); 
+    }
+}
+
+static void
+FreeIcon(Icon icon)
+{
+    struct _Icon *iconPtr = icon;
+
+    iconPtr->refCount--;
+    if (iconPtr->refCount == 0) {
+        TreeView *viewPtr;
+
+        viewPtr = iconPtr->viewPtr;
+        Blt_DeleteHashEntry(&viewPtr->iconTable, iconPtr->hashPtr);
+        Tk_FreeImage(iconPtr->tkImage);
+        Blt_Free(iconPtr);
     }
 }
 
@@ -2623,9 +2630,13 @@ DestroyCell(TreeView *viewPtr, Cell *cellPtr)
     if (viewPtr->postPtr == cellPtr) {
         viewPtr->postPtr = NULL;
     }
-    if (cellPtr->dataObjPtr != NULL) {
-        Tcl_DecrRefCount(cellPtr->dataObjPtr);
-        cellPtr->dataObjPtr = NULL;
+    if (cellPtr->textObjPtr != NULL) {
+        Tcl_DecrRefCount(cellPtr->textObjPtr);
+        cellPtr->textObjPtr = NULL;
+    }
+    if (cellPtr->icon != NULL) {
+        FreeIcon(cellPtr->icon);
+        cellPtr->icon = NULL;
     }
 }
 
@@ -2918,6 +2929,62 @@ TreeToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
         return Tcl_NewStringObj(Blt_Tree_Name(tree), -1);
     }
 }
+
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ObjToCell --
+ *
+ *      Convert the name of an cell into a Tk image.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+ObjToCell(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+          Tcl_Obj *objPtr, char *widgRec, int offset, int flags)    
+{
+    TreeView *viewPtr = clientData;
+    Cell **cellPtrPtr = (Cell **)(widgRec + offset);
+    Cell *cellPtr;
+    int length;
+    
+    Tcl_GetStringFromObj(objPtr, &length);
+    if (length == 0) {
+        *cellPtrPtr = NULL;
+        return TCL_OK;
+    }
+    if (GetCellFromObj(interp, viewPtr, objPtr, &cellPtr) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    *cellPtrPtr = cellPtr;
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * CellToObj --
+ *
+ *      Converts the cell into its string representation (its row/col index).
+ *
+ * Results:
+ *      The inde of the cell is returned.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static Tcl_Obj *
+CellToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin, 
+          char *widgRec, int offset, int flags)     
+{
+    Cell *cellPtr = *(Cell **)(widgRec + offset);
+
+    return CellToIndexObj(interp, cellPtr);
+}
+
 
 
 /*
@@ -3448,7 +3515,7 @@ ObjToStyles(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
  * StylesToObj --
  *
  * Results:
- *      The string representation of the button boolean is returned.
+ *      The string representation of the styles list is returned.
  *
  *---------------------------------------------------------------------------
  */
@@ -3613,22 +3680,6 @@ GetIcon(TreeView *viewPtr, const char *iconName)
         iconPtr->refCount++;
     }
     return iconPtr;
-}
-
-static void
-FreeIcon(Icon icon)
-{
-    struct _Icon *iconPtr = icon;
-
-    iconPtr->refCount--;
-    if (iconPtr->refCount == 0) {
-        TreeView *viewPtr;
-
-        viewPtr = iconPtr->viewPtr;
-        Blt_DeleteHashEntry(&viewPtr->iconTable, iconPtr->hashPtr);
-        Tk_FreeImage(iconPtr->tkImage);
-        Blt_Free(iconPtr);
-    }
 }
 
 static void
@@ -4933,7 +4984,7 @@ GetEntryFromSpecialId(TreeView *viewPtr, Tcl_Obj *objPtr, Entry **entryPtrPtr)
         if ((objPtr != NULL) && ((objPtr->flags & DELETED) == 0)) {
             ItemType type;
                 
-            type = (ItemType)Blt_GetCurrentHint(viewPtr->bindTable);
+            type = (ItemType)(intptr_t)Blt_GetCurrentHint(viewPtr->bindTable);
             switch (type) {
             case ITEM_ENTRY:
             case ITEM_BUTTON:
@@ -5182,7 +5233,11 @@ GetEntryIterator(Tcl_Interp *interp, TreeView *viewPtr, Tcl_Obj *objPtr,
         iterPtr->entryPtr = entryPtr;
         iterPtr->tagType = (TAG_RESERVED | TAG_SINGLE);
     } else if (Blt_Tree_GetNodeFromObj(NULL, tree, objPtr, &node) == TCL_OK) {
-        iterPtr->entryPtr = NodeToEntry(viewPtr, node);
+        if (node != NULL) {
+            iterPtr->entryPtr = NodeToEntry(viewPtr, node);
+        } else {
+            iterPtr->entryPtr = NULL;
+        }
         iterPtr->tagType = (TAG_RESERVED | TAG_SINGLE);
     } else if (Blt_Tree_GetNodeIterator(interp, tree, objPtr, &iter)== TCL_OK) {
         iterPtr->iter = iter;
@@ -5356,7 +5411,7 @@ GetCellByIndex(Tcl_Interp *interp, TreeView *viewPtr, Tcl_Obj *objPtr,
         if ((objPtr != NULL) && ((objPtr->flags & DELETED) == 0)) {
             ItemType type;
 
-            type = (ItemType)Blt_GetCurrentHint(viewPtr->bindTable);
+            type = (ItemType)(intptr_t)Blt_GetCurrentHint(viewPtr->bindTable);
             if (type == ITEM_CELL) {
                 *cellPtrPtr = (Cell *)objPtr;
             }
@@ -6769,6 +6824,7 @@ CompareEntries(const void *a, const void *b)
  *      Returns a standard TCL result. If a temporary array of entry
  *      pointers can't be allocated TCL_ERROR is returned.
  *
+ *      pathName sort children entryName
  *---------------------------------------------------------------------------
  */
 static int
@@ -7339,7 +7395,7 @@ ConfigureTreeView(Tcl_Interp *interp, TreeView *viewPtr)
      * GC for selection. Dotted line, focus rectangle.
      */
     gcMask = GCForeground | GCLineWidth;
-    gcValues.foreground = viewPtr->selectedFg->pixel;
+    gcValues.foreground = viewPtr->selectFg->pixel;
     gcValues.line_width = viewPtr->entries.lineWidth;
     newGC = Blt_GetPrivateGC(viewPtr->tkwin, gcMask, &gcValues);
     if (viewPtr->entries.dashes > 0) {
@@ -7422,7 +7478,8 @@ ConfigureTreeView(Tcl_Interp *interp, TreeView *viewPtr)
         AttachChildren(viewPtr, viewPtr->entries.rootPtr);
         viewPtr->entries.focusPtr = viewPtr->entries.rootPtr;
         viewPtr->sel.markPtr = viewPtr->sel.anchorPtr = NULL;
-        Blt_SetFocusItem(viewPtr->bindTable, viewPtr->entries.rootPtr, ITEM_ENTRY);
+        Blt_SetFocusItem(viewPtr->bindTable, viewPtr->entries.rootPtr,
+                         ITEM_ENTRY);
 
         /* Automatically open the root node. */
         if (OpenEntry(viewPtr, viewPtr->entries.rootPtr) != TCL_OK) {
@@ -8652,7 +8709,7 @@ DrawEntryLabel(
             font = GetStyleFont(&viewPtr->columns.treeView);
         }
         if (isSelected) {
-            color = viewPtr->selectedFg;
+            color = viewPtr->selectFg;
         } else if (entryPtr->color != NULL) {
             color = entryPtr->color;
         } else {
@@ -8754,10 +8811,10 @@ DisplayCell(TreeView *viewPtr, Cell *cellPtr)
         (!EntryIsSelected(viewPtr, entryPtr))) {
         bg = GetStyleBackground(colPtr);
     } else {
-        bg = CHOOSE(viewPtr->selectedBg, stylePtr->selectedBg);
+        bg = CHOOSE(viewPtr->selectBg, stylePtr->selectBg);
     }
     /*FIXME*/
-    /* bg = CHOOSE(viewPtr->selectedBg, stylePtr->selectedBg);  */
+    /* bg = CHOOSE(viewPtr->selectBg, stylePtr->selectBg);  */
     if ((w > 0) && (h > 0)) {
         Drawable drawable;
         int pw, ph, px, py;
@@ -9276,7 +9333,7 @@ DrawEntryBackgrounds(TreeView *viewPtr, Drawable drawable, int x, int w,
         rowPtr = viewPtr->entries.visibleArr[i];
         bg = normalBg;
         if (EntryIsSelected(viewPtr, rowPtr)) {
-            bg = viewPtr->selectedBg;
+            bg = viewPtr->selectBg;
         } else if ((viewPtr->altBg != NULL) && (rowPtr->flatIndex & 0x1)) {
             bg = viewPtr->altBg;
         } else {
@@ -9554,7 +9611,7 @@ DisplayLabel(TreeView *viewPtr, Entry *entryPtr, Drawable drawable)
         }
     }
     if (EntryIsSelected(viewPtr, entryPtr)) {
-        bg = viewPtr->selectedBg;
+        bg = viewPtr->selectBg;
     } else {
         bg = GetStyleBackground(&viewPtr->columns.treeView);
         if ((viewPtr->altBg != NULL) && (entryPtr->flatIndex & 0x1))  {
@@ -9665,7 +9722,7 @@ ActivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Cell *cellPtr, *lastActiveCellPtr;
 
     lastActiveCellPtr = viewPtr->activeCellPtr;
-    if (GetCellFromObj(interp, viewPtr, objv[3], &cellPtr) != TCL_OK) {
+    if (GetCellFromObj(interp, viewPtr, objv[2], &cellPtr) != TCL_OK) {
         return TCL_ERROR;
     }
     if (cellPtr == NULL) {
@@ -9711,6 +9768,7 @@ BindOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if (Blt_ObjIsInteger(objv[2])) {
 	Entry *entryPtr;
 
+        entryPtr = NULL;                /* Suppress compiler warning. */
 	if (GetEntry(interp, viewPtr, objv[2], &entryPtr) != TCL_OK) {
 	    return TCL_ERROR;
 	}
@@ -9740,43 +9798,32 @@ static int
 BboxOp(ClientData clientData, Tcl_Interp *interp, int objc, 
        Tcl_Obj *const *objv)
 {
+    BBoxSwitches switches;
+    EntryIterator iter;
     Entry *entryPtr;
     Tcl_Obj *listObjPtr;
     TreeView *viewPtr = clientData;
-    const char *string;
-    int i;
-    int screen;
     int x1, y1, x2, y2;
 
+    if (GetEntryIterator(interp,viewPtr, objv[2], &iter) != TCL_OK) {
+        return TCL_ERROR;
+    }
     UpdateView(viewPtr);
     x1 = viewPtr->worldWidth;
     y1 = viewPtr->worldHeight;
     x2 = y2 = 0;
 
-    screen = FALSE;
-    string = Tcl_GetString(objv[2]);
-    if ((string[0] == '-') && (strcmp(string, "-screen") == 0)) {
-        screen = TRUE;
-        objc--, objv++;
+    /* Process switches  */
+    memset(&switches, 0, sizeof(switches));
+    if (Blt_ParseSwitches(interp, bboxSwitches, objc - 3, objv + 3, &switches,
+        BLT_SWITCH_DEFAULTS) < 0) {
+        return TCL_ERROR;
     }
-    for (i = 2; i < objc; i++) {
+    for (entryPtr = FirstTaggedEntry(&iter); entryPtr != NULL; 
+         entryPtr = NextTaggedEntry(&iter)) {
         int d, x, y;
-        const char *string;
         int yBot;
 
-        string = Tcl_GetString(objv[i]);
-        if ((string[0] == 'a') && (strcmp(string, "all") == 0)) {
-            x1 = y1 = 0;
-            x2 = viewPtr->worldWidth;
-            y2 = viewPtr->worldHeight;
-            break;
-        }
-        if (GetEntryFromObj(interp, viewPtr, objv[i], &entryPtr) != TCL_OK) {
-            return TCL_ERROR;
-        }
-        if (entryPtr == NULL) {
-            continue;
-        }
         if (entryPtr->flags & HIDDEN) {
             continue;
         }
@@ -9798,7 +9845,7 @@ BboxOp(ClientData clientData, Tcl_Interp *interp, int objc,
             x1 = x;
         }
     }
-    if (screen) {
+    if (!(switches.flags & BBOX_ROOT)) {
         int w, h;
 
         w = VPORTWIDTH(viewPtr);
@@ -9896,6 +9943,7 @@ ButtonBindOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if (Blt_ObjIsInteger(objv[3])) {
 	Entry *entryPtr;
 
+        entryPtr = NULL;                /* Suppress compiler warning. */
 	if (GetEntry(interp, viewPtr, objv[3], &entryPtr) != TCL_OK) {
 	    return TCL_ERROR;
 	}
@@ -10409,6 +10457,38 @@ CellFocusOp(ClientData clientData, Tcl_Interp *interp, int objc,
 /*
  *---------------------------------------------------------------------------
  *
+ * CellFocusOp --
+ *
+ *      Gets the formatted data string associated with the cell.
+ *
+ * Results:
+ *      A standard TCL result.  If TCL_ERROR is returned, then
+ *      interp->result contains an error message.
+ *
+ *      pathName cell get cellName
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+CellGetOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+          Tcl_Obj *const *objv)
+{
+    TreeView *viewPtr = clientData;
+    Cell *cellPtr;
+
+    if (GetCellFromObj(interp, viewPtr, objv[3], &cellPtr) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (cellPtr == NULL) {
+        return TCL_OK;
+    }
+    Tcl_SetObjResult(interp, cellPtr->textObjPtr);
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
  * CellIdentifyOp --
  *
  *      pathName cell identify cellSpec rootX rootY
@@ -10684,6 +10764,7 @@ static Blt_OpSpec cellOps[] =
     {"configure",  2, CellConfigureOp,   4, 0, "cellName ?option value ...?",},
     {"deactivate", 1, CellDeactivateOp,  3, 3, "",},
     {"focus",      2, CellFocusOp,       4, 0, "?cellName?",},
+    {"get",        1, CellGetOp,         4, 4, "cellName",},
     {"identify",   2, CellIdentifyOp,    6, 6, "cellName x y",},
     {"index",      3, CellIndexOp,       4, 4, "cellName",},
     {"invoke",     3, CellInvokeOp,      4, 4, "cellName",},
@@ -11363,7 +11444,7 @@ ColumnIdentifyOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  *      Returns the index of the column.
  *
- *      pathName column index column
+ *      pathName column index columnName
  *
  *---------------------------------------------------------------------------
  */
@@ -11643,25 +11724,25 @@ static void
 UpdateColumnMark(TreeView *viewPtr, int newMark)
 {
     Column *colPtr;
-    int dx;
-    int width;
+    int delta;
+    int w;
 
     colPtr = viewPtr->columns.resizePtr;
     if (colPtr == NULL) {
         return;
     }
-    dx = newMark - viewPtr->columns.resizeAnchor; 
-    width = colPtr->width - (PADDING(colPtr->pad) + 2 * colPtr->borderWidth);
-    if ((colPtr->reqMin > 0) && ((width + dx) < colPtr->reqMin)) {
-        dx = colPtr->reqMin - width;
+    delta = newMark - viewPtr->columns.resizeAnchor; 
+    w = colPtr->width - (PADDING(colPtr->pad) + 2 * colPtr->borderWidth);
+    if ((colPtr->reqMin > 0) && ((w + delta) < colPtr->reqMin)) {
+        delta = colPtr->reqMin - w;
     }
-    if ((colPtr->reqMax > 0) && ((width + dx) > colPtr->reqMax)) {
-        dx = colPtr->reqMax - width;
+    if ((colPtr->reqMax > 0) && ((w + delta) > colPtr->reqMax)) {
+        delta = colPtr->reqMax - w;
     }
-    if ((width + dx) < 4) {
-        dx = 4 - width;
+    if ((w + delta) < 4) {
+        delta = 4 - w;
     }
-    viewPtr->columns.resizeMark = viewPtr->columns.resizeAnchor + dx;
+    viewPtr->columns.resizeMark = viewPtr->columns.resizeAnchor + delta;
 }
 
 /*
@@ -11826,8 +11907,7 @@ ColumnResizeMarkOp(ClientData clientData, Tcl_Interp *interp, int objc,
             int width, dx;
 
             dx = (viewPtr->columns.resizeMark - viewPtr->columns.resizeAnchor);
-        
-            width = colPtr->width + dx - 4 -
+            width = colPtr->width + dx - 
                 (PADDING(colPtr->pad) + 2 * colPtr->borderWidth);
             colPtr->reqWidth = width;
             viewPtr->columns.resizeAnchor = viewPtr->columns.resizeMark;
@@ -11946,8 +12026,8 @@ ColumnSlideContinueOp(ClientData clientData, Tcl_Interp *interp, int objc,
     int offset;
     int fullRedraw;
 
-    if (Blt_GetPixelsFromObj(interp, viewPtr->tkwin, objv[4], PIXELS_ANY, &x)
-        != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, viewPtr->tkwin, objv[4],
+                PIXELS_ANY, &x) != TCL_OK) {
         return TCL_ERROR;
     }
     if ((viewPtr->columns.flags & SLIDE_ENABLED) == 0)  {
@@ -12096,8 +12176,8 @@ ColumnSlideIsAutoOp(ClientData clientData, Tcl_Interp *interp, int objc,
     int x, dx;
     int state;
     
-    if (Blt_GetPixelsFromObj(interp, viewPtr->tkwin, objv[4], PIXELS_ANY, &x)
-        != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, viewPtr->tkwin, objv[4],
+                PIXELS_ANY, &x) != TCL_OK) {
         return TCL_ERROR;
     }
     if (viewPtr->columns.slidePtr == NULL) {
@@ -12155,8 +12235,8 @@ ColumnSlideStartOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if (colPtr == NULL) {
         return TCL_OK;
     }
-    if (Blt_GetPixelsFromObj(interp, viewPtr->tkwin, objv[5], PIXELS_ANY, &x)
-        != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, viewPtr->tkwin, objv[5],
+                PIXELS_ANY, &x) != TCL_OK) {
         return TCL_ERROR;
     }
     viewPtr->columns.slidePtr = colPtr;
@@ -12384,7 +12464,7 @@ ColumnTagExistsOp(ClientData clientData, Tcl_Interp *interp, int objc,
 /*ARGSUSED*/
 static int
 ColumnTagForgetOp(ClientData clientData, Tcl_Interp *interp, int objc, 
-		 Tcl_Obj *const *objv)
+                  Tcl_Obj *const *objv)
 {
     TreeView *viewPtr = clientData;
     int i;
@@ -13307,6 +13387,8 @@ DeleteOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  *      Selects the entry to appear active.
  *
+ *      pathName entry activate entryName
+ *
  *---------------------------------------------------------------------------
  */
 /*ARGSUSED*/
@@ -13413,11 +13495,62 @@ EntryCgetOp(ClientData clientData, Tcl_Interp *interp, int objc,
     TreeView *viewPtr = clientData;
     Entry *entryPtr;
 
+    entryPtr = NULL;                /* Suppress compiler warning. */
     if (GetEntry(interp, viewPtr, objv[3], &entryPtr) != TCL_OK) {
         return TCL_ERROR;
     }
     return Blt_ConfigureValueFromObj(interp, viewPtr->tkwin, entrySpecs, 
         (char *)entryPtr, objv[4], 0);
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * EntryChildrenOp --
+ *
+ *      pathName entry children entryName ?switches ...?
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+EntryChildrenOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+                Tcl_Obj *const *objv)
+{
+    TreeView *viewPtr = clientData;
+    Entry *parentPtr;
+    Tcl_Obj *listObjPtr;
+    ChildrenSwitches switches;
+    Entry *entryPtr;
+
+    switches.mask = 0;
+    switches.flags = 0;
+    if (Blt_ParseSwitches(interp, childrenSwitches, objc - 4, objv + 4, 
+        &switches, BLT_SWITCH_DEFAULTS) < 0) {
+        return TCL_ERROR;
+    }
+    parentPtr = NULL;                   /* Suppress compiler warning. */
+    if (switches.flags & CHILDREN_NOCOMPLAIN) {
+	if (GetEntry(NULL, viewPtr, objv[3], &parentPtr) != TCL_OK) {
+	    return TCL_OK;
+	}
+    } else {
+	if (GetEntry(interp, viewPtr, objv[3], &parentPtr) != TCL_OK) {
+	    return TCL_ERROR;
+	}
+    }
+    listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
+
+    for (entryPtr = FirstChildWithMask(parentPtr, switches.mask); 
+	 entryPtr != NULL; 
+         entryPtr = NextSiblingWithMask(entryPtr, switches.mask)) {
+        Tcl_Obj *objPtr;
+
+        objPtr = NodeToObj(entryPtr->node);
+        Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+    }
+    Tcl_SetObjResult(interp, listObjPtr);
+    return TCL_OK;
 }
 
 /*
@@ -13479,56 +13612,7 @@ EntryConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
 /*
  *---------------------------------------------------------------------------
  *
- * EntryChildrenOp --
- *
- *      pathName entry children entryName ?switches ...?
- *---------------------------------------------------------------------------
- */
-/*ARGSUSED*/
-static int
-EntryChildrenOp(ClientData clientData, Tcl_Interp *interp, int objc, 
-                Tcl_Obj *const *objv)
-{
-    TreeView *viewPtr = clientData;
-    Entry *parentPtr;
-    Tcl_Obj *listObjPtr;
-    ChildrenSwitches switches;
-    Entry *entryPtr;
-
-    switches.mask = 0;
-    switches.flags = 0;
-    if (Blt_ParseSwitches(interp, childrenSwitches, objc - 4, objv + 4, 
-        &switches, BLT_SWITCH_DEFAULTS) < 0) {
-        return TCL_ERROR;
-    }
-    if (switches.flags & CHILDREN_NOCOMPLAIN) {
-	if (GetEntry(NULL, viewPtr, objv[3], &parentPtr) != TCL_OK) {
-	    return TCL_OK;
-	}
-    } else {
-	if (GetEntry(interp, viewPtr, objv[3], &parentPtr) != TCL_OK) {
-	    return TCL_ERROR;
-	}
-    }
-    listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
-
-    for (entryPtr = FirstChildWithMask(parentPtr, switches.mask); 
-	 entryPtr != NULL; 
-         entryPtr = NextSiblingWithMask(entryPtr, switches.mask)) {
-        Tcl_Obj *objPtr;
-
-        objPtr = NodeToObj(entryPtr->node);
-        Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
-    }
-    Tcl_SetObjResult(interp, listObjPtr);
-    return TCL_OK;
-}
-
-
-/*
- *---------------------------------------------------------------------------
- *
- * EntryDeleteOp --
+ * EntryDegreeOp --
  *
  *      pathName entry degree entryName
  *---------------------------------------------------------------------------
@@ -13542,6 +13626,7 @@ EntryDegreeOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Entry *parentPtr, *entryPtr;
     long count;
 
+    parentPtr = NULL;                   /* Suppress compiler warning. */
     if (GetEntry(interp, viewPtr, objv[3], &parentPtr) != TCL_OK) {
         return TCL_ERROR;
     }
@@ -13573,6 +13658,7 @@ EntryDeleteOp(ClientData clientData, Tcl_Interp *interp, int objc,
     TreeView *viewPtr = clientData;
     Entry *entryPtr;
 
+    entryPtr = NULL;                    /* Suppress compiler warning. */
     if (GetEntry(interp, viewPtr, objv[3], &entryPtr) != TCL_OK) {
         return TCL_ERROR;
     }
@@ -13762,6 +13848,7 @@ EntryIsBeforeOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Entry *e1Ptr, *e2Ptr;
     int bool;
 
+    e1Ptr = e2Ptr = NULL;               /* Suppress compiler warning. */
     if ((GetEntry(interp, viewPtr, objv[3], &e1Ptr) != TCL_OK) ||
         (GetEntry(interp, viewPtr, objv[4], &e2Ptr) != TCL_OK)) {
         return TCL_ERROR;
@@ -13789,6 +13876,7 @@ EntryIsExposedOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Entry *entryPtr;
     int bool;
 
+    entryPtr = NULL;                    /* Suppress compiler warning. */
     if (GetEntry(interp, viewPtr, objv[3], &entryPtr) != TCL_OK) {
         return TCL_ERROR;
     }
@@ -13816,6 +13904,7 @@ EntryIsHiddenOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Entry *entryPtr;
     int bool;
 
+    entryPtr = NULL;                    /* Suppress compiler warning. */
     if (GetEntry(interp, viewPtr, objv[3], &entryPtr) != TCL_OK) {
         return TCL_ERROR;
     }
@@ -13842,6 +13931,7 @@ EntryIsOpenOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Entry *entryPtr;
     int bool;
 
+    entryPtr = NULL;                    /* Suppress compiler warning. */
     if (GetEntry(interp, viewPtr, objv[3], &entryPtr) != TCL_OK) {
         return TCL_ERROR;
     }
@@ -13876,6 +13966,7 @@ EntrySizeOp(ClientData clientData, Tcl_Interp *interp, int objc,
     SizeSwitches switches;
     long sum;
 
+    entryPtr = NULL;                    /* Suppress compiler warning. */
     if (GetEntry(interp, viewPtr, objv[3], &entryPtr) != TCL_OK) {
         return TCL_ERROR;
     }
@@ -13955,6 +14046,7 @@ EntryTagAddOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  * EntryTagDeleteOp --
  *
+ *      pathName entry tag delete entryName...
  *---------------------------------------------------------------------------
  */
 /*ARGSUSED*/
@@ -14019,6 +14111,7 @@ EntryTagForgetOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  * EntryTagNamesOp --
  *
+ *      pathName entry tag names ?entryName?
  *---------------------------------------------------------------------------
  */
 static int
@@ -14053,6 +14146,7 @@ EntryTagNamesOp(ClientData clientData, Tcl_Interp *interp, int objc,
             Blt_ChainLink link;
             Entry *entryPtr;
 
+            entryPtr = NULL;            /* Suppress compiler warning. */
             if (GetEntry(interp, viewPtr, objv[i], &entryPtr) != TCL_OK) {
                 return TCL_ERROR;
             }
@@ -14075,6 +14169,7 @@ EntryTagNamesOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  * EntryTagNodesOp --
  *
+ *      pathName entry tag nodes tagName ?tagName...?
  *---------------------------------------------------------------------------
  */
 static int
@@ -14133,7 +14228,7 @@ static Blt_OpSpec entryTagOps[] = {
     {"delete", 1, EntryTagDeleteOp, 6, 0, "tagName nodeName...",},
     {"forget", 1, EntryTagForgetOp, 5, 0, "tagName...",},
     {"names",  2, EntryTagNamesOp,  4, 0, "?nodeName...?",}, 
-    {"nodes",  2, EntryTagNodesOp,  5, 0, "tagName ?tagName...?",},
+    {"nodes",  2, EntryTagNodesOp,  4, 0, "?tagName...?",},
 };
 
 static int numEntryTagOps = sizeof(entryTagOps) / sizeof(Blt_OpSpec);
@@ -14885,6 +14980,7 @@ FixSelectionsApplyProc(TreeView *viewPtr, Entry *entryPtr)
  *      A standard TCL result.
  *
  *      pathName hide 
+ *
  *---------------------------------------------------------------------------
  */
 static int
@@ -15264,12 +15360,64 @@ MoveOp(ClientData clientData, Tcl_Interp *interp, int objc,
     return TCL_OK;
 }
 
+
+static const char *
+IdentifyEntry(TreeView *viewPtr, Entry *entryPtr, int x, int y)
+{
+    int lx, ly, depth;
+    Icon icon;
+
+    if (entryPtr->flags & ENTRY_BUTTON) {
+        Button *butPtr = &viewPtr->button;
+        int bx, by;
+        
+        bx = entryPtr->worldX + entryPtr->buttonX;
+        by = entryPtr->worldY + entryPtr->buttonY;
+        if ((x >= bx) && (x < (bx + butPtr->width)) &&
+            (y >= by) && (y < (by + butPtr->height))) {
+            return "button";
+        }
+    } 
+    depth = EntryDepth(viewPtr, entryPtr);
+    
+    icon = GetEntryIcon(viewPtr, entryPtr);
+    if (icon != NULL) {
+        int iw, ih, entryHeight;
+        int ix, iy;
+        
+        entryHeight = MAX(entryPtr->iconHeight, viewPtr->button.height);
+        ih = IconHeight(icon);
+        iw = IconWidth(icon);
+        ix = entryPtr->worldX + ICONWIDTH(depth);
+        iy = entryPtr->worldY;
+        if (viewPtr->entries.flags & FLAT_VIEW) {
+            ix += (ICONWIDTH(0) - iw) / 2;
+        } else {
+            ix += (ICONWIDTH(depth + 1) - iw) / 2;
+        }       
+        iy += (entryHeight - ih) / 2;
+        if ((x >= ix) && (x <= (ix + iw)) && (y >= iy) && (y < (iy + ih))) {
+            return "icon";
+        }
+    }
+    lx = entryPtr->worldX + ICONWIDTH(depth);
+    ly = entryPtr->worldY;
+    if ((viewPtr->entries.flags & FLAT_VIEW) == 0) {
+        lx += ICONWIDTH(depth + 1) + 4;
+    }           
+    if ((x >= lx) && (x < (lx + entryPtr->labelWidth)) &&
+        (y >= ly) && (y < (ly + entryPtr->labelHeight))) {
+        return "label";
+    }
+    return "";
+}
+
 /*
  *---------------------------------------------------------------------------
  *
  * NearestOp --
  *
- *      Move an entry into a new location in the hierarchy.
+ *      Return than index of the entry 
  *
  *      pathName nearest screenX screenY ?switches ...?
  *
@@ -15285,18 +15433,21 @@ NearestOp(ClientData clientData, Tcl_Interp *interp, int objc,
                                          * point. */
     Entry *entryPtr;
     NearestSwitches switches;
+    int result;
     
     if ((Tk_GetPixelsFromObj(interp, viewPtr->tkwin, objv[2], &x) != TCL_OK) ||
         (Tk_GetPixelsFromObj(interp, viewPtr->tkwin, objv[3], &y) != TCL_OK)) {
         return TCL_ERROR;
     }
-    switches.flags = 0;
+    memset(&switches, 0, sizeof(NearestSwitches));
+    result = TCL_OK;
+    entryPtr = NULL;
     if (Blt_ParseSwitches(interp, nearestEntrySwitches, objc - 4, objv + 4, 
         &switches, BLT_SWITCH_DEFAULTS) < 0) {
         return TCL_ERROR;
     }
     if (viewPtr->entries.numVisible == 0) {
-        return TCL_OK;
+        goto done;
     }
     if (switches.flags & NEAREST_ROOT) {
         int rootX, rootY;
@@ -15305,72 +15456,30 @@ NearestOp(ClientData clientData, Tcl_Interp *interp, int objc,
         x -= rootX;
         y -= rootY;
     }
-    entryPtr = NearestEntry(viewPtr, x, y, FALSE);
+    entryPtr = NearestEntry(viewPtr, x, y, (!(switches.flags & NEAREST_EXACT)));
     if (entryPtr == NULL) {
-        return TCL_OK;
+        goto done;
     }
     x = WORLDX(viewPtr, x);
     y = WORLDY(viewPtr, y);
-    if (objc > 4) {
+    if (switches.varNameObjPtr != NULL) {
         const char *where;
-        int lx, ly, depth;
-        Icon icon;
-
-        where = "";
-        if (entryPtr->flags & ENTRY_BUTTON) {
-            Button *butPtr = &viewPtr->button;
-            int bx, by;
-
-            bx = entryPtr->worldX + entryPtr->buttonX;
-            by = entryPtr->worldY + entryPtr->buttonY;
-            if ((x >= bx) && (x < (bx + butPtr->width)) &&
-                (y >= by) && (y < (by + butPtr->height))) {
-                where = "button";
-                goto done;
-            }
-        } 
-        depth = EntryDepth(viewPtr, entryPtr);
-
-        icon = GetEntryIcon(viewPtr, entryPtr);
-        if (icon != NULL) {
-            int iw, ih, entryHeight;
-            int ix, iy;
-            
-            entryHeight = MAX(entryPtr->iconHeight, viewPtr->button.height);
-            ih = IconHeight(icon);
-            iw = IconWidth(icon);
-            ix = entryPtr->worldX + ICONWIDTH(depth);
-            iy = entryPtr->worldY;
-            if (viewPtr->entries.flags & FLAT_VIEW) {
-                ix += (ICONWIDTH(0) - iw) / 2;
-            } else {
-                ix += (ICONWIDTH(depth + 1) - iw) / 2;
-            }       
-            iy += (entryHeight - ih) / 2;
-            if ((x >= ix) && (x <= (ix + iw)) && (y >= iy) && (y < (iy + ih))) {
-                where = "icon";
-                goto done;
-            }
-        }
-        lx = entryPtr->worldX + ICONWIDTH(depth);
-        ly = entryPtr->worldY;
-        if ((viewPtr->entries.flags & FLAT_VIEW) == 0) {
-            lx += ICONWIDTH(depth + 1) + 4;
-        }           
-        if ((x >= lx) && (x < (lx + entryPtr->labelWidth)) &&
-            (y >= ly) && (y < (ly + entryPtr->labelHeight))) {
-            where = "label";
-        }
-    done:
-        if (Tcl_SetVar(interp, Tcl_GetString(objv[4]), where, 
-                TCL_LEAVE_ERR_MSG) == NULL) {
-            return TCL_ERROR;
+        Tcl_Obj *valueObjPtr;
+        
+        where = IdentifyEntry(viewPtr, entryPtr, x, y);
+        valueObjPtr = Tcl_NewStringObj(where, -1);
+        if (Tcl_ObjSetVar2(interp, switches.varNameObjPtr, NULL, valueObjPtr,
+                           TCL_LEAVE_ERR_MSG) == NULL) {
+            result = TCL_ERROR;
         }
     }
-    Tcl_SetObjResult(interp, NodeToObj(entryPtr->node));
-    return TCL_OK;
+ done:
+    Blt_FreeSwitches(nearestEntrySwitches, (char *)&switches, 0);
+    if (entryPtr != NULL) {
+        Tcl_SetObjResult(interp, NodeToObj(entryPtr->node));
+    }
+    return result;
 }
-
 
 /*
  *---------------------------------------------------------------------------
@@ -15543,9 +15652,9 @@ ScanOp(ClientData clientData, Tcl_Interp *interp, int objc,
             "\": should be either \"mark\" or \"dragto\"", (char *)NULL);
         return TCL_ERROR;
     }
-    if ((Blt_GetPixelsFromObj(interp, tkwin, objv[3], PIXELS_ANY, &x) 
+    if ((Blt_GetIntegerPixelsFromObj(interp, tkwin, objv[3], PIXELS_ANY, &x) 
          != TCL_OK) ||
-        (Blt_GetPixelsFromObj(interp, tkwin, objv[4], PIXELS_ANY, &y) 
+        (Blt_GetIntegerPixelsFromObj(interp, tkwin, objv[4], PIXELS_ANY, &y) 
          != TCL_OK)) {
         return TCL_ERROR;
     }
@@ -16300,6 +16409,7 @@ SortListOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Entry **entries;
     Tcl_Obj *listObjPtr;
 
+    entryPtr = NULL;                    /* Suppress compiler warning. */
     if (GetEntry(interp, viewPtr, objv[3], &entryPtr) != TCL_OK) {
         return TCL_ERROR;
     }
@@ -16431,6 +16541,7 @@ StyleActivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Cell *cellPtr;
 
     oldCellPtr = viewPtr->activeCellPtr;
+    entryPtr = NULL;                    /* Suppress compiler warning. */
     if (GetEntry(interp, viewPtr, objv[3], &entryPtr) != TCL_OK) {
         return TCL_ERROR;
     }
@@ -16632,6 +16743,7 @@ StyleConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
                 stylePtr->classPtr->specs, (char *)stylePtr, objv[5], 0);
     }
     iconOption.clientData = viewPtr;
+    bltCellOption.clientData = viewPtr;
     if (Blt_ConfigureWidgetFromObj(interp, viewPtr->tkwin, 
         stylePtr->classPtr->specs, objc - 4, objv + 4, (char *)stylePtr, 
         BLT_CONFIG_OBJV_ONLY) != TCL_OK) {
@@ -16664,7 +16776,7 @@ StyleCreateOp(TreeView *viewPtr, Tcl_Interp *interp, int objc,
     const char *string;
     int type, length;
 
-    string = Tcl_GetStringFromObj(objv[3], &length);
+    string = Tcl_GetStringFromObj(objv[4], &length);
     c = string[0];
     if ((c == 't') && (strncmp(string, "textbox", length) == 0)) {
         type = STYLE_TEXTBOX;
@@ -16678,14 +16790,16 @@ StyleCreateOp(TreeView *viewPtr, Tcl_Interp *interp, int objc,
         type = STYLE_IMAGEBOX;
     } else if ((c == 'r') && (strncmp(string, "radiobutton", length) == 0)) {
         type = STYLE_RADIOBUTTON;
+    } else if ((c == 'p') && (strncmp(string, "pushbutton", length) == 0)) {
+        type = STYLE_PUSHBUTTON;
     } else {
-        Tcl_AppendResult(interp, "unknown style type \"", string, 
-        "\": should be textbox, checkbox, combobox, radiobutton, or imagebox", 
+        Tcl_AppendResult(interp, "unknown style type \"", string, "\"",
                 (char *)NULL);
         return TCL_ERROR;
     }
-    string = Tcl_GetString(objv[4]);
+    string = Tcl_GetString(objv[3]);
     iconOption.clientData = viewPtr;
+    bltCellOption.clientData = viewPtr;
     stylePtr = Blt_TreeView_CreateStyle(interp, viewPtr, type, string, 
         objc - 5, objv + 5);
     if (stylePtr == NULL) {
@@ -16693,7 +16807,7 @@ StyleCreateOp(TreeView *viewPtr, Tcl_Interp *interp, int objc,
     }
     stylePtr->link = Blt_Chain_Append(viewPtr->userStyles, stylePtr);
     ConfigureStyle(viewPtr, stylePtr);
-    Tcl_SetObjResult(interp, objv[4]);
+    Tcl_SetObjResult(interp, objv[3]);
     EventuallyRedraw(viewPtr);
     return TCL_OK;
 }
@@ -16733,7 +16847,7 @@ StyleDeactivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
 /*
  *---------------------------------------------------------------------------
  *
- * StyleForgetOp --
+ * StyleDeleteOp --
  *
  *      Eliminates zero or more style names.  A style still may be in use
  *      after its name has been officially removed.  Only its hash table
@@ -16749,7 +16863,7 @@ StyleDeactivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *---------------------------------------------------------------------------
  */
 static int
-StyleForgetOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+StyleDeleteOp(ClientData clientData, Tcl_Interp *interp, int objc, 
               Tcl_Obj *const *objv)
 {
     TreeView *viewPtr = clientData;
@@ -16774,7 +16888,6 @@ StyleForgetOp(ClientData clientData, Tcl_Interp *interp, int objc,
             Blt_DeleteHashEntry(&viewPtr->styleTable, stylePtr->hashPtr);
             stylePtr->hashPtr = NULL;
         } 
-        FreeStyle(stylePtr);
     }
     EventuallyRedraw(viewPtr);
     return TCL_OK;
@@ -16933,6 +17046,63 @@ StyleGetOp(ClientData clientData, Tcl_Interp *interp, int objc,
 /*
  *---------------------------------------------------------------------------
  *
+ * StyleImageBoxOp --
+ *
+ *        pathName style imagebox styleName ?option value ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+StyleImageBoxOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+                Tcl_Obj *const *objv)
+{
+    TreeView *viewPtr = clientData;
+    CellStyle *stylePtr;
+
+    stylePtr = Blt_TreeView_CreateStyle(interp, viewPtr, STYLE_IMAGEBOX, 
+        Tcl_GetString(objv[3]), objc - 4, objv + 4);
+    if (stylePtr == NULL) {
+        return TCL_ERROR;
+    }
+    stylePtr->link = Blt_Chain_Append(viewPtr->userStyles, stylePtr);
+    ConfigureStyle(viewPtr, stylePtr);
+    Tcl_SetObjResult(interp, objv[3]);
+    return TCL_OK;
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * StylePushButtonOp --
+ *
+ *        pathName style pushbutton styleName ?option value ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+StylePushButtonOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+                Tcl_Obj *const *objv)
+{
+    TreeView *viewPtr = clientData;
+    CellStyle *stylePtr;
+
+    stylePtr = Blt_TreeView_CreateStyle(interp, viewPtr, STYLE_PUSHBUTTON, 
+        Tcl_GetString(objv[3]), objc - 4, objv + 4);
+    if (stylePtr == NULL) {
+        return TCL_ERROR;
+    }
+    stylePtr->link = Blt_Chain_Append(viewPtr->userStyles, stylePtr);
+    ConfigureStyle(viewPtr, stylePtr);
+    Tcl_SetObjResult(interp, objv[3]);
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
  * StyleSetOp --
  *
  *      Sets a style for a given key for all the ids given.
@@ -16988,6 +17158,34 @@ StyleSetOp(ClientData clientData, Tcl_Interp *interp, int objc,
         }
     }
     EventuallyRedraw(viewPtr);
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * StyleRadioButtonOp --
+ *
+ *        pathName style radiobutton styleName ?option value ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+StyleRadioButtonOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+               Tcl_Obj *const *objv)
+{
+    TreeView *viewPtr = clientData;
+    CellStyle *stylePtr;
+
+    stylePtr = Blt_TreeView_CreateStyle(interp, viewPtr, STYLE_RADIOBUTTON, 
+        Tcl_GetString(objv[3]), objc - 4, objv + 4);
+    if (stylePtr == NULL) {
+        return TCL_ERROR;
+    }
+    stylePtr->link = Blt_Chain_Append(viewPtr->userStyles, stylePtr);
+    ConfigureStyle(viewPtr, stylePtr);
+    Tcl_SetObjResult(interp, objv[3]);
     return TCL_OK;
 }
 
@@ -17125,6 +17323,7 @@ StyleUnsetOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *      pathName style names
  *      pathName style set "mtime" "highlight" all
  *      pathName style unset "mtime" all
+ *      pathName style create styleName styleType ?option value...?
  *
  *---------------------------------------------------------------------------
  */
@@ -17135,13 +17334,16 @@ static Blt_OpSpec styleOps[] = {
     {"checkbox",    2, StyleCheckBoxOp,    4, 0, "styleName options...",},
     {"combobox",    3, StyleComboBoxOp,    4, 0, "styleName options...",},
     {"configure",   3, StyleConfigureOp,   4, 0, "styleName options...",},
-    {"create",      2, StyleCreateOp,      5, 0, "styleName type options...",},
+    {"create",      2, StyleCreateOp,      5, 0, "styleName styleType ?option value ...?",},
     {"deactivate",  3, StyleDeactivateOp,  3, 3, "",},
-    {"delete",      3, StyleForgetOp,      3, 0, "styleName...",},
+    {"delete",      3, StyleDeleteOp,      3, 0, "styleName...",},
     {"exists",      1, StyleExistsOp,      4, 4, "styleName...",},
     {"get",         1, StyleGetOp,         4, 4, "cell",},
     {"highlight",   1, StyleHighlightOp,   5, 5, "styleName boolean",},
+    {"imagebox",    1, StyleImageBoxOp,    4, 0, "styleName options...",},
     {"names",       1, StyleNamesOp,       3, 3, "",}, 
+    {"pushbutton",  1, StylePushButtonOp,  4, 0, "styleName options...",},
+    {"radiobutton", 2, StyleRadioButtonOp, 4, 0, "styleName options...",},
     {"set",         1, StyleSetOp,         6, 6, "key styleName entryName...",},
     {"textbox",     2, StyleTextBoxOp,     4, 0, "styleName options...",},
     {"type",        2, StyleTypeOp,        4, 4, "styleName",}, 
@@ -17166,6 +17368,23 @@ StyleOp(ClientData clientData, Tcl_Interp *interp, int objc,
     return result;
 }
 
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ToggleOp --
+ *
+ *      Removes a style for a given key for all the ids given.  The cell's
+ *      style is returned to its default state.
+ *
+ * Results:
+ *      A standard TCL result.  If TCL_ERROR is returned, then
+ *      interp->result contains an error message.
+ *
+ *        pathName toggle entryName
+ *
+ *---------------------------------------------------------------------------
+ */
 /*ARGSUSED*/
 static int
 ToggleOp(ClientData clientData, Tcl_Interp *interp, int objc, 
@@ -17427,9 +17646,9 @@ static Blt_OpSpec viewOps[] =
     {"sort",         2, SortOp,          2, 0, "args",},
     {"style",        2, StyleOp,         2, 0, "args",},
     {"toggle",       2, ToggleOp,        3, 3, "entryName",},
-    {"type",         2, TypeOp,          3, 3, "cell",},
+    {"type",         2, TypeOp,          3, 3, "cellName",},
     {"updates",      3, UpdatesOp,       2, 3, "?bool?",},
-    {"writable",     1, WritableOp,      3, 3, "cell",},
+    {"writable",     1, WritableOp,      3, 3, "cellName",},
     {"xview",        1, XViewOp,         2, 5, 
         "?moveto fract? ?scroll number what?",},
     {"yview",        1, YViewOp,         2, 5, 

@@ -42,6 +42,61 @@
  *
  * PostScript routines to print a graph
  *
+ *      This yet another pass as PostScript generation.  
+ *
+ *      While graph coordinates are floating point, most of the display
+ *      related screen coordinates are stored as integers.  This is OK
+ *      for the screen resolution, but no good for higher resolution
+ *      devices.  While I was originally trying to stay faithful to what
+ *      was displayed on screen, the point of printing to a high
+ *      resolution device is to take advantage of the higher resolution.
+ *
+ *      If the requested print size is smaller than the current graph
+ *      size, draw the graph at its current size and simply scale the
+ *      PostScript.  This will make everything smaller: fonts, lines,
+ *      symbols, etc. The graph will still be drawn at 300 dpi.
+ *
+ *      If the requested print size is bigger than the current graph
+ *      size, draw the graph at the requested print size. The size of
+ *      the fonts and symbols will scale, but the lines will appear to
+ *      shrink.
+ *
+ *      This is assuming the following is true.  If you want to print the
+ *      graph smaller than the it appears on the screen you probably
+ *      want it to look similar to the screen.  Just a smaller version
+ *      of the screen. But if you print the graph bigger than it appears
+ *      on the screen, you will want to take advantage of the higher DPI
+ *      device rather than scaling everything upward.
+ *
+ *      So without changing all the coordinates to floating point and
+ *      dealing with rounding issues everywhere, the current method is
+ *      to scale everything up to 300 dpi when printing.  AFM Font
+ *      metrics are scaled to 300 dpi.  Graph is mapped at 300 dpi.
+ *      Printed lines and borders will be appear thinner than they do on
+ *      screen (assuming your screen is less than 300dpi).  
+ *      
+ *      Fonts must be converted back to pica.  Bitmaps must be converted
+ *      back to pica.  So many things will appear approximately the same size
+ *      as on the screen.
+ *
+ *      The graph is resized and mapped to 300 dpi.  
+ *      
+ *         graph width *= 300 / screen x dpi
+ *         graph height *= 300 / screen y dpi
+ *
+ *      The scale is also flipped so that the origin is the top left
+ *      corner like X11.  This means I don't have to convert every graph
+ *      coordinate to into a PostScript coordinate.
+ *
+ *      Lines will appear thinner.  Their size will remain in
+ *      pixels. The scale of text will remain in printer points. Images
+ *      used for patterns are scale to 300 dpi.  Both images and text
+ *      have to be filled back to display correctly.
+ *
+ *      PostScript does not handle transparency. Colorbars, area fills,
+ *      etc. will be opaque (the alpha value is ignored). Nor does it
+ *      handle unicode character sets.
+ *
  *---------------------------------------------------------------------------
  */
 #define BUILD_BLT_TK_PROCS 1
@@ -75,7 +130,6 @@
 #include "bltGrLegd.h"
 #include "bltOp.h"
 
-#define MM_INCH         25.4
 #define PICA_INCH       72.0
 
 static Blt_OptionParseProc ObjToPica;
@@ -98,7 +152,6 @@ static Blt_CustomOption padOption =
 #define DEF_PS_DECORATIONS      "no"
 #define DEF_PS_FONT_MAP         (char *)NULL
 #define DEF_PS_FOOTER           "no"
-#define DEF_PS_LEVEL            "1"
 #define DEF_PS_HEIGHT           "0"
 #define DEF_PS_LANDSCAPE        "no"
 #define DEF_PS_MAXPECT          "no"
@@ -112,49 +165,47 @@ static Blt_CustomOption padOption =
 static Blt_ConfigSpec configSpecs[] =
 {
     {BLT_CONFIG_BITMASK, "-center", "center", "Center", DEF_PS_CENTER, 
-        Blt_Offset(PageSetup, flags), BLT_CONFIG_DONT_SET_DEFAULT, 
+        Blt_Offset(Page, flags), BLT_CONFIG_DONT_SET_DEFAULT, 
         (Blt_CustomOption *)PS_CENTER},
     {BLT_CONFIG_STRING, "-colormap", "colorMap", "ColorMap",
-        DEF_PS_COLOR_MAP, Blt_Offset(PageSetup, colorVarName),
+        DEF_PS_COLOR_MAP, Blt_Offset(Page, colorVarName),
         BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_LISTOBJ,    "-comments", "comments", "Comments",
-        DEF_PS_COMMENTS, Blt_Offset(PageSetup, cmtsObjPtr),
+        DEF_PS_COMMENTS, Blt_Offset(Page, cmtsObjPtr),
         BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_BITMASK, "-decorations", "decorations", "Decorations",
-        DEF_PS_DECORATIONS, Blt_Offset(PageSetup, flags),
+        DEF_PS_DECORATIONS, Blt_Offset(Page, flags),
         BLT_CONFIG_DONT_SET_DEFAULT, (Blt_CustomOption *)PS_DECORATIONS},
     {BLT_CONFIG_STRING, "-fontmap", "fontMap", "FontMap",
-        DEF_PS_FONT_MAP, Blt_Offset(PageSetup, fontVarName),
+        DEF_PS_FONT_MAP, Blt_Offset(Page, fontVarName),
         BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_BITMASK, "-footer", "footer", "Footer", DEF_PS_FOOTER, 
-        Blt_Offset(PageSetup, flags), BLT_CONFIG_DONT_SET_DEFAULT,
+        Blt_Offset(Page, flags), BLT_CONFIG_DONT_SET_DEFAULT,
         (Blt_CustomOption *)PS_FOOTER},
     {BLT_CONFIG_BITMASK, "-greyscale", "greyscale", "Greyscale",
-        DEF_PS_GREYSCALE, Blt_Offset(PageSetup, flags),
+        DEF_PS_GREYSCALE, Blt_Offset(Page, flags),
         BLT_CONFIG_DONT_SET_DEFAULT, (Blt_CustomOption *)PS_GREYSCALE},
     {BLT_CONFIG_CUSTOM, "-height", "height", "Height", DEF_PS_HEIGHT, 
-        Blt_Offset(PageSetup, reqHeight), BLT_CONFIG_DONT_SET_DEFAULT,
+        Blt_Offset(Page, reqPsHeight), BLT_CONFIG_DONT_SET_DEFAULT,
         &picaOption},
     {BLT_CONFIG_BITMASK, "-landscape", "landscape", "Landscape",
-        DEF_PS_LANDSCAPE, Blt_Offset(PageSetup, flags),
+        DEF_PS_LANDSCAPE, Blt_Offset(Page, flags),
         BLT_CONFIG_DONT_SET_DEFAULT, (Blt_CustomOption *)PS_LANDSCAPE},
-    {BLT_CONFIG_INT_POS, "-level", "level", "Level", DEF_PS_LEVEL, 
-        Blt_Offset(PageSetup, level), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_BITMASK, "-maxpect", "maxpect", "Maxpect",
-        DEF_PS_MAXPECT, Blt_Offset(PageSetup, flags),
+        DEF_PS_MAXPECT, Blt_Offset(Page, flags),
         BLT_CONFIG_DONT_SET_DEFAULT, (Blt_CustomOption *)PS_MAXPECT},
     {BLT_CONFIG_CUSTOM, "-padx", "padX", "PadX", DEF_PS_PADX, 
-        Blt_Offset(PageSetup, padX), 0, &padOption},
+        Blt_Offset(Page, padX), 0, &padOption},
     {BLT_CONFIG_CUSTOM, "-pady", "padY", "PadY", DEF_PS_PADY, 
-        Blt_Offset(PageSetup, padY), 0, &padOption},
+        Blt_Offset(Page, padY), 0, &padOption},
     {BLT_CONFIG_CUSTOM, "-paperheight", "paperHeight", "PaperHeight",
-        DEF_PS_PAPERHEIGHT, Blt_Offset(PageSetup, reqPaperHeight), 0,
+        DEF_PS_PAPERHEIGHT, Blt_Offset(Page, reqPsPaperHeight), 0,
         &picaOption},
     {BLT_CONFIG_CUSTOM, "-paperwidth", "paperWidth", "PaperWidth",
-        DEF_PS_PAPERWIDTH, Blt_Offset(PageSetup, reqPaperWidth), 0,
+        DEF_PS_PAPERWIDTH, Blt_Offset(Page, reqPsPaperWidth), 0,
         &picaOption},
     {BLT_CONFIG_CUSTOM, "-width", "width", "Width", DEF_PS_WIDTH, 
-        Blt_Offset(PageSetup, reqWidth), BLT_CONFIG_DONT_SET_DEFAULT, 
+        Blt_Offset(Page, reqPsWidth), BLT_CONFIG_DONT_SET_DEFAULT, 
         &picaOption},
     {BLT_CONFIG_END, NULL, NULL, NULL, NULL, 0, 0}
 };
@@ -173,7 +224,7 @@ ObjToPica(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
 {
     int *picaPtr = (int *)(widgRec + offset);
 
-    return Blt_Ps_GetPicaFromObj(interp, objPtr, picaPtr);
+    return Blt_GetPicaFromObj(interp, objPtr, picaPtr);
 }
 
 /*
@@ -207,7 +258,7 @@ ObjToPad(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
 {
     Blt_Pad *padPtr = (Blt_Pad *) (widgRec + offset);
 
-    return Blt_Ps_GetPadFromObj(interp, objPtr, padPtr);
+    return Blt_GetPicaPadFromObj(interp, objPtr, padPtr);
 }
 
 /*
@@ -253,7 +304,31 @@ AddComments(Blt_Ps ps, Tcl_Obj *objPtr)
 /*
  *---------------------------------------------------------------------------
  *
- * PostScriptPreamble
+ * EndPostScript
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+EndPostScript(Blt_Ps ps)
+{
+    Graph *graphPtr;
+
+    Blt_Ps_VarAppend(ps,
+        "showpage\n",
+        "%Trailer\n",
+        "grestore\n",
+        "end\n",
+        "%%Trailer\n",
+        "%%EOF\n", (char *)NULL);
+    graphPtr = Blt_Ps_GetClientData(ps);
+    Blt_Afm_SetPrinting(graphPtr->interp, FALSE);
+    Blt_Afm_SetDotsPerInch(graphPtr->interp, 300);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * BeginPostScript
  *
  *      The PostScript preamble calculates the needed translation and
  *      scaling to make X11 coordinates compatible with PostScript.
@@ -273,14 +348,13 @@ AddComments(Blt_Ps ps, Tcl_Obj *objPtr)
 #endif /* TIME_WITH_SYS_TIME */
 
 static int
-PostScriptPreamble(Graph *graphPtr, const char *fileName, Blt_Ps ps)
+BeginPostScript(Graph *graphPtr, const char *fileName, Blt_Ps ps)
 {
-    PageSetup *setupPtr = graphPtr->pageSetup;
+    Page *pagePtr = &graphPtr->psPage;
     time_t ticks;
     char date[200];                     /* Holds the date string from ctime() */
     const char *version;
     char *newline;
-    int xdpi, ydpi;
 
     if (fileName == NULL) {
         fileName = Tk_PathName(graphPtr->tkwin);
@@ -292,8 +366,8 @@ PostScriptPreamble(Graph *graphPtr, const char *fileName, Blt_Ps ps)
      * coordinates are integers.
      */
     Blt_Ps_Format(ps, "%%%%BoundingBox: %d %d %d %d\n",
-        setupPtr->left, setupPtr->paperHeight - setupPtr->top,
-        setupPtr->right, setupPtr->paperHeight - setupPtr->bottom);
+        pagePtr->psLeft,  pagePtr->psBottom,
+        pagePtr->psRight, pagePtr->psTop);
         
     Blt_Ps_Append(ps, "%%Pages: 1\n");
 
@@ -301,32 +375,40 @@ PostScriptPreamble(Graph *graphPtr, const char *fileName, Blt_Ps ps)
     if (version == NULL) {
         version = "???";
     }
-    Blt_Ps_Format(ps, "%%%%Creator: (BLT %s %s)\n", version,
-        Tk_Class(graphPtr->tkwin));
-
     ticks = time((time_t *) NULL);
     strcpy(date, ctime(&ticks));
     newline = date + strlen(date) - 1;
     if (*newline == '\n') {
         *newline = '\0';
     }
-    Blt_Ps_Format(ps, "%%%%CreationDate: (%s)\n", date);
-    Blt_Ps_Format(ps, "%%%%Title: (%s)\n", fileName);
-    Blt_Ps_Append(ps, "%%DocumentData: Clean7Bit\n");
-    if (setupPtr->flags & PS_LANDSCAPE) {
-        Blt_Ps_Append(ps, "%%Orientation: Landscape\n");
-    } else {
-        Blt_Ps_Append(ps, "%%Orientation: Portrait\n");
-    }
-    Blt_Ps_Append(ps, "%%DocumentNeededResources: font Helvetica Courier\n");
-    if (setupPtr->cmtsObjPtr != NULL) {
-        AddComments(ps, setupPtr->cmtsObjPtr);
+    Blt_Ps_Format(ps,
+                  "%%%%Creator: (BLT %s %s)\n"
+                  "%%%%CreationDate: (%s)\n"
+                  "%%%%Title: (%s)\n"
+                  "%%%%DocumentData: Clean7Bit\n"
+                  "%%%%DocumentNeededResources: font Helvetica Courier\n"
+                  "%%%%PageOrientation: %s\n",
+                  version, Tk_Class(graphPtr->tkwin), date, fileName, 
+                  (pagePtr->flags & PS_LANDSCAPE) ? "Landscape" : "Portrait");
+    if (pagePtr->cmtsObjPtr != NULL) {
+        AddComments(ps, pagePtr->cmtsObjPtr);
     }
     Blt_Ps_Append(ps, "%%EndComments\n\n");
     if (Blt_Ps_IncludeFile(graphPtr->interp, ps, "bltGraph.pro") != TCL_OK) {
         return TCL_ERROR;
     }
-    if (setupPtr->flags & PS_FOOTER) {
+    if (pagePtr->flags & PS_LANDSCAPE) {
+        Blt_Ps_Format(ps,
+                      "%% Landscape orientation\n"
+                      "%g %g translate\n"
+                      "-90 rotate\n"
+                      "%g %g translate\n",
+                      pagePtr->psPaperWidth * 0.5,
+                      pagePtr->psPaperHeight * 0.5,
+                      -pagePtr->psPaperWidth * 0.5,
+                      -pagePtr->psPaperHeight * 0.5);
+    } 
+    if (pagePtr->flags & PS_FOOTER) {
         const char *who;
 
         who = getenv("LOGNAME");
@@ -354,29 +436,28 @@ PostScriptPreamble(Graph *graphPtr, const char *fileName, Blt_Ps ps)
         "% 2. Translate the origin to the other side of the page,\n",
         "%    making the origin the upper left corner\n", (char *)NULL);
 
-    Blt_ScreenDPI(graphPtr->tkwin, &xdpi, &ydpi);
-    Blt_Ps_Format(ps, "%g -%g scale\n",  PICA_INCH / (double)xdpi,
-                  PICA_INCH / (double)xdpi);
+    Blt_Ps_Format(ps, "%% %d %d %d %d Box fill\n", pagePtr->psLeft-1,
+                  pagePtr->psBottom-1, pagePtr->psRight - pagePtr->psLeft + 2,
+                  pagePtr->psTop - pagePtr->psBottom + 2);
+    Blt_Ps_Format(ps, "%% h %d\n", graphPtr->height);
+    Blt_Ps_Format(ps, "0 %d translate\n", pagePtr->psPaperHeight);
+
+    Blt_Ps_Format(ps, "%% Set origin\n%d %d translate\n\n",
+        pagePtr->psLeft, -pagePtr->psBottom);
+    Blt_Ps_Format(ps, "%g -%g scale\n", PS_DEVICE_TO_PICA, PS_DEVICE_TO_PICA);
     /* Papersize is in pixels.  Translate the new origin *after* changing
      * the scale. */
-    Blt_Ps_Format(ps, "0 %d translate\n\n", -setupPtr->paperHeight);
-    Blt_Ps_VarAppend(ps, "% User defined page layout\n\n",
-                     "% Set color level\n", (char *)NULL);
-    Blt_Ps_Format(ps, "%% Set origin\n%d %d translate\n\n",
-        setupPtr->left, setupPtr->bottom);
-    if (setupPtr->flags & PS_LANDSCAPE) {
-        Blt_Ps_Format(ps,
-            "%% Landscape orientation\n0 %g translate\n-90 rotate\n",
-            ((double)graphPtr->width * setupPtr->scale));
-    }
+    Blt_Ps_VarAppend(ps, "% User defined page layout\n\n", (char *)NULL);
     Blt_Ps_Append(ps, "\n%%EndSetup\n\n");
+    /* Turn on PostScript measurements when computing the graph's layout. */
+    Blt_Afm_SetPrinting(graphPtr->interp, TRUE);
     return TCL_OK;
 }
 
 static void
 MarginsToPostScript(Graph *graphPtr, Blt_Ps ps)
 {
-    PageSetup *setupPtr = graphPtr->pageSetup;
+    Page *pagePtr = &graphPtr->psPage;
     XRectangle margin[4];
 
     Blt_Ps_Append(ps, "% Margins\n");
@@ -392,7 +473,7 @@ MarginsToPostScript(Graph *graphPtr, Blt_Ps ps)
     margin[2].width = graphPtr->width - graphPtr->x2;
 
     /* Clear the surrounding margins and clip the plotting surface */
-    if (setupPtr->flags & PS_DECORATIONS) {
+    if (pagePtr->flags & PS_DECORATIONS) {
         Blt_Ps_XSetBackground(ps,Blt_Bg_BorderColor(graphPtr->normalBg));
     } else {
         Blt_Ps_SetClearBackground(ps);
@@ -403,63 +484,109 @@ MarginsToPostScript(Graph *graphPtr, Blt_Ps ps)
     /* Interior 3D border */
     if (graphPtr->plotBorderWidth > 0) {
         Tk_3DBorder border;
-        int x, y, w, h;
+        double x, y, w, h;
 
         x = graphPtr->x1 - graphPtr->plotBorderWidth;
         y = graphPtr->y1 - graphPtr->plotBorderWidth;
         w = (graphPtr->x2 - graphPtr->x1) + (2*graphPtr->plotBorderWidth);
         h = (graphPtr->y2 - graphPtr->y1) + (2*graphPtr->plotBorderWidth);
         border = Blt_Bg_Border(graphPtr->normalBg);
-        Blt_Ps_Draw3DRectangle(ps, border, (double)x, (double)y, w, h,
+        Blt_Ps_Draw3DRectangle(ps, border, x, y, w, h,
                 graphPtr->plotBorderWidth, graphPtr->plotRelief);
     }
-    if (Blt_Legend_Site(graphPtr) & LEGEND_MARGIN_MASK) {
+    if (Blt_Graph_GetLegendSite(graphPtr) & LEGEND_MARGIN_MASK) {
         /*
          * Print the legend if we're using a site which lies in one of the
          * margins (left, right, top, or bottom) of the graph.
          */
-        Blt_LegendToPostScript(graphPtr, ps);
+        Blt_Graph_LegendToPostScript(graphPtr, ps);
     }
     if (graphPtr->title != NULL) {
         Blt_Ps_Append(ps, "% Graph title\n");
         Blt_Ps_DrawText(ps, graphPtr->title, &graphPtr->titleTextStyle, 
                 (double)graphPtr->titleX, (double)graphPtr->titleY);
     }
-    Blt_AxesToPostScript(graphPtr, ps);
+    Blt_Graph_AxesToPostScript(graphPtr, ps);
+
+    if ((pagePtr->flags & PS_DECORATIONS) &&
+        (graphPtr->borderWidth > 0) && (graphPtr->relief != TK_RELIEF_FLAT)) {
+        Blt_Ps_Draw3DRectangle(ps, Blt_Bg_Border(graphPtr->normalBg), 0, 0,
+                graphPtr->width,
+                graphPtr->height, graphPtr->borderWidth, graphPtr->relief);
+    }
 }
 
 static int
 GraphToPostScript(Graph *graphPtr, const char *ident, Blt_Ps ps)
 {
-    int x, y, w, h;
+    double x, y, w, h;
     int result;
-    PageSetup *setupPtr = graphPtr->pageSetup;
-
+    Page *pagePtr = &graphPtr->psPage;
+    
     /*   
      * We need to know how big a graph to print.  If the graph hasn't been
      * drawn yet, the width and height will be 1.  Instead use the
      * requested size of the widget.  The user can still override this with
      * the -width and -height postscript options.
      */
-    if (setupPtr->reqWidth > 0) {
-        graphPtr->width = setupPtr->reqWidth;
-    } else if (graphPtr->width < 2) {
+    graphPtr->width = Tk_Width(graphPtr->tkwin);
+    graphPtr->height = Tk_Height(graphPtr->tkwin);
+    if (graphPtr->width < 2) {
         graphPtr->width = Tk_ReqWidth(graphPtr->tkwin);
     }
-    if (setupPtr->reqHeight > 0) {
-        graphPtr->height = setupPtr->reqHeight;
-    } else if (graphPtr->height < 2) {
+    if (graphPtr->height < 2) {
         graphPtr->height = Tk_ReqHeight(graphPtr->tkwin);
     }
-    Blt_Ps_ComputeBoundingBox(setupPtr, graphPtr->width, graphPtr->height);
-    graphPtr->flags |= LAYOUT_NEEDED | RESET_WORLD;
+    Blt_Ps_ComputeBoundingBox(pagePtr, graphPtr->tkwin, graphPtr->width,
+                              graphPtr->height);
+    graphPtr->flags |= LAYOUT | RESET_WORLD;
 
-    /* Turn on PostScript measurements when computing the graph's layout. */
-    Blt_Ps_SetPrinting(ps, TRUE);
-    Blt_ReconfigureGraph(graphPtr);
-    Blt_MapGraph(graphPtr);
 
-    result = PostScriptPreamble(graphPtr, ident, ps);
+    result = BeginPostScript(graphPtr, ident, ps);
+    
+    w = (pagePtr->psRight - pagePtr->psLeft) * PICA_TO_PS_DEVICE;
+    h = (pagePtr->psTop - pagePtr->psBottom) * PICA_TO_PS_DEVICE;
+    
+    /* 
+     * If the requested size is smaller than the current graph size,
+     * draw the graph at its current size and set scale for both axes.
+     *
+     * If the requested size is bigger than the current graph size,
+     * draw the graph at the requested size.
+     *
+     * This is assuming that if you print the graph smaller than the screen
+     * you want it to look somewhat like the screen.  Font sizes will match.
+     * If you print the graph bigger than the screen, you want to take
+     * advantage of the higher DPI device instead of scaling a lower DPI
+     * to a higher one.
+     */
+    {
+        int xdpi, ydpi;
+        double  pw, ph;
+        
+        Blt_ScreenDPI(graphPtr->tkwin, &xdpi, &ydpi);
+        pw = (pagePtr->psRight - pagePtr->psLeft) /
+            (double)PICA_INCH * (double)xdpi;
+        ph = (pagePtr->psTop - pagePtr->psBottom) /
+            (double)PICA_INCH * (double)ydpi;
+        if ((graphPtr->width > pw) || (graphPtr->height > ph)) {
+            double xs, ys;
+            
+            xs = pw / graphPtr->width;
+            ys = ph / graphPtr->height;
+            Blt_Ps_Format(ps, 
+                           "  %g %g scale\n",  /* Scale */
+                           xs, ys);
+            graphPtr->width *= 300.0 / xdpi;
+            graphPtr->height *= 300.0 / xdpi;
+        } else {
+            graphPtr->width = ROUND(w);
+            graphPtr->height = ROUND(h);
+        }
+    }
+    Blt_Graph_Reconfigure(graphPtr);
+    Blt_Graph_Map(graphPtr);
+
     if (result != TCL_OK) {
         goto error;
     }
@@ -467,60 +594,49 @@ GraphToPostScript(Graph *graphPtr, const char *ident, Blt_Ps ps)
     x = graphPtr->x1 - graphPtr->plotBorderWidth;
     y = graphPtr->y1 - graphPtr->plotBorderWidth;
 
-    w = (graphPtr->x2  - graphPtr->x1 + 1) + (2*graphPtr->plotBorderWidth);
-    h = (graphPtr->y2 - graphPtr->y1  + 1) + (2*graphPtr->plotBorderWidth);
+    w = (graphPtr->x2 - graphPtr->x1 + 1) + (2*graphPtr->plotBorderWidth);
+    h = (graphPtr->y2 - graphPtr->y1 + 1) + (2*graphPtr->plotBorderWidth);
 
     Blt_Ps_Append(ps, "%%Page: 1 1\n\n");
     Blt_Ps_XSetFont(ps, Blt_Ts_GetFont(graphPtr->titleTextStyle));
-    if (graphPtr->pageSetup->flags & PS_DECORATIONS) {
-        Blt_Ps_XSetBackground(ps, Blt_Bg_BorderColor(graphPtr->plotBg));
-    } else {
-        Blt_Ps_SetClearBackground(ps);
-    }
-    Blt_Ps_XFillRectangle(ps, x, y, w, h);
+    Blt_Ps_XSetBackground(ps, Blt_Bg_BorderColor(graphPtr->plotBg));
+    Blt_Ps_FillRectangle(ps, x, y, w, h);
     Blt_Ps_Rectangle(ps, x, y, w, h);
     Blt_Ps_Append(ps, "gsave clip\n\n");
     /* Draw the grid, elements, and markers in the plotting area. */
-    Blt_GridsToPostScript(graphPtr, ps);
-    Blt_MarkersToPostScript(graphPtr, ps, TRUE);
-    if ((Blt_Legend_Site(graphPtr) & LEGEND_PLOTAREA_MASK) && 
-        (!Blt_Legend_IsRaised(graphPtr))) {
+    Blt_Graph_GridsToPostScript(graphPtr, ps);
+    Blt_Graph_MarkersToPostScript(graphPtr, ps, TRUE);
+    if ((Blt_Graph_GetLegendSite(graphPtr) & LEGEND_PLOTAREA_MASK) && 
+        (!Blt_Graph_LegendIsRaised(graphPtr))) {
         /* Print legend underneath elements and markers */
-        Blt_LegendToPostScript(graphPtr, ps);
+        Blt_Graph_LegendToPostScript(graphPtr, ps);
     }
-    Blt_AxisLimitsToPostScript(graphPtr, ps);
-    Blt_ElementsToPostScript(graphPtr, ps);
-    if ((Blt_Legend_Site(graphPtr) & LEGEND_PLOTAREA_MASK) && 
-        (Blt_Legend_IsRaised(graphPtr))) {
+    Blt_Graph_AxisLimitsToPostScript(graphPtr, ps);
+    Blt_Graph_ElementsToPostScript(graphPtr, ps);
+    if ((Blt_Graph_GetLegendSite(graphPtr) & LEGEND_PLOTAREA_MASK) && 
+        (Blt_Graph_LegendIsRaised(graphPtr))) {
         /* Print legend above elements (but not markers) */
-        Blt_LegendToPostScript(graphPtr, ps);
+        Blt_Graph_LegendToPostScript(graphPtr, ps);
     }
-    Blt_MarkersToPostScript(graphPtr, ps, FALSE);
-    Blt_ActiveElementsToPostScript(graphPtr, ps);
+    Blt_Graph_MarkersToPostScript(graphPtr, ps, FALSE);
+    Blt_Graph_ActiveElementsToPostScript(graphPtr, ps);
     Blt_Ps_VarAppend(ps, "\n",
         "% Unset clipping\n",
         "grestore\n\n", (char *)NULL);
     MarginsToPostScript(graphPtr, ps);
-    Blt_Ps_VarAppend(ps,
-        "showpage\n",
-        "%Trailer\n",
-        "grestore\n",
-        "end\n",
-        "%%Trailer\n",
-        "%%EOF\n", (char *)NULL);
   error:
+    EndPostScript(ps);
     /* Reset height and width of graph window */
     graphPtr->width = Tk_Width(graphPtr->tkwin);
     graphPtr->height = Tk_Height(graphPtr->tkwin);
     graphPtr->flags |= MAP_WORLD;
-    Blt_Ps_SetPrinting(ps, FALSE);
-    Blt_ReconfigureGraph(graphPtr);
-    Blt_MapGraph(graphPtr);
+    Blt_Graph_Reconfigure(graphPtr);
+    Blt_Graph_Map(graphPtr);
     /*
      * Redraw the graph in order to re-calculate the layout as soon as
      * possible. This is in the case the crosshairs are active.
      */
-    Blt_EventuallyRedrawGraph(graphPtr);
+    Blt_Graph_EventuallyRedraw(graphPtr);
     return result;
 }
 
@@ -538,10 +654,10 @@ CgetOp(ClientData clientData, Tcl_Interp *interp, int objc,
        Tcl_Obj *const *objv)
 {
     Graph *graphPtr = clientData;
-    PageSetup *setupPtr = graphPtr->pageSetup;
+    Page *pagePtr = &graphPtr->psPage;
 
     if (Blt_ConfigureValueFromObj(interp, graphPtr->tkwin, configSpecs, 
-        (char *)setupPtr, objv[3], 0) != TCL_OK) {
+        (char *)pagePtr, objv[3], 0) != TCL_OK) {
         return TCL_ERROR;
     }
     return TCL_OK;
@@ -568,17 +684,18 @@ ConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
 {
     Graph *graphPtr = clientData;
     int flags = BLT_CONFIG_OBJV_ONLY;
-    PageSetup *setupPtr = graphPtr->pageSetup;
+    Page *pagePtr = &graphPtr->psPage;
 
     if (objc == 3) {
         return Blt_ConfigureInfoFromObj(interp, graphPtr->tkwin, configSpecs,
-                (char *)setupPtr, (Tcl_Obj *)NULL, flags);
+                (char *)pagePtr, (Tcl_Obj *)NULL, flags);
     } else if (objc == 4) {
         return Blt_ConfigureInfoFromObj(interp, graphPtr->tkwin, configSpecs,
-                (char *)setupPtr, objv[3], flags);
+                (char *)pagePtr, objv[3], flags);
     }
-    if (Blt_ConfigureWidgetFromObj(interp, graphPtr->tkwin, configSpecs, 
-            objc - 3, objv + 3, (char *)setupPtr, flags) != TCL_OK) {
+    if (Blt_ConfigureComponentFromObj(interp, graphPtr->tkwin, 
+                "postscript", "PostScript", configSpecs, objc - 3, objv + 3,
+                (char *)pagePtr, flags) != TCL_OK) {
         return TCL_ERROR;
     }
     return TCL_OK;
@@ -630,10 +747,10 @@ OutputOp(ClientData clientData, Tcl_Interp *interp, int objc,
         }
     }
 
-    psPtr = Blt_Ps_Create(graphPtr->interp, graphPtr->pageSetup);
-    if (Blt_ConfigureWidgetFromObj(interp, graphPtr->tkwin, configSpecs, 
-        objc - 3, objv + 3, (char *)graphPtr->pageSetup, BLT_CONFIG_OBJV_ONLY) 
-        != TCL_OK) {
+    psPtr = Blt_Graph_CreatePostScript(graphPtr);
+    if (Blt_ConfigureComponentFromObj(interp, graphPtr->tkwin, 
+                "postscript", "PostScript", configSpecs, objc - 3, objv + 3,
+                (char *)&graphPtr->psPage, BLT_CONFIG_OBJV_ONLY) != TCL_OK) {
         return TCL_ERROR;
     }
     if (GraphToPostScript(graphPtr, fileName, psPtr) != TCL_OK) {
@@ -669,7 +786,7 @@ OutputOp(ClientData clientData, Tcl_Interp *interp, int objc,
 /*
  *---------------------------------------------------------------------------
  *
- * Blt_CreatePostScript --
+ * CreatePage --
  *
  *      Creates a postscript structure.
  *
@@ -681,23 +798,19 @@ OutputOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  *---------------------------------------------------------------------------
  */
-int
-Blt_CreatePageSetup(Graph *graphPtr)
+void
+Blt_Graph_InitPostScript(Graph *graphPtr)
 {
-    PageSetup *setupPtr;
+    Page *pagePtr = &graphPtr->psPage;
 
-    setupPtr = Blt_AssertCalloc(1, sizeof(PostScript));
-    setupPtr->flags = PS_CENTER;
-    setupPtr->level = 1;
-    graphPtr->pageSetup = setupPtr;
-
+    pagePtr->flags = PS_CENTER;
     if (Blt_ConfigureComponentFromObj(graphPtr->interp, graphPtr->tkwin,
-            "postscript", "Postscript", configSpecs, 0, (Tcl_Obj **)NULL,
-            (char *)setupPtr, 0) != TCL_OK) {
-        return TCL_ERROR;
+        "postscript", "PostScript", configSpecs, 0, (Tcl_Obj **)NULL,
+        (char *)pagePtr, 0) != TCL_OK) {
+        Blt_Free(pagePtr);
     }
-    return TCL_OK;
 }
+
 
 /*
  *---------------------------------------------------------------------------
@@ -714,6 +827,14 @@ Blt_CreatePageSetup(Graph *graphPtr)
  * Side effects:
  *      See the user documentation.
  *
+ *      graphName postscript output fileName ?option value ...?
+ *      graphName postscript cget option
+ *      graphName postscript configure option value ...
+ *      
+ *      graphName pdf output fileName ?option value ...?
+ *      graphName pdf cget option
+ *      graphName pdf configure option value ...
+ *
  *---------------------------------------------------------------------------
  */
 static Blt_OpSpec psOps[] =
@@ -726,8 +847,8 @@ static Blt_OpSpec psOps[] =
 static int numPsOps = sizeof(psOps) / sizeof(Blt_OpSpec);
 
 int
-Blt_PostScriptOp(ClientData clientData, Tcl_Interp *interp, int objc, 
-                 Tcl_Obj *const *objv)
+Blt_Graph_PostScriptOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+                       Tcl_Obj *const *objv)
 {
     Tcl_ObjCmdProc *proc;
     int result;
@@ -741,12 +862,27 @@ Blt_PostScriptOp(ClientData clientData, Tcl_Interp *interp, int objc,
     return result;
 }
 
-void
-Blt_DestroyPageSetup(Graph *graphPtr)
+
+PostScript *
+Blt_Graph_CreatePostScript(Graph *graphPtr)
 {
-    if (graphPtr->pageSetup != NULL) {
-        Blt_FreeOptions(configSpecs, (char *)graphPtr->pageSetup, 
-                graphPtr->display, 0);
-        Blt_Free(graphPtr->pageSetup);
+    PostScript *psPtr;
+
+    psPtr = Blt_AssertMalloc(sizeof(PostScript));
+    psPtr->pagePtr = &graphPtr->psPage;
+    psPtr->interp = graphPtr->interp;
+    psPtr->dbuffer = Blt_DBuffer_Create();
+    psPtr->clientData = graphPtr;
+    return psPtr;
+}
+
+void
+Blt_Graph_DestroyPostScript(Graph*graphPtr)
+{
+    Page *pagePtr = &graphPtr->psPage;
+
+    if (pagePtr != NULL) {
+        Blt_FreeOptions(configSpecs, (char *)pagePtr, graphPtr->display, 0);
     }
 }
+

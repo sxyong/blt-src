@@ -59,7 +59,6 @@
 
 #define CELL_PADX               1
 #define CELL_PADY               1
-#define STYLE_GAP               2
 #define ARROW_WIDTH             13
 #define FOCUS_PAD               3       /* 1 pixel either side of a 1 pixel
                                          * line */
@@ -91,6 +90,7 @@
 #define UNDERLINE_ACTIVE                (1<<13)
 #define TEXT_VAR_TRACED                 (1<<16)
 #define ICON_VAR_TRACED                 (1<<17)
+#define RADIOBUTTON_VAR_TRACED          (1<<18)
 #define TRACE_VAR_FLAGS                 (TCL_GLOBAL_ONLY|TCL_TRACE_WRITES|\
                                                 TCL_TRACE_UNSETS)
 
@@ -100,7 +100,7 @@
 #define DEF_DISABLE_FG                  RGB_GREY85
 #define DEF_FOCUS_COLOR                 "black"
 #define DEF_FOCUS_DASHES                "dot"
-#define DEF_GAP                         "2"
+#define DEF_GAP                         "0.05i"
 #define DEF_HIGHLIGHT_BG                STD_NORMAL_BACKGROUND
 #define DEF_HIGHLIGHT_FG                STD_NORMAL_FOREGROUND
 #define DEF_SELECT_BG                   (char *)NULL
@@ -110,6 +110,10 @@
 #define DEF_NORMAL_BG                   (char *)NULL
 #define DEF_NORMAL_FG                   STD_NORMAL_FOREGROUND
 #define DEF_ACTIVE_BG                   (char *)NULL
+#define DEF_ON_ICON                     (char *)NULL
+#define DEF_OFF_ICON                    (char *)NULL
+#define DEF_ICON_MAP                    (char *)NULL
+#define DEF_TEXT_MAP                    (char *)NULL
 
 #ifdef WIN32
   #define DEF_CHECKBOX_CURSOR             "arrow"
@@ -130,7 +134,6 @@
 #define DEF_CHECKBOX_EDITABLE           "1"
 #define DEF_CHECKBOX_FILL_COLOR         RGB_WHITE
 #define DEF_CHECKBOX_FONT               (char *)NULL
-#define DEF_CHECKBOX_GAP                "2"
 #define DEF_CHECKBOX_LINEWIDTH          "2"
 #define DEF_CHECKBOX_OFFVALUE           "0"
 #define DEF_CHECKBOX_ONVALUE            "1"
@@ -157,6 +160,8 @@
 #define DEF_COMBOBOX_TEXT               (char *)NULL
 #define DEF_COMBOBOX_TEXT_VARIABLE      (char *)NULL
 #define DEF_COMBOBOX_UNDERLINE_ACTIVE   "1"
+#define DEF_IMAGEBOX_PADX               "2"
+#define DEF_IMAGEBOX_PADY               "2"
 #define DEF_IMAGEBOX_ACTIVE_COLORS      "0"
 #define DEF_IMAGEBOX_ACTIVE_RELIEF      "flat"
 #define DEF_IMAGEBOX_BORDERWIDTH        "1"
@@ -169,6 +174,7 @@
 #define DEF_IMAGEBOX_SIDE               "left"
 #define DEF_IMAGEBOX_UNDERLINE_ACTIVE   "1"
 #define DEF_RADIOBUTTON_ACTIVE_COLORS   "0"
+#define DEF_RADIOBUTTON_ACTIVE_COLORS   "0"
 #define DEF_RADIOBUTTON_ACTIVE_RELIEF   "raised"
 #define DEF_RADIOBUTTON_BORDERWIDTH     "1"
 #define DEF_RADIOBUTTON_BOX_COLOR       (char *)NULL
@@ -176,11 +182,9 @@
 #define DEF_RADIOBUTTON_EDITABLE        "1"
 #define DEF_RADIOBUTTON_FILL_COLOR      "white"
 #define DEF_RADIOBUTTON_FONT            (char *)NULL
-#define DEF_RADIOBUTTON_GAP             "2"
 #define DEF_RADIOBUTTON_INDICATOR_COLOR "red"
 #define DEF_RADIOBUTTON_LINEWIDTH       "2"
-#define DEF_RADIOBUTTON_OFFVALUE        "0"
-#define DEF_RADIOBUTTON_ONVALUE         "1"
+#define DEF_RADIOBUTTON_VARIABLE        (char *)NULL
 #define DEF_RADIOBUTTON_RELIEF          "flat"
 #define DEF_RADIOBUTTON_SHOWVALUE       "yes"
 #define DEF_RADIOBUTTON_SIZE            "15"
@@ -196,6 +200,46 @@
 #define DEF_TEXTBOX_SIDE                "left"
 #define DEF_TEXTBOX_UNDERLINE_ACTIVE    "1"
 
+#define DEF_PUSHBUTTON_ACTIVE_RELIEF      "flat"
+#define DEF_PUSHBUTTON_ACTIVE_BUTTON_BG   RGB_GREY85
+#define DEF_PUSHBUTTON_BORDERWIDTH        "2"
+#define DEF_PUSHBUTTON_BUTTON_BORDERWIDTH "2"
+#define DEF_PUSHBUTTON_CHECK_COLOR        "red"
+#define DEF_PUSHBUTTON_COMMAND            (char *)NULL
+#define DEF_PUSHBUTTON_EDITABLE           "1"
+#define DEF_PUSHBUTTON_FONT               (char *)NULL
+#define DEF_PUSHBUTTON_LINEWIDTH          "2"
+#define DEF_PUSHBUTTON_OFFVALUE           "0"
+#define DEF_PUSHBUTTON_OFF_BUTTON_BG      (char *)NULL
+#define DEF_PUSHBUTTON_OFF_RELIEF        "flat"
+#define DEF_PUSHBUTTON_ONVALUE           "1"
+#define DEF_PUSHBUTTON_ON_BUTTON_BG       RGB_WHITE
+#define DEF_PUSHBUTTON_ON_RELIEF      "sunken"
+#define DEF_PUSHBUTTON_ACTIVE_BUTTON_RELIEF "raised"
+#define DEF_PUSHBUTTON_POSTED_BUTTON_RELIEF "sunken"
+#define DEF_PUSHBUTTON_PADX               "2"
+#define DEF_PUSHBUTTON_PADY               "2"
+#define DEF_PUSHBUTTON_RELIEF             "flat"
+#define DEF_PUSHBUTTON_SHOWVALUE          "yes"
+#define DEF_PUSHBUTTON_SIZE               "0"
+#define DEF_PUSHBUTTON_UNDERLINE_ACTIVE   "1"
+
+static Blt_OptionParseProc ObjToRadioButtonVar;
+static Blt_OptionPrintProc RadioButtonVarToObj;
+static Blt_OptionFreeProc FreeRadioButtonVarProc;
+static Blt_CustomOption radioButtonVarOption = {
+    ObjToRadioButtonVar, RadioButtonVarToObj, FreeRadioButtonVarProc, NULL,
+};
+
+static Blt_OptionParseProc ObjToPushButtonImageProc;
+static Blt_OptionPrintProc PushButtonImageToObjProc;
+static Blt_OptionFreeProc FreePushButtonImageProc;
+static Blt_CustomOption pushButtonImageOption = {
+    ObjToPushButtonImageProc, PushButtonImageToObjProc,
+    FreePushButtonImageProc, NULL,
+};
+
+
 static Blt_OptionParseProc ObjToIcon;
 static Blt_OptionPrintProc IconToObj;
 static Blt_OptionFreeProc FreeIconProc;
@@ -203,23 +247,29 @@ static Blt_CustomOption iconOption = {
     ObjToIcon, IconToObj, FreeIconProc, NULL,
 };
 
+#ifdef notdef
 static Blt_OptionFreeProc FreeIconVarProc;
 static Blt_OptionParseProc ObjToIconVar;
 static Blt_OptionPrintProc IconVarToObj;
 static Blt_CustomOption iconVarOption = {
     ObjToIconVar, IconVarToObj, FreeIconVarProc, (ClientData)0
 };
+#endif
+
 static Blt_OptionParseProc ObjToState;
 static Blt_OptionPrintProc StateToObj;
 static Blt_CustomOption stateOption = {
     ObjToState, StateToObj, NULL, (ClientData)0
 };
+#ifdef notdef
 static Blt_OptionFreeProc FreeTextVarProc;
 static Blt_OptionParseProc ObjToTextVar;
 static Blt_OptionPrintProc TextVarToObj;
 static Blt_CustomOption textVarOption = {
     ObjToTextVar, TextVarToObj, FreeTextVarProc, (ClientData)0
 };
+#endif
+
 static Blt_OptionFreeProc FreeTextProc;
 static Blt_OptionParseProc ObjToText;
 static Blt_OptionPrintProc TextToObj;
@@ -227,102 +277,9 @@ static Blt_CustomOption textOption = {
     ObjToText, TextToObj, FreeTextProc, (ClientData)0
 };
 
-/* 
- * TextBoxStyle --
- *
- *      Treats the cell as a plain text box that can be edited (via a popup
- *      text editor widget).  The text box consists of an option icon, and
- *      a text string.  The icon may be to the left or right of the text.
- */
-typedef struct {
-    int refCount;                       /* Usage reference count.  A
-                                         * reference count of zero
-                                         * indicates that the style is no
-                                         * longer used and may be freed. */
-    unsigned int flags;                 /* Bit fields containing various
-                                         * flags. */
-    const char *name;                   /* Instance name. */
-    CellStyleClass *classPtr;           /* Contains class-specific
-                                         * information such as
-                                         * configuration specifications and
-                                         * routines how to configure, draw,
-                                         * layout, etc the cell according
-                                         * to the style. */
-    Blt_HashEntry *hashPtr;             /* If non-NULL, points to the hash
-                                         * table entry for the style.  A
-                                         * style that's been deleted, but
-                                         * still in use (non-zero reference
-                                         * count) will have no hash table
-                                         * entry. */
-    TreeView *viewPtr;                  /* Treeview widget containing this 
-                                         * style. */
-    Blt_ChainLink link;                 /* If non-NULL, pointer of the
-                                         * style in a list of all newly
-                                         * created styles. */
-    /* General style fields. */
-    Tk_Cursor cursor;                   /* X Cursor */
-    Icon icon;                          /* If non-NULL, is a Tk_Image to be
-                                         * drawn in the cell. */
-    int gap;                            /* # pixels gap between icon and
-                                         * text. */
-    Blt_Font font;
-    XColor *activeFg;                   /* Foreground color of cell when
-                                         * active. */
-    XColor *disableFg;                  /* Foreground color of cell when
-                                         * disabled. */
-    XColor *highlightFg;                /* Foreground color of cell when
-                                         * highlighted. */
-    XColor *normalFg;                   /* Normal foreground color of
-                                         * cell. */
-    XColor *selectedFg;                 /* Foreground color of a selected
-                                         * cell. If non-NULL, overrides
-                                         * default foreground color
-                                         * specification. */
-    Blt_Bg altBg;                       /* Alternative normal
-                                         * background. */
-    Blt_Bg activeBg;                    /* Background color of cell when
-                                         * active. */
-    Blt_Bg disabledBg;                  /* Background color of cell when
-                                         * disabled. */
-    Blt_Bg highlightBg;                 /* Background color of cell when
-                                         * highlighted. */
-    Blt_Bg normalBg;                    /* Normal background color of
-                                         * cell. */
-    Blt_Bg selectedBg;                  /* Background color of a selected
-                                         * cell.  If non-NULL, overrides
-                                         * the default background * color
-                                         * specification. */
-    GC activeGC;                        /* Graphics context of active
-                                         * text. */
-    GC disabledGC;                      /* Graphics context of disabled
-                                         * text. */
-    GC highlightGC;                     /* Graphics context of highlighted
-                                         * text. */
-    GC normalGC;                        /* Graphics context of normal
-                                         * text. */
-    GC selectedGC;                      /* Graphics context of selected
-                                         * text. */
-    Tk_Justify justify;                 /* Indicates how the text or icon
-                                         * is justified within the
-                                         * column. */
-    int borderWidth;                    /* Width of outer border
-                                         * surrounding the entire box. */
-    int relief, activeRelief;           /* Relief of outer border. */
-    Tcl_Obj *fmtCmdObjPtr;              /* If non-NULL, TCL procedure
-                                         * called to format the style is
-                                         * invoked.*/
-    Blt_TreeUid key;                    /* Actual data resides in this tree
-                                           cell. */
-    Tcl_Obj *cmdObjPtr;
+extern Blt_CustomOption bltCellOption;
 
-    /* TextBox-specific fields */
-    Tcl_Obj *editorObjPtr;             /* If non-NULL, TCL procedure
-                                         * called to allow the user to edit
-                                         * the text string. */
-    int side;                           /* Position of the text in relation to
-                                         * the icon.  */
-} TextBoxStyle;
-
+/* CheckBoxStyle */
 typedef struct {
     int refCount;                       /* Usage reference count.  A
                                          * reference count of zero
@@ -355,13 +312,13 @@ typedef struct {
     Blt_Font font;
     XColor *activeFg;                   /* Foreground color of cell when
                                          * active. */
-    XColor *disableFg;                  /* Foreground color of cell when
+    XColor *disabledFg;                 /* Foreground color of cell when
                                          * disabled. */
     XColor *highlightFg;                /* Foreground color of cell when
                                          * highlighted. */
     XColor *normalFg;                   /* Normal foreground color of
                                          * cell. */
-    XColor *selectedFg;                 /* Foreground color of a selected
+    XColor *selectFg;                   /* Foreground color of a selected
                                          * cell. If non-NULL, overrides
                                          * default foreground color
                                          * specification. */
@@ -374,7 +331,7 @@ typedef struct {
                                          * highlighted. */
     Blt_Bg normalBg;                    /* Normal background color of
                                          * cell. */
-    Blt_Bg selectedBg;                  /* Background color of a selected
+    Blt_Bg selectBg;                    /* Background color of a selected
                                          * cell.  If non-NULL, overrides
                                          * the default background * color
                                          * specification. */
@@ -382,7 +339,7 @@ typedef struct {
     GC disabledGC;
     GC highlightGC;
     GC normalGC;
-    GC selectedGC;
+    GC selectGC;
     Tk_Justify justify;                 /* Indicates how the text or icon
                                          * is justified within the
                                          * column. */
@@ -392,14 +349,13 @@ typedef struct {
     Tcl_Obj *fmtCmdObjPtr;              /* If non-NULL, TCL procedure
                                          * called to format the style is
                                          * invoked.*/
-    Blt_TreeUid key;                    /* Actual data resides in this tree
-                                           cell. */
     Tcl_Obj *cmdObjPtr;
 
     /* Checkbox specific fields. */
     int size;                           /* Size of the checkbox. */
-    Tcl_Obj *onValueObjPtr;
-    Tcl_Obj *offValueObjPtr;
+    Tcl_Obj *onValueObjPtr;             /* Text string when on. */
+    Tcl_Obj *offValueObjPtr;            /* Text string when off. */
+    Icon offIcon, onIcon;
     int lineWidth;                      /* Linewidth of the surrounding
                                          * box. */
     XColor *boxColor;                   /* Rectangle (box) color (grey). */
@@ -409,11 +365,111 @@ typedef struct {
     TextLayout *onPtr, *offPtr;
     
     Blt_Painter painter;
-    Blt_Picture selectedBox;
+    Blt_Picture selectBox;
     Blt_Picture normalBox;
     Blt_Picture disabledBox;
 } CheckBoxStyle;
 
+static Blt_ConfigSpec checkBoxStyleSpecs[] =
+{
+    {BLT_CONFIG_BACKGROUND, "-activebackground", "activeBackground", 
+        "ActiveBackground", DEF_ACTIVE_BG, 
+        Blt_Offset(CheckBoxStyle, activeBg), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_SYNONYM, "-activebg", "activeBackground"}, 
+    {BLT_CONFIG_BITMASK, "-activecolors", "activeColors", "ActiveColors", 
+        DEF_CHECKBOX_ACTIVE_COLORS, Blt_Offset(CheckBoxStyle, flags), 
+        BLT_CONFIG_DONT_SET_DEFAULT, (Blt_CustomOption *)ACTIVE_COLORS},
+    {BLT_CONFIG_SYNONYM, "-activefg", "activeForeground"},
+    {BLT_CONFIG_COLOR, "-activeforeground", "activeForeground", 
+        "ActiveForeground", DEF_ACTIVE_FG, 
+        Blt_Offset(CheckBoxStyle, activeFg), 0},
+    {BLT_CONFIG_RELIEF, "-activerelief", "activeRelief", "ActiveRelief", 
+        DEF_CHECKBOX_ACTIVE_RELIEF, Blt_Offset(CheckBoxStyle, activeRelief), 
+        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_SYNONYM, "-altbg", "alternateBackground"},
+    {BLT_CONFIG_BACKGROUND, "-alternatebackground", "alternateBackground", 
+        "Background", DEF_ALT_BG, Blt_Offset(CheckBoxStyle, altBg), 
+        BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_BACKGROUND, "-background", "background", "Background",
+        DEF_NORMAL_BG, Blt_Offset(CheckBoxStyle, normalBg), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_SYNONYM, "-bd", "borderWidth"},
+    {BLT_CONFIG_SYNONYM, "-bg", "background"},
+    {BLT_CONFIG_PIXELS_NNEG, "-borderwidth", "borderWidth", "BorderWidth",
+        DEF_CHECKBOX_BORDERWIDTH, Blt_Offset(CheckBoxStyle, borderWidth),
+        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_COLOR, "-boxcolor", "boxColor", "BoxColor", 
+        DEF_CHECKBOX_BOX_COLOR, Blt_Offset(CheckBoxStyle, boxColor), 
+        BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_PIXELS_POS, "-boxsize", "boxSize", "BoxSize", DEF_CHECKBOX_SIZE,
+        Blt_Offset(CheckBoxStyle, size), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_COLOR, "-checkcolor", "checkColor", "CheckColor", 
+        DEF_CHECKBOX_CHECK_COLOR, Blt_Offset(CheckBoxStyle, checkColor), 0},
+    {BLT_CONFIG_OBJ, "-command", "command", "Command", DEF_CHECKBOX_COMMAND, 
+        Blt_Offset(CheckBoxStyle, cmdObjPtr), 0},
+    {BLT_CONFIG_CURSOR, "-cursor", "cursor", "Cursor", DEF_CHECKBOX_CURSOR, 
+        Blt_Offset(CheckBoxStyle, cursor), 0},
+    {BLT_CONFIG_BACKGROUND, "-disabledbackground", "disabledBackground",
+        "DisabledBackground", DEF_DISABLE_BG, 
+        Blt_Offset(CheckBoxStyle, disabledBg), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_COLOR, "-disabledforeground", "disabledForeground", 
+       "DisabledForeground", DEF_DISABLE_FG, 
+        Blt_Offset(CheckBoxStyle, disabledFg), 0},
+    {BLT_CONFIG_SYNONYM, "-disabledbg", "disabledBackground"},
+    {BLT_CONFIG_SYNONYM, "-disabledfg", "disabledForeground"},
+    {BLT_CONFIG_BITMASK, "-edit", "edit", "Edit", DEF_CHECKBOX_EDITABLE, 
+        Blt_Offset(CheckBoxStyle, flags), BLT_CONFIG_DONT_SET_DEFAULT,
+        (Blt_CustomOption *)EDITABLE},
+    {BLT_CONFIG_SYNONYM, "-fg", "foreground"},
+    {BLT_CONFIG_COLOR, "-fillcolor", "fillColor", "FillColor", 
+        DEF_CHECKBOX_FILL_COLOR, Blt_Offset(CheckBoxStyle, fillColor), 
+        BLT_CONFIG_NULL_OK}, 
+    {BLT_CONFIG_FONT, "-font", "font", "Font", DEF_CHECKBOX_FONT, 
+        Blt_Offset(CheckBoxStyle, font), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_COLOR, "-foreground", "foreground", "Foreground", 
+        DEF_NORMAL_FG, Blt_Offset(CheckBoxStyle, normalFg), 0},
+    {BLT_CONFIG_PIXELS_NNEG, "-gap", "gap", "Gap", DEF_GAP, 
+        Blt_Offset(CheckBoxStyle, gap), 0},
+    {BLT_CONFIG_BACKGROUND, "-highlightbackground", "highlightBackground",
+        "HighlightBackground", DEF_HIGHLIGHT_BG, 
+        Blt_Offset(CheckBoxStyle, highlightBg), BLT_CONFIG_COLOR_ONLY},
+    {BLT_CONFIG_COLOR, "-highlightforeground", "highlightForeground", 
+        "HighlightForeground", DEF_HIGHLIGHT_FG, 
+         Blt_Offset(CheckBoxStyle, highlightFg), 0},
+    {BLT_CONFIG_SYNONYM, "-highlightbg", "highlightBackground"},
+    {BLT_CONFIG_SYNONYM, "-highlightfg", "highlightForeground"},
+    {BLT_CONFIG_CUSTOM, "-icon", "icon", "Icon", (char *)NULL, 
+        Blt_Offset(CheckBoxStyle, icon), BLT_CONFIG_NULL_OK, &iconOption},
+    {BLT_CONFIG_JUSTIFY, "-justify", "justify", "Justify", DEF_JUSTIFY, 
+        Blt_Offset(CheckBoxStyle, justify), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PIXELS_NNEG, "-linewidth", "lineWidth", "LineWidth",
+        DEF_CHECKBOX_LINEWIDTH, Blt_Offset(CheckBoxStyle, lineWidth),
+        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_CUSTOM, "-officon", "offIcon", "OffIcon", DEF_OFF_ICON,
+        Blt_Offset(CheckBoxStyle, offIcon), BLT_CONFIG_NULL_OK, &iconOption},
+    {BLT_CONFIG_OBJ, "-offvalue", "offValue", "OffValue", 
+        DEF_CHECKBOX_OFFVALUE, Blt_Offset(CheckBoxStyle, offValueObjPtr), 0},
+    {BLT_CONFIG_CUSTOM, "-onicon", "onIcon", "OnIcon", DEF_ON_ICON,
+        Blt_Offset(CheckBoxStyle, onIcon), BLT_CONFIG_NULL_OK, &iconOption},
+    {BLT_CONFIG_OBJ, "-onvalue", "onValue", "OnValue", 
+        DEF_CHECKBOX_ONVALUE, Blt_Offset(CheckBoxStyle, onValueObjPtr), 0},
+    {BLT_CONFIG_RELIEF, "-relief", "relief", "Relief", DEF_CHECKBOX_RELIEF, 
+        Blt_Offset(CheckBoxStyle, relief), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_BACKGROUND, "-selectbackground", "selectBackground", 
+        "Foreground", DEF_SELECT_BG, Blt_Offset(CheckBoxStyle, selectBg), 0},
+    {BLT_CONFIG_COLOR, "-selectforeground", "selectForeground", "Background",
+        DEF_SELECT_FG, Blt_Offset(CheckBoxStyle, selectFg), 0},
+    {BLT_CONFIG_BITMASK, "-showvalue", "showValue", "ShowValue",
+        DEF_CHECKBOX_SHOWVALUE, Blt_Offset(CheckBoxStyle, flags), 
+        BLT_CONFIG_DONT_SET_DEFAULT, (Blt_CustomOption *)SHOW_VALUE},    
+    {BLT_CONFIG_BITMASK, "-underlineactive", "underlineActive", 
+        "UnderlineActive", DEF_CHECKBOX_UNDERLINE_ACTIVE, 
+        Blt_Offset(CheckBoxStyle, flags), BLT_CONFIG_DONT_SET_DEFAULT, 
+        (Blt_CustomOption *)UNDERLINE_ACTIVE},
+    {BLT_CONFIG_END, (char *)NULL, (char *)NULL, (char *)NULL,
+        (char *)NULL, 0, 0}
+};
+
+/* ComboBoxStyle */
 typedef struct {
     int refCount;                       /* Usage reference count.  A
                                          * reference count of zero
@@ -446,13 +502,13 @@ typedef struct {
     Blt_Font font;
     XColor *activeFg;                   /* Foreground color of cell when
                                          * active. */
-    XColor *disableFg;                  /* Foreground color of cell when
+    XColor *disabledFg;                  /* Foreground color of cell when
                                          * disabled. */
     XColor *highlightFg;                /* Foreground color of cell when
                                          * highlighted. */
     XColor *normalFg;                   /* Normal foreground color of
                                          * cell. */
-    XColor *selectedFg;                 /* Foreground color of a selected
+    XColor *selectFg;                   /* Foreground color of a selected
                                          * cell. If non-NULL, overrides
                                          * default foreground color
                                          * specification. */
@@ -465,7 +521,7 @@ typedef struct {
                                          * highlighted. */
     Blt_Bg normalBg;                    /* Normal background color of
                                          * cell. */
-    Blt_Bg selectedBg;                  /* Background color of a selected
+    Blt_Bg selectBg;                    /* Background color of a selected
                                          * cell.  If non-NULL, overrides
                                          * the default background * color
                                          * specification. */
@@ -473,7 +529,7 @@ typedef struct {
     GC disabledGC;
     GC highlightGC;
     GC normalGC;
-    GC selectedGC;
+    GC selectGC;
     Tk_Justify justify;                 /* Indicates how the text or icon is
                                          * justified within the column. */
     int borderWidth;                    /* Width of outer border surrounding
@@ -482,8 +538,6 @@ typedef struct {
     Tcl_Obj *fmtCmdObjPtr;              /* If non-NULL, TCL procedure
                                          * called to format the style is
                                          * invoked.*/
-    Blt_TreeUid key;                    /* Actual data resides in this tree
-                                           cell. */
     Tcl_Obj *cmdObjPtr;
 
     /* ComboBox-specific fields */
@@ -531,6 +585,7 @@ typedef struct {
      *
      * The arrow is a button with an optional 3D border.
      */
+    Cell *postPtr;
     int arrowPad;
     int arrowRelief;
     int reqArrowWidth;
@@ -540,269 +595,6 @@ typedef struct {
     Blt_Painter painter;
     Blt_Picture downArrow;
 } ComboBoxStyle;
-
-typedef struct {
-    int refCount;                       /* Usage reference count.  A
-                                         * reference count of zero
-                                         * indicates that the style may be
-                                         * freed. */
-    unsigned int flags;                 /* Bit field containing both the
-                                         * style type and various flags. */
-    const char *name;                   /* Instance name. */
-    CellStyleClass *classPtr;           /* Contains class-specific
-                                         * information such as
-                                         * configuration specifications and
-                                         * configure, draw, layout
-                                         * etc. routines. */
-    Blt_HashEntry *hashPtr;             /* If non-NULL, points to the hash
-                                         * table entry for the style.  A
-                                         * style that's been deleted, but
-                                         * still in use (non-zero reference
-                                         * count) will have no hash table
-                                         * entry. */
-    TreeView *viewPtr;                  
-    Blt_ChainLink link;                 /* If non-NULL, pointer of the
-                                         * style in a list of all newly
-                                         * created styles. */
-    /* General style fields. */
-    Tk_Cursor cursor;                   /* X Cursor */
-    Icon icon;                          /* If non-NULL, is a Tk_Image to be
-                                         * drawn in the cell. */
-    int gap;                            /* # pixels gap between icon and
-                                         * text. */
-    Blt_Font font;
-    XColor *activeFg;                   /* Foreground color of cell when
-                                         * active. */
-    XColor *disableFg;                  /* Foreground color of cell when
-                                         * disabled. */
-    XColor *highlightFg;                /* Foreground color of cell when
-                                         * highlighted. */
-    XColor *normalFg;                   /* Normal foreground color of
-                                         * cell. */
-    XColor *selectedFg;                 /* Foreground color of a selected
-                                         * cell. If non-NULL, overrides
-                                         * default foreground color
-                                         * specification. */
-    Blt_Bg altBg;
-    Blt_Bg activeBg;                    /* Background color of cell when
-                                         * active. */
-    Blt_Bg disabledBg;                  /* Background color of cell when
-                                         * disabled. */
-    Blt_Bg highlightBg;                 /* Background color of cell when
-                                         * highlighted. */
-    Blt_Bg normalBg;                    /* Normal background color of
-                                         * cell. */
-    Blt_Bg selectedBg;                  /* Background color of a selected
-                                         * cell.  If non-NULL, overrides
-                                         * the default background * color
-                                         * specification. */
-    GC activeGC;
-    GC disabledGC;
-    GC highlightGC;
-    GC normalGC;
-    GC selectedGC;
-    int borderWidth;                    /* Width of outer border
-                                         * surrounding the entire box. */
-    Tk_Justify justify;                 /* Indicates how the text or icon
-                                         * is justified within the
-                                         * column. */
-    int relief, activeRelief;           /* Relief of outer border. */
-    Blt_TreeUid key;                    /* Actual data resides in this tree
-                                         * cell. */
-    Tcl_Obj *cmdObjPtr;
-
-    /* ImageBox-specific fields */
-    int side;                           /* Position the text (top or
-                                         * bottom) in relation to the
-                                         * image.  */
-} ImageBoxStyle;
-
-typedef struct {
-    int refCount;                       /* Usage reference count.  A
-                                         * reference count of zero
-                                         * indicates that the style may be
-                                         * freed. */
-    unsigned int flags;                 /* Bit field containing both the
-                                         * style type and various flags. */
-    const char *name;                   /* Instance name. */
-    CellStyleClass *classPtr;           /* Contains class-specific
-                                         * information such as
-                                         * configuration specifications and
-                                         * configure, draw, layout
-                                         * etc. routines. */
-    Blt_HashEntry *hashPtr;             /* If non-NULL, points to the hash
-                                         * table entry for the style.  A
-                                         * style that's been deleted, but
-                                         * still in use (non-zero reference
-                                         * count) will have no hash table
-                                         * entry. */
-    TreeView *viewPtr;                  
-    Blt_ChainLink link;                 /* If non-NULL, pointer of the
-                                         * style in a list of all newly
-                                         * created styles. */
-    /* General style fields. */
-    Tk_Cursor cursor;                   /* X Cursor */
-    Icon icon;                          /* If non-NULL, is a Tk_Image to be
-                                         * drawn in the cell. */
-    int gap;                            /* # pixels gap between icon and
-                                         * text. */
-    Blt_Font font;
-    XColor *activeFg;                   /* Foreground color of cell when
-                                         * active. */
-    XColor *disableFg;                  /* Foreground color of cell when
-                                         * disabled. */
-    XColor *highlightFg;                /* Foreground color of cell when
-                                         * highlighted. */
-    XColor *normalFg;                   /* Normal foreground color of
-                                         * cell. */
-    XColor *selectedFg;                 /* Foreground color of a selected
-                                         * cell. If non-NULL, overrides
-                                         * default foreground color
-                                         * specification. */
-    Blt_Bg altBg;
-    Blt_Bg activeBg;                    /* Background color of cell when
-                                         * active. */
-    Blt_Bg disabledBg;                  /* Background color of cell when
-                                         * disabled. */
-    Blt_Bg highlightBg;                 /* Background color of cell when
-                                         * highlighted. */
-    Blt_Bg normalBg;                    /* Normal background color of
-                                         * cell. */
-    Blt_Bg selectedBg;                  /* Background color of a selected
-                                         * cell.  If non-NULL, overrides
-                                         * the default background * color
-                                         * specification. */
-    GC activeGC;
-    GC disabledGC;
-    GC highlightGC;
-    GC normalGC;
-    GC selectedGC;
-    Tk_Justify justify;                 /* Indicates how the text or icon
-                                         * is justified within the
-                                         * column. */
-    int borderWidth;                    /* Width of outer border
-                                         * surrounding the entire box. */
-    int relief, activeRelief;           /* Relief of outer border. */
-    Tcl_Obj *fmtCmdObjPtr;              /* If non-NULL, TCL procedure
-                                         * called to format the style is
-                                         * invoked.*/
-    Blt_TreeUid key;                    /* Actual data resides in this tree
-                                           cell. */
-    Tcl_Obj *cmdObjPtr;
-
-    /* Radiobutton specific fields. */
-    int size;                           /* Size of the radiobutton. */
-    Tcl_Obj *onValueObjPtr;
-    Tcl_Obj *offValueObjPtr;
-    int lineWidth;                      /* Linewidth of the surrounding
-                                         * box. */
-    XColor *boxColor;                   /* Rectangle (box) color (grey). */
-    XColor *fillColor;                  /* Fill color (white) */
-    XColor *checkColor;                 /* Check color (red). */
-
-    int state;
-
-    Blt_Painter painter;
-} RadioButtonStyle;
-
-static Blt_ConfigSpec checkBoxStyleSpecs[] =
-{
-    {BLT_CONFIG_BACKGROUND, "-activebackground", "activeBackground", 
-        "ActiveBackground", DEF_ACTIVE_BG, 
-        Blt_Offset(CheckBoxStyle, activeBg), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_SYNONYM, "-activebg", "activeBackground"}, 
-    {BLT_CONFIG_BITMASK, "-activecolors", "activeColors", "ActiveColors", 
-        DEF_CHECKBOX_ACTIVE_COLORS, Blt_Offset(CheckBoxStyle, flags), 
-        BLT_CONFIG_DONT_SET_DEFAULT, (Blt_CustomOption *)ACTIVE_COLORS},
-    {BLT_CONFIG_SYNONYM, "-activefg", "activeForeground"},
-    {BLT_CONFIG_COLOR, "-activeforeground", "activeForeground", 
-        "ActiveForeground", DEF_ACTIVE_FG, 
-        Blt_Offset(CheckBoxStyle, activeFg), 0},
-    {BLT_CONFIG_RELIEF, "-activerelief", "activeRelief", "ActiveRelief", 
-        DEF_CHECKBOX_ACTIVE_RELIEF, Blt_Offset(CheckBoxStyle, activeRelief), 
-        BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_SYNONYM, "-altbg", "alternateBackground"},
-    {BLT_CONFIG_BACKGROUND, "-alternatebackground", "alternateBackground", 
-        "Background", DEF_ALT_BG, Blt_Offset(CheckBoxStyle, altBg), 
-        BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_BACKGROUND, "-background", "background", "Background",
-        DEF_NORMAL_BG, Blt_Offset(CheckBoxStyle, normalBg), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_SYNONYM, "-bd", "borderWidth"},
-    {BLT_CONFIG_SYNONYM, "-bg", "background"},
-    {BLT_CONFIG_PIXELS_NNEG, "-borderwidth", "borderWidth", "BorderWidth",
-        DEF_CHECKBOX_BORDERWIDTH, Blt_Offset(CheckBoxStyle, borderWidth),
-        BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_COLOR, "-boxcolor", "boxColor", "BoxColor", 
-        DEF_CHECKBOX_BOX_COLOR, Blt_Offset(CheckBoxStyle, boxColor), 
-        BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_PIXELS_POS, "-boxsize", "boxSize", "BoxSize", DEF_CHECKBOX_SIZE,
-        Blt_Offset(CheckBoxStyle, size), BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_COLOR, "-checkcolor", "checkColor", "CheckColor", 
-        DEF_CHECKBOX_CHECK_COLOR, Blt_Offset(CheckBoxStyle, checkColor), 0},
-    {BLT_CONFIG_OBJ, "-command", "command", "Command", DEF_CHECKBOX_COMMAND, 
-        Blt_Offset(CheckBoxStyle, cmdObjPtr), 0},
-    {BLT_CONFIG_CURSOR, "-cursor", "cursor", "Cursor", DEF_CHECKBOX_CURSOR, 
-        Blt_Offset(CheckBoxStyle, cursor), 0},
-    {BLT_CONFIG_BACKGROUND, "-disabledbackground", "disabledBackground",
-        "DisabledBackground", DEF_DISABLE_BG, 
-        Blt_Offset(CheckBoxStyle, disabledBg), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_COLOR, "-disabledforeground", "disabledForeground", 
-       "DisabledForeground", DEF_DISABLE_FG, 
-        Blt_Offset(CheckBoxStyle, disableFg), 0},
-    {BLT_CONFIG_SYNONYM, "-disabledbg", "disabledBackground"},
-    {BLT_CONFIG_SYNONYM, "-disabledfg", "disabledForeground"},
-    {BLT_CONFIG_BITMASK, "-edit", "edit", "Edit", DEF_CHECKBOX_EDITABLE, 
-        Blt_Offset(CheckBoxStyle, flags), BLT_CONFIG_DONT_SET_DEFAULT,
-        (Blt_CustomOption *)EDITABLE},
-    {BLT_CONFIG_SYNONYM, "-fg", "foreground"},
-    {BLT_CONFIG_COLOR, "-fillcolor", "fillColor", "FillColor", 
-        DEF_CHECKBOX_FILL_COLOR, Blt_Offset(CheckBoxStyle, fillColor), 
-        BLT_CONFIG_NULL_OK}, 
-    {BLT_CONFIG_FONT, "-font", "font", "Font", DEF_CHECKBOX_FONT, 
-        Blt_Offset(CheckBoxStyle, font), BLT_CONFIG_NULL_OK},
-    {BLT_CONFIG_COLOR, "-foreground", "foreground", "Foreground", 
-        DEF_NORMAL_FG, Blt_Offset(CheckBoxStyle, normalFg), 0},
-    {BLT_CONFIG_PIXELS_NNEG, "-gap", "gap", "Gap", DEF_CHECKBOX_GAP, 
-        Blt_Offset(CheckBoxStyle, gap), BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_BACKGROUND, "-highlightbackground", "highlightBackground",
-        "HighlightBackground", DEF_HIGHLIGHT_BG, 
-        Blt_Offset(CheckBoxStyle, highlightBg), BLT_CONFIG_COLOR_ONLY},
-    {BLT_CONFIG_COLOR, "-highlightforeground", "highlightForeground", 
-        "HighlightForeground", DEF_HIGHLIGHT_FG, 
-         Blt_Offset(CheckBoxStyle, highlightFg), 0},
-    {BLT_CONFIG_SYNONYM, "-highlightbg", "highlightBackground"},
-    {BLT_CONFIG_SYNONYM, "-highlightfg", "highlightForeground"},
-    {BLT_CONFIG_CUSTOM, "-icon", "icon", "Icon", (char *)NULL, 
-        Blt_Offset(CheckBoxStyle, icon), BLT_CONFIG_NULL_OK, &iconOption},
-    {BLT_CONFIG_STRING, "-key", "key", "key", (char *)NULL, 
-        Blt_Offset(CheckBoxStyle, key), BLT_CONFIG_NULL_OK, 0},
-    {BLT_CONFIG_JUSTIFY, "-justify", "justify", "Justify", DEF_JUSTIFY, 
-        Blt_Offset(CheckBoxStyle, justify), BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_PIXELS_NNEG, "-linewidth", "lineWidth", "LineWidth",
-        DEF_CHECKBOX_LINEWIDTH, Blt_Offset(CheckBoxStyle, lineWidth),
-        BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_OBJ, "-offvalue", "offValue", "OffValue", 
-        DEF_CHECKBOX_OFFVALUE, Blt_Offset(CheckBoxStyle, offValueObjPtr), 0},
-    {BLT_CONFIG_OBJ, "-onvalue", "onValue", "OnValue", 
-        DEF_CHECKBOX_ONVALUE, Blt_Offset(CheckBoxStyle, onValueObjPtr), 0},
-    {BLT_CONFIG_STRING, "-key", "key", "key", (char *)NULL, 
-        Blt_Offset(CheckBoxStyle, key), BLT_CONFIG_NULL_OK, 0},
-    {BLT_CONFIG_RELIEF, "-relief", "relief", "Relief", DEF_CHECKBOX_RELIEF, 
-        Blt_Offset(CheckBoxStyle, relief), BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_BACKGROUND, "-selectbackground", "selectBackground", 
-        "Foreground", DEF_SELECT_BG, Blt_Offset(CheckBoxStyle, selectedBg), 0},
-    {BLT_CONFIG_COLOR, "-selectforeground", "selectForeground", "Background",
-        DEF_SELECT_FG, Blt_Offset(CheckBoxStyle, selectedFg), 0},
-    {BLT_CONFIG_BITMASK, "-showvalue", "showValue", "ShowValue",
-        DEF_CHECKBOX_SHOWVALUE, Blt_Offset(CheckBoxStyle, flags), 
-        BLT_CONFIG_DONT_SET_DEFAULT, (Blt_CustomOption *)SHOW_VALUE},    
-    {BLT_CONFIG_BITMASK, "-underlineactive", "underlineActive", 
-        "UnderlineActive", DEF_CHECKBOX_UNDERLINE_ACTIVE, 
-        Blt_Offset(CheckBoxStyle, flags), BLT_CONFIG_DONT_SET_DEFAULT, 
-        (Blt_CustomOption *)UNDERLINE_ACTIVE},
-    {BLT_CONFIG_END, (char *)NULL, (char *)NULL, (char *)NULL,
-        (char *)NULL, 0, 0}
-};
 
 static Blt_ConfigSpec comboBoxStyleSpecs[] =
 {
@@ -851,7 +643,7 @@ static Blt_ConfigSpec comboBoxStyleSpecs[] =
         Blt_Offset(ComboBoxStyle, disabledBg), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_COLOR, "-disabledforeground", "disabledForeground", 
        "DisabledForeground", DEF_DISABLE_FG, 
-        Blt_Offset(ComboBoxStyle, disableFg), 0},
+        Blt_Offset(ComboBoxStyle, disabledFg), 0},
     {BLT_CONFIG_SYNONYM, "-disabledbg", "disabledBackground"},
     {BLT_CONFIG_SYNONYM, "-disabledfg", "disabledForeground"},
     {BLT_CONFIG_BITMASK, "-edit", "edit", "Edit", DEF_COMBOBOX_EDITABLE, 
@@ -863,7 +655,7 @@ static Blt_ConfigSpec comboBoxStyleSpecs[] =
     {BLT_CONFIG_COLOR, "-foreground", "foreground", "Foreground",
         DEF_NORMAL_FG, Blt_Offset(ComboBoxStyle, normalFg), 0},
     {BLT_CONFIG_PIXELS_NNEG, "-gap", "gap", "Gap", DEF_GAP, 
-        Blt_Offset(ComboBoxStyle, gap), BLT_CONFIG_DONT_SET_DEFAULT},
+        Blt_Offset(ComboBoxStyle, gap), 0},
     {BLT_CONFIG_BACKGROUND, "-highlightbackground", "highlightBackground",
         "HighlightBackground", DEF_HIGHLIGHT_BG, 
         Blt_Offset(ComboBoxStyle, highlightBg), BLT_CONFIG_COLOR_ONLY},
@@ -874,11 +666,11 @@ static Blt_ConfigSpec comboBoxStyleSpecs[] =
     {BLT_CONFIG_SYNONYM, "-highlightfg", "highlightForeground"},
     {BLT_CONFIG_CUSTOM, "-icon", "icon", "Icon", (char *)NULL, 
         Blt_Offset(ComboBoxStyle, icon), BLT_CONFIG_NULL_OK, &iconOption},
-    {BLT_CONFIG_CUSTOM, "-iconvariable", "iconVariable", "IconVariable", 
+#ifdef notdef
+    {BLT_CONFIG_OBJ, "-iconvariable", "iconVariable", "IconVariable", 
         DEF_COMBOBOX_ICON_VARIABLE, Blt_Offset(ComboBoxStyle, iconVarObjPtr), 
-        BLT_CONFIG_NULL_OK, &iconVarOption},
-    {BLT_CONFIG_STRING, "-key", "key", "key", (char *)NULL, 
-        Blt_Offset(ComboBoxStyle, key), BLT_CONFIG_NULL_OK, 0},
+        BLT_CONFIG_NULL_OK},
+#endif
     {BLT_CONFIG_JUSTIFY, "-justify", "justify", "Justify", DEF_JUSTIFY, 
         Blt_Offset(ComboBoxStyle, justify), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_OBJ, "-menu", "menu", "Menu", DEF_COMBOBOX_MENU, 
@@ -886,23 +678,27 @@ static Blt_ConfigSpec comboBoxStyleSpecs[] =
     {BLT_CONFIG_OBJ, "-postcommand", "postCommand", "PostCommand", 
         DEF_COMBOBOX_POST_CMD, Blt_Offset(ComboBoxStyle, postCmdObjPtr), 
         BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_CUSTOM, "-postcell", "postCell", "PostCell", (char *)NULL, 
+        Blt_Offset(ComboBoxStyle, postPtr), BLT_CONFIG_NULL_OK, &bltCellOption},
     {BLT_CONFIG_RELIEF, "-postedrelief", "postedRelief", "PostedRelief", 
         DEF_COMBOBOX_POSTED_RELIEF, Blt_Offset(ComboBoxStyle, postedRelief), 
         BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_RELIEF, "-relief", "relief", "Relief", DEF_COMBOBOX_RELIEF, 
         Blt_Offset(ComboBoxStyle, relief), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_BACKGROUND, "-selectbackground", "selectBackground", 
-        "Foreground", DEF_SELECT_BG, Blt_Offset(ComboBoxStyle, selectedBg), 0},
+        "Foreground", DEF_SELECT_BG, Blt_Offset(ComboBoxStyle, selectBg), 0},
     {BLT_CONFIG_COLOR, "-selectforeground", "selectForeground", "Background",
-        DEF_SELECT_FG, Blt_Offset(ComboBoxStyle, selectedFg), 0},
+        DEF_SELECT_FG, Blt_Offset(ComboBoxStyle, selectFg), 0},
     {BLT_CONFIG_CUSTOM, "-state", "state", "State", DEF_COMBOBOX_STATE, 
         Blt_Offset(ComboBoxStyle, flags), BLT_CONFIG_DONT_SET_DEFAULT, 
         &stateOption},
     {BLT_CONFIG_CUSTOM, "-text", "text", "Text", DEF_COMBOBOX_TEXT, 
         Blt_Offset(ComboBoxStyle, text), 0, &textOption},
-    {BLT_CONFIG_CUSTOM, "-textvariable", "textVariable", "TextVariable", 
+#ifdef notdef
+    {BLT_CONFIG_OBJ, "-textvariable", "textVariable", "TextVariable", 
         DEF_COMBOBOX_TEXT_VARIABLE, Blt_Offset(ComboBoxStyle, textVarObjPtr), 
-        BLT_CONFIG_NULL_OK, &textVarOption},
+        BLT_CONFIG_NULL_OK},
+#endif
     {BLT_CONFIG_BITMASK, "-underlineactive", "underlineActive", 
         "UnderlineActive", DEF_COMBOBOX_UNDERLINE_ACTIVE, 
         Blt_Offset(ComboBoxStyle, flags), BLT_CONFIG_DONT_SET_DEFAULT, 
@@ -910,6 +706,81 @@ static Blt_ConfigSpec comboBoxStyleSpecs[] =
     {BLT_CONFIG_END, (char *)NULL, (char *)NULL, (char *)NULL,
         (char *)NULL, 0, 0}
 };
+
+/* ImageBoxStyle */
+typedef struct {
+    int refCount;                       /* Usage reference count.  A
+                                         * reference count of zero
+                                         * indicates that the style may be
+                                         * freed. */
+    unsigned int flags;                 /* Bit field containing both the
+                                         * style type and various flags. */
+    const char *name;                   /* Instance name. */
+    CellStyleClass *classPtr;           /* Contains class-specific
+                                         * information such as
+                                         * configuration specifications and
+                                         * configure, draw, layout
+                                         * etc. routines. */
+    Blt_HashEntry *hashPtr;             /* If non-NULL, points to the hash
+                                         * table entry for the style.  A
+                                         * style that's been deleted, but
+                                         * still in use (non-zero reference
+                                         * count) will have no hash table
+                                         * entry. */
+    TreeView *viewPtr;                  
+    Blt_ChainLink link;                 /* If non-NULL, pointer of the
+                                         * style in a list of all newly
+                                         * created styles. */
+    /* General style fields. */
+    Tk_Cursor cursor;                   /* X Cursor */
+    Icon icon;                          /* If non-NULL, is a Tk_Image to be
+                                         * drawn in the cell. */
+    int gap;                            /* # pixels gap between icon and
+                                         * text. */
+    Blt_Font font;
+    XColor *activeFg;                   /* Foreground color of cell when
+                                         * active. */
+    XColor *disabledFg;                  /* Foreground color of cell when
+                                         * disabled. */
+    XColor *highlightFg;                /* Foreground color of cell when
+                                         * highlighted. */
+    XColor *normalFg;                   /* Normal foreground color of
+                                         * cell. */
+    XColor *selectFg;                   /* Foreground color of a selected
+                                         * cell. If non-NULL, overrides
+                                         * default foreground color
+                                         * specification. */
+    Blt_Bg altBg;
+    Blt_Bg activeBg;                    /* Background color of cell when
+                                         * active. */
+    Blt_Bg disabledBg;                  /* Background color of cell when
+                                         * disabled. */
+    Blt_Bg highlightBg;                 /* Background color of cell when
+                                         * highlighted. */
+    Blt_Bg normalBg;                    /* Normal background color of
+                                         * cell. */
+    Blt_Bg selectBg;                    /* Background color of a selected
+                                         * cell.  If non-NULL, overrides
+                                         * the default background * color
+                                         * specification. */
+    GC activeGC;
+    GC disabledGC;
+    GC highlightGC;
+    GC normalGC;
+    GC selectGC;
+    int borderWidth;                    /* Width of outer border
+                                         * surrounding the entire box. */
+    Tk_Justify justify;                 /* Indicates how the text or icon
+                                         * is justified within the
+                                         * column. */
+    int relief, activeRelief;           /* Relief of outer border. */
+    Tcl_Obj *cmdObjPtr;
+
+    /* ImageBox-specific fields */
+    Tcl_Obj *iconMapObjPtr;
+    Tcl_Obj *textMapObjPtr;
+    Blt_Pad padX, padY;
+} ImageBoxStyle;
 
 static Blt_ConfigSpec imageBoxStyleSpecs[] =
 {
@@ -947,7 +818,7 @@ static Blt_ConfigSpec imageBoxStyleSpecs[] =
         Blt_Offset(ImageBoxStyle, disabledBg), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_COLOR, "-disabledforeground", "disabledForeground", 
        "DisabledForeground", DEF_DISABLE_FG, 
-        Blt_Offset(ImageBoxStyle, disableFg), 0},
+        Blt_Offset(ImageBoxStyle, disabledFg), 0},
     {BLT_CONFIG_SYNONYM, "-disabledbg", "disabledBackground"},
     {BLT_CONFIG_SYNONYM, "-disabledfg", "disabledForeground"},
     {BLT_CONFIG_BITMASK, "-edit", "edit", "Edit", DEF_IMAGEBOX_EDITABLE, 
@@ -959,7 +830,7 @@ static Blt_ConfigSpec imageBoxStyleSpecs[] =
     {BLT_CONFIG_COLOR, "-foreground", "foreground", "Foreground", 
         DEF_NORMAL_FG, Blt_Offset(ImageBoxStyle, normalFg), 0},
     {BLT_CONFIG_PIXELS_NNEG, "-gap", "gap", "Gap", DEF_GAP, 
-        Blt_Offset(ImageBoxStyle, gap), BLT_CONFIG_DONT_SET_DEFAULT},
+        Blt_Offset(ImageBoxStyle, gap), 0},
     {BLT_CONFIG_BACKGROUND, "-highlightbackground", "highlightBackground", 
         "HighlightBackground", DEF_HIGHLIGHT_BG, 
         Blt_Offset(ImageBoxStyle, highlightBg), BLT_CONFIG_NULL_OK},
@@ -970,19 +841,25 @@ static Blt_ConfigSpec imageBoxStyleSpecs[] =
         Blt_Offset(ImageBoxStyle, highlightFg), 0},
     {BLT_CONFIG_CUSTOM, "-icon", "icon", "Icon", DEF_ICON, 
         Blt_Offset(ImageBoxStyle, icon), BLT_CONFIG_NULL_OK, &iconOption},
+    {BLT_CONFIG_OBJ, "-iconmap", "iconMap", "IconMap", DEF_ICON_MAP,
+        Blt_Offset(ImageBoxStyle, iconMapObjPtr), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_JUSTIFY, "-justify", "justify", "Justify", DEF_JUSTIFY, 
         Blt_Offset(ImageBoxStyle, justify), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PAD, "-padx", "padX", "PadX", DEF_IMAGEBOX_PADX, 
+       Blt_Offset(ImageBoxStyle, padX), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PAD, "-pady", "padY", "PadY", DEF_IMAGEBOX_PADY, 
+       Blt_Offset(ImageBoxStyle, padY), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_RELIEF, "-relief", "relief", "Relief", DEF_IMAGEBOX_RELIEF, 
         Blt_Offset(ImageBoxStyle, relief), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_BACKGROUND, "-selectbackground", "selectBackground", 
-        "Foreground", DEF_SELECT_BG, Blt_Offset(ImageBoxStyle, selectedBg), 0},
+        "Foreground", DEF_SELECT_BG, Blt_Offset(ImageBoxStyle, selectBg), 0},
     {BLT_CONFIG_COLOR, "-selectforeground", "selectForeground", "Background",
-        DEF_SELECT_FG, Blt_Offset(ImageBoxStyle, selectedFg), 0},
-    {BLT_CONFIG_BITMASK, "-showtext", "showText", "ShowText", 
+        DEF_SELECT_FG, Blt_Offset(ImageBoxStyle, selectFg), 0},
+    {BLT_CONFIG_BITMASK, "-showvalue", "showValue", "ShowValue", 
         DEF_IMAGEBOX_SHOW_TEXT, Blt_Offset(ImageBoxStyle, flags), 
-        BLT_CONFIG_DONT_SET_DEFAULT, (Blt_CustomOption *)SHOW_TEXT},
-    {BLT_CONFIG_SIDE, "-side", "side", "side", DEF_IMAGEBOX_SIDE, 
-        Blt_Offset(ImageBoxStyle, side), BLT_CONFIG_DONT_SET_DEFAULT},
+        BLT_CONFIG_DONT_SET_DEFAULT, (Blt_CustomOption *)SHOW_VALUE},
+    {BLT_CONFIG_OBJ, "-textmap", "textMap", "TextMap", DEF_TEXT_MAP,
+        Blt_Offset(ImageBoxStyle, textMapObjPtr), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_BITMASK, "-underlineactive", "underlineActive", 
         "UnderlineActive", DEF_IMAGEBOX_UNDERLINE_ACTIVE, 
         Blt_Offset(ImageBoxStyle, flags), BLT_CONFIG_DONT_SET_DEFAULT, 
@@ -990,6 +867,326 @@ static Blt_ConfigSpec imageBoxStyleSpecs[] =
     {BLT_CONFIG_END, (char *)NULL, (char *)NULL, (char *)NULL, (char *)NULL, 
         0, 0}
 };
+
+/* 
+ * PushButtonStyle --
+ *
+ *      Treats the cell as a toggle button.
+ *
+ *      Has 1 or 2 images representing on/off images. Set the tree variable
+ *      associated with the cell to on/off value.  The on/off values may be
+ *      specified, but default to 1/0.
+ */
+typedef struct {
+    int refCount;                       /* Usage reference count.  A
+                                         * reference count of zero
+                                         * indicates that the style may be
+                                         * freed. */
+    unsigned int flags;                 /* Bit fields containing various
+                                         * flags. */
+    const char *name;                   /* Instance name. */
+    CellStyleClass *classPtr;           /* Contains class-specific
+                                         * information such as
+                                         * configuration specifications and
+                                         * routines how to configure, draw,
+                                         * layout, etc the cell according
+                                         * to the style. */
+    Blt_HashEntry *hashPtr;             /* If non-NULL, points to the hash
+                                         * table entry for the style.  A
+                                         * style that's been deleted, but
+                                         * still in use (non-zero reference
+                                         * count) will have no hash table
+                                         * entry. */
+    TreeView *viewPtr;                  /* Widget using this style. */
+    Blt_ChainLink link;                 /* If non-NULL, pointer of the
+                                         * style in a list of all newly
+                                         * created styles. */
+    /* General style fields. */
+    Tk_Cursor cursor;                   /* X Cursor */
+    Icon icon;                          /* If non-NULL, is a Tk_Image to be
+                                         * drawn in the cell. */
+    int gap;                            /* # pixels gap between icon and
+                                         * text. */
+    Blt_Font font;
+    XColor *activeFg;                   /* Color of the text when the cell
+                                         * is active. */
+    XColor *disabledFg;                  /* Color of the text when the cell
+                                         * is disabled. */
+    XColor *highlightFg;                /* Color of the text when the cell
+                                         * is highlighted. */
+    XColor *normalFg;                   /* Normal color of the text. */
+    XColor *selectFg;                   /* Color of the text when the cell
+                                         * is selected. */
+    Blt_Bg altBg;                       /* Alternative normal
+                                         * background. */
+    Blt_Bg activeBg;                    /* Background color of the button
+                                         * when the pointer is over it. */
+    Blt_Bg disabledBg;                  /* Background color when the cell
+                                         * is disabled. */
+    Blt_Bg highlightBg;                 /* Background color when the cell
+                                         * is highlighted. */
+    Blt_Bg normalBg;                    /* Normal background color of
+                                         * cell. */
+    Blt_Bg selectBg;                    /* Background color when the cell
+                                         * is selected. */
+    GC activeGC;                        /* Graphics context of active
+                                         * text. */
+    GC disabledGC;                       /* Graphics context of disabled
+                                         * text. */
+    GC highlightGC;                     /* Graphics context of highlighted
+                                         * text. */
+    GC normalGC;                        /* Graphics context of normal
+                                         * text. */
+    GC selectGC;                        /* Graphics context of selected
+                                         * text. */
+    Tk_Justify justify;                 /* Indicates how the text or icon
+                                         * is justified within the
+                                         * column. */
+    int borderWidth;                    /* Width of outer border
+                                         * surrounding the entire box. */
+    int relief, activeRelief;           /* Relief of outer border. */
+    Tcl_Obj *fmtCmdObjPtr;              /* If non-NULL, TCL procedure
+                                         * called to format the style is
+                                         * invoked.*/
+    Tcl_Obj *cmdObjPtr;                 /* If non-NULL, TCL procedure
+                                         * called to format the style is
+                                         * invoked.*/
+    /* PushButton-specific fields. */
+    Blt_Bg onButtonBg;                  /* Background color of the button
+                                         * when the button is on. */
+    Blt_Bg offButtonBg;                 /* Background color of the button
+                                         * when the button is off. */
+    Blt_Bg activeButtonBg;              /* Background color of the button
+                                         * when the point is over the
+                                         * button. */
+    Tk_Image onImage, offImage;
+    Icon onIcon, offIcon;
+    
+    Tcl_Obj *onTextObjPtr;             /* Text string when on. */
+    Tcl_Obj *offTextObjPtr;            /* Text string when off. */
+    Tcl_Obj *onValueObjPtr;             /* If non-NULL, the "on" value
+                                         * that is set to corresponding 
+                                         * tree variable. Defaults to 1.*/
+    Tcl_Obj *offValueObjPtr;            /* If non-NULL, the "off" value
+                                         * that is set to corresponding 
+                                         * tree variable. Defaults to 0.*/
+    Blt_Pad padX, padY;
+    int onRelief, offRelief, activeButtonRelief, postedButtonRelief;
+} PushButtonStyle;
+
+static Blt_ConfigSpec pushButtonStyleSpecs[] =
+{
+    {BLT_CONFIG_BACKGROUND, "-activebackground", "activeBackground", 
+        "ActiveBackground", DEF_ACTIVE_BG,
+        Blt_Offset(PushButtonStyle, activeBg), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_SYNONYM, "-activebg", "activeBackground"}, 
+    {BLT_CONFIG_BITMASK, "-activecolors", "activeColors", "ActiveColors", 
+        DEF_CHECKBOX_ACTIVE_COLORS, Blt_Offset(PushButtonStyle, flags), 
+        BLT_CONFIG_DONT_SET_DEFAULT, (Blt_CustomOption *)ACTIVE_COLORS},
+    {BLT_CONFIG_BACKGROUND, "-activebuttonbackground", "activeButtonBackground", 
+        "ActiveButtonBackground", DEF_PUSHBUTTON_ACTIVE_BUTTON_BG,
+        Blt_Offset(PushButtonStyle, activeButtonBg), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_RELIEF, "-activebuttonrelief", "activeButtonRelief",
+        "ActiveButtonRelief", DEF_PUSHBUTTON_ACTIVE_BUTTON_RELIEF,
+        Blt_Offset(PushButtonStyle, activeButtonRelief),
+        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_SYNONYM, "-activefg", "activeForeground"},
+    {BLT_CONFIG_COLOR, "-activeforeground", "activeForeground", 
+        "ActiveForeground", DEF_ACTIVE_FG, 
+        Blt_Offset(PushButtonStyle, activeFg), 0},
+    {BLT_CONFIG_RELIEF, "-activerelief", "activeRelief", "ActiveRelief", 
+        DEF_PUSHBUTTON_ACTIVE_RELIEF, Blt_Offset(PushButtonStyle, activeRelief),
+        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_SYNONYM, "-altbg", "alternateBackground"},
+    {BLT_CONFIG_BACKGROUND, "-alternatebackground", "alternateBackground", 
+        "Background", DEF_ALT_BG, Blt_Offset(PushButtonStyle, altBg), 
+        BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_BACKGROUND, "-background", "background", "Background",
+        DEF_NORMAL_BG, Blt_Offset(PushButtonStyle, normalBg),
+        BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_SYNONYM, "-bd", "borderWidth"},
+    {BLT_CONFIG_SYNONYM, "-bg", "background"},
+    {BLT_CONFIG_PIXELS_NNEG, "-borderwidth", "borderWidth", "BorderWidth",
+        DEF_CHECKBOX_BORDERWIDTH, Blt_Offset(PushButtonStyle, borderWidth),
+        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_OBJ, "-command", "command", "Command", DEF_CHECKBOX_COMMAND, 
+        Blt_Offset(PushButtonStyle, cmdObjPtr), 0},
+    {BLT_CONFIG_CURSOR, "-cursor", "cursor", "Cursor", DEF_CHECKBOX_CURSOR, 
+        Blt_Offset(PushButtonStyle, cursor), 0},
+    {BLT_CONFIG_BACKGROUND, "-disabledbackground", "disabledBackground",
+        "DisabledBackground", DEF_DISABLE_BG, 
+        Blt_Offset(PushButtonStyle, disabledBg), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_COLOR, "-disabledforeground", "disabledForeground", 
+       "DisabledForeground", DEF_DISABLE_FG, 
+        Blt_Offset(PushButtonStyle, disabledFg), 0},
+    {BLT_CONFIG_SYNONYM, "-disabledbg", "disabledBackground"},
+    {BLT_CONFIG_SYNONYM, "-disabledfg", "disabledForeground"},
+    {BLT_CONFIG_BITMASK, "-edit", "edit", "Edit", DEF_CHECKBOX_EDITABLE, 
+        Blt_Offset(PushButtonStyle, flags), BLT_CONFIG_DONT_SET_DEFAULT,
+        (Blt_CustomOption *)EDITABLE},
+    {BLT_CONFIG_SYNONYM, "-fg", "foreground"},
+    {BLT_CONFIG_FONT, "-font", "font", "Font", DEF_CHECKBOX_FONT, 
+        Blt_Offset(PushButtonStyle, font), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_COLOR, "-foreground", "foreground", "Foreground", 
+        DEF_NORMAL_FG, Blt_Offset(PushButtonStyle, normalFg), 0},
+    {BLT_CONFIG_PIXELS_NNEG, "-gap", "gap", "Gap", DEF_GAP, 
+        Blt_Offset(PushButtonStyle, gap), 0},
+    {BLT_CONFIG_BACKGROUND, "-highlightbackground", "highlightBackground",
+        "HighlightBackground", DEF_HIGHLIGHT_BG, 
+        Blt_Offset(PushButtonStyle, highlightBg), BLT_CONFIG_COLOR_ONLY},
+    {BLT_CONFIG_COLOR, "-highlightforeground", "highlightForeground", 
+        "HighlightForeground", DEF_HIGHLIGHT_FG, 
+         Blt_Offset(PushButtonStyle, highlightFg), 0},
+    {BLT_CONFIG_SYNONYM, "-highlightbg", "highlightBackground"},
+    {BLT_CONFIG_SYNONYM, "-highlightfg", "highlightForeground"},
+    {BLT_CONFIG_CUSTOM, "-icon", "icon", "Icon", (char *)NULL, 
+        Blt_Offset(PushButtonStyle, icon), BLT_CONFIG_NULL_OK, &iconOption},
+    {BLT_CONFIG_CUSTOM, "-onicon", "onIcon", "OnIcon", DEF_ON_ICON,
+        Blt_Offset(PushButtonStyle, onIcon), BLT_CONFIG_NULL_OK, &iconOption},
+    {BLT_CONFIG_JUSTIFY, "-justify", "justify", "Justify", DEF_JUSTIFY, 
+        Blt_Offset(PushButtonStyle, justify), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_BACKGROUND, "-offbackground", "offBackground", "OffBackground",
+        DEF_PUSHBUTTON_OFF_BUTTON_BG, Blt_Offset(PushButtonStyle, offButtonBg),
+        BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_CUSTOM, "-officon", "offIcon", "OffIcon", DEF_OFF_ICON,
+        Blt_Offset(PushButtonStyle, offIcon), BLT_CONFIG_NULL_OK, &iconOption},
+    {BLT_CONFIG_CUSTOM, "-offimage", "offImage", "OffImage", (char *)NULL, 
+        Blt_Offset(PushButtonStyle, offImage), BLT_CONFIG_NULL_OK,
+        &pushButtonImageOption},
+    {BLT_CONFIG_RELIEF, "-offrelief", "offRelief", "OffRelief",
+        DEF_PUSHBUTTON_ON_RELIEF, Blt_Offset(PushButtonStyle, offRelief), 
+        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_OBJ, "-offtext", "offText", "OffText", (char *)NULL, 
+       Blt_Offset(PushButtonStyle, offTextObjPtr), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_OBJ, "-offvalue", "offValue", "OffValue", (char *)NULL, 
+       Blt_Offset(PushButtonStyle, offValueObjPtr), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_BACKGROUND, "-onbackground", "onBackground", "OnBackground",
+        DEF_PUSHBUTTON_ON_BUTTON_BG, Blt_Offset(PushButtonStyle, onButtonBg), 0},
+    {BLT_CONFIG_CUSTOM, "-onimage", "onImage", "OnImage", (char *)NULL, 
+        Blt_Offset(PushButtonStyle, onImage), BLT_CONFIG_NULL_OK,
+        &pushButtonImageOption},
+    {BLT_CONFIG_RELIEF, "-onrelief", "onRelief", "OnRelief",
+        DEF_PUSHBUTTON_ON_RELIEF, Blt_Offset(PushButtonStyle, onRelief), 
+        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_OBJ, "-ontext", "onText", "OnText", (char *)NULL, 
+       Blt_Offset(PushButtonStyle, onTextObjPtr), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_OBJ, "-onvalue", "onValue", "OnValue", (char *)NULL, 
+       Blt_Offset(PushButtonStyle, onValueObjPtr), BLT_CONFIG_NULL_OK},
+    {BLT_CONFIG_PAD, "-padx", "padX", "PadX", DEF_PUSHBUTTON_PADX, 
+       Blt_Offset(PushButtonStyle, padX), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PAD, "-pady", "padY", "PadY", DEF_PUSHBUTTON_PADY, 
+       Blt_Offset(PushButtonStyle, padY), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_RELIEF, "-postedbuttondrelief", "postedButtonRelief",
+        "PostedButtonRelief", DEF_PUSHBUTTON_POSTED_BUTTON_RELIEF,
+        Blt_Offset(PushButtonStyle, postedButtonRelief),
+        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_RELIEF, "-relief", "relief", "Relief", DEF_CHECKBOX_RELIEF, 
+        Blt_Offset(PushButtonStyle, relief), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_BACKGROUND, "-selectbackground", "selectBackground", 
+        "Foreground", DEF_SELECT_BG, Blt_Offset(PushButtonStyle, selectBg), 0},
+    {BLT_CONFIG_COLOR, "-selectforeground", "selectForeground", "Background",
+        DEF_SELECT_FG, Blt_Offset(PushButtonStyle, selectFg), 0},
+    {BLT_CONFIG_BITMASK, "-showvalue", "showValue", "ShowValue",
+        DEF_CHECKBOX_SHOWVALUE, Blt_Offset(PushButtonStyle, flags), 
+        BLT_CONFIG_DONT_SET_DEFAULT, (Blt_CustomOption *)SHOW_VALUE},    
+    {BLT_CONFIG_BITMASK, "-underlineactive", "underlineActive", 
+        "UnderlineActive", DEF_CHECKBOX_UNDERLINE_ACTIVE, 
+        Blt_Offset(PushButtonStyle, flags), BLT_CONFIG_DONT_SET_DEFAULT, 
+        (Blt_CustomOption *)UNDERLINE_ACTIVE},
+    {BLT_CONFIG_END, (char *)NULL, (char *)NULL, (char *)NULL,
+        (char *)NULL, 0, 0}
+};
+
+/* Radiobutton Style */
+typedef struct {
+    int refCount;                       /* Usage reference count.  A
+                                         * reference count of zero
+                                         * indicates that the style may be
+                                         * freed. */
+    unsigned int flags;                 /* Bit field containing both the
+                                         * style type and various flags. */
+    const char *name;                   /* Instance name. */
+    CellStyleClass *classPtr;           /* Contains class-specific
+                                         * information such as
+                                         * configuration specifications and
+                                         * configure, draw, layout
+                                         * etc. routines. */
+    Blt_HashEntry *hashPtr;             /* If non-NULL, points to the hash
+                                         * table entry for the style.  A
+                                         * style that's been deleted, but
+                                         * still in use (non-zero reference
+                                         * count) will have no hash table
+                                         * entry. */
+    TreeView *viewPtr;                  
+    Blt_ChainLink link;                 /* If non-NULL, pointer of the
+                                         * style in a list of all newly
+                                         * created styles. */
+    /* General style fields. */
+    Tk_Cursor cursor;                   /* X Cursor */
+    Icon icon;                          /* If non-NULL, is a Tk_Image to be
+                                         * drawn in the cell. */
+    int gap;                            /* # pixels gap between icon and
+                                         * text. */
+    Blt_Font font;
+    XColor *activeFg;                   /* Foreground color of cell when
+                                         * active. */
+    XColor *disabledFg;                  /* Foreground color of cell when
+                                         * disabled. */
+    XColor *highlightFg;                /* Foreground color of cell when
+                                         * highlighted. */
+    XColor *normalFg;                   /* Normal foreground color of
+                                         * cell. */
+    XColor *selectFg;                   /* Foreground color of a selected
+                                         * cell. If non-NULL, overrides
+                                         * default foreground color
+                                         * specification. */
+    Blt_Bg altBg;
+    Blt_Bg activeBg;                    /* Background color of cell when
+                                         * active. */
+    Blt_Bg disabledBg;                  /* Background color of cell when
+                                         * disabled. */
+    Blt_Bg highlightBg;                 /* Background color of cell when
+                                         * highlighted. */
+    Blt_Bg normalBg;                    /* Normal background color of
+                                         * cell. */
+    Blt_Bg selectBg;                    /* Background color of a selected
+                                         * cell.  If non-NULL, overrides
+                                         * the default background * color
+                                         * specification. */
+    GC activeGC;
+    GC disabledGC;
+    GC highlightGC;
+    GC normalGC;
+    GC selectGC;
+    Tk_Justify justify;                 /* Indicates how the text or icon
+                                         * is justified within the
+                                         * column. */
+    int borderWidth;                    /* Width of outer border
+                                         * surrounding the entire box. */
+    int relief, activeRelief;           /* Relief of outer border. */
+    Tcl_Obj *fmtCmdObjPtr;              /* If non-NULL, TCL procedure
+                                         * called to format the style is
+                                         * invoked.*/
+    Tcl_Obj *cmdObjPtr;
+
+    /* Radiobutton specific fields. */
+    Tcl_Obj *iconMapObjPtr;
+    Tcl_Obj *textMapObjPtr;
+    int size;                           /* Size of the radiobutton. */
+    Tcl_Obj *varObjPtr;                 /* Name of a TCL variable containing
+                                         * the on-string. */
+    Tcl_Obj *onValueObjPtr;            /* Name of a TCL variable containing
+                                         * the on-string. */
+    int lineWidth;                      /* Linewidth of the surrounding
+                                         * box. */
+    XColor *boxColor;                   /* Rectangle (box) color (grey). */
+    XColor *fillColor;                  /* Fill color (white) */
+    XColor *checkColor;                 /* Check color (red). */
+
+    int state;
+
+    Blt_Painter painter;
+} RadioButtonStyle;
 
 static Blt_ConfigSpec radioButtonStyleSpecs[] =
 {
@@ -1031,7 +1228,7 @@ static Blt_ConfigSpec radioButtonStyleSpecs[] =
         Blt_Offset(RadioButtonStyle, disabledBg), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_COLOR, "-disabledforeground", "disabledForeground", 
        "DisabledForeground", DEF_DISABLE_FG, 
-        Blt_Offset(RadioButtonStyle, disableFg), 0},
+        Blt_Offset(RadioButtonStyle, disabledFg), 0},
     {BLT_CONFIG_SYNONYM, "-disabledbg", "disabledBackground"},
     {BLT_CONFIG_SYNONYM, "-disabledfg", "disabledForeground"},
     {BLT_CONFIG_BITMASK, "-edit", "edit", "Edit", DEF_RADIOBUTTON_EDITABLE, 
@@ -1042,8 +1239,8 @@ static Blt_ConfigSpec radioButtonStyleSpecs[] =
         Blt_Offset(RadioButtonStyle, font), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_COLOR, "-foreground", "foreground", "Foreground", 
         DEF_NORMAL_FG, Blt_Offset(RadioButtonStyle, normalFg), 0},
-    {BLT_CONFIG_PIXELS_NNEG, "-gap", "gap", "Gap", DEF_RADIOBUTTON_GAP, 
-        Blt_Offset(RadioButtonStyle, gap), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PIXELS_NNEG, "-gap", "gap", "Gap", DEF_GAP, 
+        Blt_Offset(RadioButtonStyle, gap), 0},
     {BLT_CONFIG_BACKGROUND, "-highlightbackground", "highlightBackground",
         "HighlightBackground", DEF_HIGHLIGHT_BG, 
         Blt_Offset(RadioButtonStyle, highlightBg), BLT_CONFIG_COLOR_ONLY},
@@ -1054,8 +1251,8 @@ static Blt_ConfigSpec radioButtonStyleSpecs[] =
     {BLT_CONFIG_SYNONYM, "-highlightfg", "highlightForeground"},
     {BLT_CONFIG_CUSTOM, "-icon", "icon", "Icon", (char *)NULL, 
         Blt_Offset(RadioButtonStyle, icon), BLT_CONFIG_NULL_OK, &iconOption},
-    {BLT_CONFIG_STRING, "-key", "key", "key", (char *)NULL, 
-        Blt_Offset(RadioButtonStyle, key), BLT_CONFIG_NULL_OK, 0},
+    {BLT_CONFIG_OBJ, "-iconmap", "iconMap", "IconMap", DEF_ICON_MAP,
+        Blt_Offset(RadioButtonStyle, iconMapObjPtr), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_JUSTIFY, "-justify", "justify", "Justify", DEF_JUSTIFY, 
         Blt_Offset(RadioButtonStyle, justify), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_PIXELS_NNEG, "-linewidth", "lineWidth", "LineWidth",
@@ -1069,23 +1266,21 @@ static Blt_ConfigSpec radioButtonStyleSpecs[] =
         BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_COLOR, "-fillcolor", "fillColor", "FillColor", 
         DEF_RADIOBUTTON_FILL_COLOR, Blt_Offset(RadioButtonStyle, fillColor), 0},
-    {BLT_CONFIG_STRING, "-key", "key", "key", (char *)NULL, 
-        Blt_Offset(RadioButtonStyle, key), BLT_CONFIG_NULL_OK, 0},
-    {BLT_CONFIG_OBJ, "-offvalue", "offValue", "OffValue", 
-        DEF_RADIOBUTTON_OFFVALUE, Blt_Offset(RadioButtonStyle, offValueObjPtr),
-        0},
-    {BLT_CONFIG_OBJ, "-onvalue", "onValue", "OnValue", DEF_RADIOBUTTON_ONVALUE,
-        Blt_Offset(RadioButtonStyle, onValueObjPtr), 0},
+    {BLT_CONFIG_CUSTOM, "-variable", "variable", "Variable", 
+        DEF_RADIOBUTTON_VARIABLE, Blt_Offset(RadioButtonStyle, varObjPtr),
+        BLT_CONFIG_NULL_OK, &radioButtonVarOption},
     {BLT_CONFIG_RELIEF, "-relief", "relief", "Relief", DEF_RADIOBUTTON_RELIEF, 
         Blt_Offset(RadioButtonStyle, relief), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_BACKGROUND, "-selectbackground", "selectBackground", 
-        "Foreground", DEF_SELECT_BG, Blt_Offset(RadioButtonStyle, selectedBg), 
+        "Foreground", DEF_SELECT_BG, Blt_Offset(RadioButtonStyle, selectBg), 
         0},
     {BLT_CONFIG_COLOR, "-selectforeground", "selectForeground", "Background",
-        DEF_SELECT_FG, Blt_Offset(RadioButtonStyle, selectedFg), 0},
+        DEF_SELECT_FG, Blt_Offset(RadioButtonStyle, selectFg), 0},
     {BLT_CONFIG_BITMASK, "-showvalue", "showValue", "ShowValue",
         DEF_RADIOBUTTON_SHOWVALUE, Blt_Offset(RadioButtonStyle, flags), 
         BLT_CONFIG_DONT_SET_DEFAULT, (Blt_CustomOption *)SHOW_VALUE},    
+    {BLT_CONFIG_OBJ, "-textmap", "textMap", "TextMap", DEF_TEXT_MAP,
+        Blt_Offset(RadioButtonStyle, textMapObjPtr), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_BITMASK, "-underlineactive", "underlineActive", 
         "UnderlineActive", DEF_RADIOBUTTON_UNDERLINE_ACTIVE, 
         Blt_Offset(RadioButtonStyle, flags), BLT_CONFIG_DONT_SET_DEFAULT, 
@@ -1093,6 +1288,102 @@ static Blt_ConfigSpec radioButtonStyleSpecs[] =
     {BLT_CONFIG_END, (char *)NULL, (char *)NULL, (char *)NULL,
         (char *)NULL, 0, 0}
 };
+
+/* 
+ * TextBoxStyle --
+ *
+ *      Treats the cell as a plain text box that can be edited (via a popup
+ *      text editor widget).  The text box consists of an option icon, and
+ *      a text string.  The icon may be to the left or right of the text.
+ */
+typedef struct {
+    int refCount;                       /* Usage reference count.  A
+                                         * reference count of zero
+                                         * indicates that the style is no
+                                         * longer used and may be freed. */
+    unsigned int flags;                 /* Bit fields containing various
+                                         * flags. */
+    const char *name;                   /* Instance name. */
+    CellStyleClass *classPtr;           /* Contains class-specific
+                                         * information such as
+                                         * configuration specifications and
+                                         * routines how to configure, draw,
+                                         * layout, etc the cell according
+                                         * to the style. */
+    Blt_HashEntry *hashPtr;             /* If non-NULL, points to the hash
+                                         * table entry for the style.  A
+                                         * style that's been deleted, but
+                                         * still in use (non-zero reference
+                                         * count) will have no hash table
+                                         * entry. */
+    TreeView *viewPtr;                  /* Treeview widget containing this 
+                                         * style. */
+    Blt_ChainLink link;                 /* If non-NULL, pointer of the
+                                         * style in a list of all newly
+                                         * created styles. */
+    /* General style fields. */
+    Tk_Cursor cursor;                   /* X Cursor */
+    Icon icon;                          /* If non-NULL, is a Tk_Image to be
+                                         * drawn in the cell. */
+    int gap;                            /* # pixels gap between icon and
+                                         * text. */
+    Blt_Font font;
+    XColor *activeFg;                   /* Foreground color of cell when
+                                         * active. */
+    XColor *disabledFg;                  /* Foreground color of cell when
+                                         * disabled. */
+    XColor *highlightFg;                /* Foreground color of cell when
+                                         * highlighted. */
+    XColor *normalFg;                   /* Normal foreground color of
+                                         * cell. */
+    XColor *selectFg;                   /* Foreground color of a selected
+                                         * cell. If non-NULL, overrides
+                                         * default foreground color
+                                         * specification. */
+    Blt_Bg altBg;                       /* Alternative normal
+                                         * background. */
+    Blt_Bg activeBg;                    /* Background color of cell when
+                                         * active. */
+    Blt_Bg disabledBg;                  /* Background color of cell when
+                                         * disabled. */
+    Blt_Bg highlightBg;                 /* Background color of cell when
+                                         * highlighted. */
+    Blt_Bg normalBg;                    /* Normal background color of
+                                         * cell. */
+    Blt_Bg selectBg;                    /* Background color of a selected
+                                         * cell.  If non-NULL, overrides
+                                         * the default background * color
+                                         * specification. */
+    GC activeGC;                        /* Graphics context of active
+                                         * text. */
+    GC disabledGC;                      /* Graphics context of disabled
+                                         * text. */
+    GC highlightGC;                     /* Graphics context of highlighted
+                                         * text. */
+    GC normalGC;                        /* Graphics context of normal
+                                         * text. */
+    GC selectGC;                        /* Graphics context of selected
+                                         * text. */
+    Tk_Justify justify;                 /* Indicates how the text or icon
+                                         * is justified within the
+                                         * column. */
+    int borderWidth;                    /* Width of outer border
+                                         * surrounding the entire box. */
+    int relief, activeRelief;           /* Relief of outer border. */
+    Tcl_Obj *fmtCmdObjPtr;              /* If non-NULL, TCL procedure
+                                         * called to format the style is
+                                         * invoked.*/
+    Tcl_Obj *cmdObjPtr;
+
+    /* TextBox-specific fields */
+    Tcl_Obj *iconMapObjPtr;
+    Tcl_Obj *textMapObjPtr;
+    Tcl_Obj *editorObjPtr;             /* If non-NULL, TCL procedure
+                                         * called to allow the user to edit
+                                         * the text string. */
+    int side;                           /* Position of the text in relation to
+                                         * the icon.  */
+} TextBoxStyle;
 
 static Blt_ConfigSpec textBoxStyleSpecs[] =
 {
@@ -1131,7 +1422,7 @@ static Blt_ConfigSpec textBoxStyleSpecs[] =
         Blt_Offset(TextBoxStyle, disabledBg), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_COLOR, "-disabledforeground", "disabledForeground", 
        "DisabledForeground", DEF_DISABLE_FG, 
-        Blt_Offset(TextBoxStyle, disableFg), 0},
+        Blt_Offset(TextBoxStyle, disabledFg), 0},
     {BLT_CONFIG_SYNONYM, "-disabledbg", "disabledBackground"},
     {BLT_CONFIG_SYNONYM, "-disabledfg", "disabledForeground"},
     {BLT_CONFIG_BITMASK, "-edit", "edit", "Edit", DEF_TEXTBOX_EDITABLE, 
@@ -1145,7 +1436,7 @@ static Blt_ConfigSpec textBoxStyleSpecs[] =
     {BLT_CONFIG_COLOR, "-foreground", "foreground", "Foreground", 
         DEF_NORMAL_FG, Blt_Offset(TextBoxStyle, normalFg), 0},
     {BLT_CONFIG_PIXELS_NNEG, "-gap", "gap", "Gap", DEF_GAP, 
-        Blt_Offset(TextBoxStyle, gap), BLT_CONFIG_DONT_SET_DEFAULT},
+        Blt_Offset(TextBoxStyle, gap), 0},
     {BLT_CONFIG_BACKGROUND, "-highlightbackground", "highlightBackground",
         "HighlightBackground", DEF_HIGHLIGHT_BG, 
         Blt_Offset(TextBoxStyle, highlightBg), BLT_CONFIG_COLOR_ONLY},
@@ -1156,18 +1447,20 @@ static Blt_ConfigSpec textBoxStyleSpecs[] =
         Blt_Offset(TextBoxStyle, highlightFg), 0},
     {BLT_CONFIG_CUSTOM, "-icon", "icon", "Icon", (char *)NULL, 
         Blt_Offset(TextBoxStyle, icon), BLT_CONFIG_NULL_OK, &iconOption},
-    {BLT_CONFIG_STRING, "-key", "key", "key",   (char *)NULL, 
-        Blt_Offset(TextBoxStyle, key), BLT_CONFIG_NULL_OK, 0},
+    {BLT_CONFIG_OBJ, "-iconmap", "iconMap", "IconMap", DEF_ICON_MAP,
+        Blt_Offset(TextBoxStyle, iconMapObjPtr), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_JUSTIFY, "-justify", "justify", "Justify", DEF_JUSTIFY, 
         Blt_Offset(TextBoxStyle, justify), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_RELIEF, "-relief", "relief", "Relief", DEF_TEXTBOX_RELIEF, 
         Blt_Offset(TextBoxStyle, relief), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_BACKGROUND, "-selectbackground", "selectBackground", 
-        "Foreground", DEF_SELECT_BG, Blt_Offset(TextBoxStyle, selectedBg), 0},
+        "Foreground", DEF_SELECT_BG, Blt_Offset(TextBoxStyle, selectBg), 0},
     {BLT_CONFIG_COLOR, "-selectforeground", "selectForeground", "Background",
-        DEF_SELECT_FG, Blt_Offset(TextBoxStyle, selectedFg), 0},
+        DEF_SELECT_FG, Blt_Offset(TextBoxStyle, selectFg), 0},
     {BLT_CONFIG_SIDE, "-side", "side", "side", DEF_TEXTBOX_SIDE, 
         Blt_Offset(TextBoxStyle, side), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_OBJ, "-textmap", "textMap", "TextMap", DEF_TEXT_MAP,
+        Blt_Offset(TextBoxStyle, textMapObjPtr), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_BITMASK, "-underlineactive", "underlineActive", 
         "UnderlineActive", DEF_TEXTBOX_UNDERLINE_ACTIVE, 
         Blt_Offset(TextBoxStyle, flags), BLT_CONFIG_DONT_SET_DEFAULT, 
@@ -1176,29 +1469,105 @@ static Blt_ConfigSpec textBoxStyleSpecs[] =
         0, 0}
 };
 
-static CellStyleConfigureProc CheckBoxStyleConfigureProc;
-static CellStyleConfigureProc ComboBoxStyleConfigureProc;
-static CellStyleConfigureProc ImageBoxStyleConfigureProc;
-static CellStyleConfigureProc RadioButtonStyleConfigureProc;
 static CellStyleConfigureProc TextBoxStyleConfigureProc;
-static CellStyleDrawProc CheckBoxStyleDrawProc;
-static CellStyleDrawProc ComboBoxStyleDrawProc;
-static CellStyleDrawProc ImageBoxStyleDrawProc;
-static CellStyleDrawProc RadioButtonStyleDrawProc;
-static CellStyleDrawProc TextBoxStyleDrawProc;
-static CellStyleFreeProc CheckBoxStyleFreeProc;
-static CellStyleFreeProc ComboBoxStyleFreeProc;
-static CellStyleFreeProc ImageBoxStyleFreeProc;
-static CellStyleFreeProc RadioButtonStyleFreeProc;
-static CellStyleFreeProc TextBoxStyleFreeProc;
-static CellStyleGeometryProc CheckBoxStyleGeometryProc;
-static CellStyleGeometryProc ComboBoxStyleGeometryProc;
-static CellStyleGeometryProc ImageBoxStyleGeometryProc;
-static CellStyleGeometryProc RadioButtonStyleGeometryProc;
 static CellStyleGeometryProc TextBoxStyleGeometryProc;
+static CellStyleDrawProc TextBoxStyleDrawProc;
+static CellStyleFreeProc TextBoxStyleFreeProc;
+
+static CellStyleClass textBoxStyleClass = {
+    "textbox",
+    "TextBoxStyle",
+    textBoxStyleSpecs,
+    TextBoxStyleConfigureProc,
+    TextBoxStyleGeometryProc,
+    TextBoxStyleDrawProc,
+    NULL,                               /* identProc */
+    TextBoxStyleFreeProc,
+};
+
+static CellStyleConfigureProc CheckBoxStyleConfigureProc;
+static CellStyleGeometryProc CheckBoxStyleGeometryProc;
+static CellStyleDrawProc CheckBoxStyleDrawProc;
 static CellStyleIdentifyProc CheckBoxStyleIdentifyProc;
+static CellStyleFreeProc CheckBoxStyleFreeProc;
+
+static CellStyleClass checkBoxStyleClass = {
+    "checkbox",
+    "CheckBoxStyle",
+    checkBoxStyleSpecs,
+    CheckBoxStyleConfigureProc,
+    CheckBoxStyleGeometryProc,
+    CheckBoxStyleDrawProc,
+    CheckBoxStyleIdentifyProc,          
+    CheckBoxStyleFreeProc,
+};
+
+static CellStyleConfigureProc ComboBoxStyleConfigureProc;
+static CellStyleGeometryProc ComboBoxStyleGeometryProc;
+static CellStyleDrawProc ComboBoxStyleDrawProc;
 static CellStyleIdentifyProc ComboBoxStyleIdentifyProc;
+static CellStyleFreeProc ComboBoxStyleFreeProc;
+
+static CellStyleClass comboBoxClass = {
+    "combobox", 
+    "ComboBoxStyle", 
+    comboBoxStyleSpecs,
+    ComboBoxStyleConfigureProc,
+    ComboBoxStyleGeometryProc,
+    ComboBoxStyleDrawProc,
+    ComboBoxStyleIdentifyProc,          
+    ComboBoxStyleFreeProc,
+};
+
+static CellStyleConfigureProc ImageBoxStyleConfigureProc;
+static CellStyleDrawProc ImageBoxStyleDrawProc;
+static CellStyleGeometryProc ImageBoxStyleGeometryProc;
+static CellStyleFreeProc ImageBoxStyleFreeProc;
+
+static CellStyleClass imageBoxStyleClass = {
+    "imagebox",
+    "ImageBoxStyle",
+    imageBoxStyleSpecs,
+    ImageBoxStyleConfigureProc,
+    ImageBoxStyleGeometryProc,
+    ImageBoxStyleDrawProc,
+    NULL,                               /* identProc */
+    ImageBoxStyleFreeProc,
+};
+
+static CellStyleConfigureProc PushButtonStyleConfigureProc;
+static CellStyleGeometryProc PushButtonStyleGeometryProc;
+static CellStyleDrawProc PushButtonStyleDrawProc;
+static CellStyleIdentifyProc PushButtonStyleIdentifyProc;
+static CellStyleFreeProc PushButtonStyleFreeProc;
+
+static CellStyleClass pushButtonStyleClass = {
+    "pushbutton",
+    "PushButtonStyle",
+    pushButtonStyleSpecs,
+    PushButtonStyleConfigureProc,
+    PushButtonStyleGeometryProc,
+    PushButtonStyleDrawProc,
+    PushButtonStyleIdentifyProc,          
+    PushButtonStyleFreeProc,
+};
+
+static CellStyleConfigureProc RadioButtonStyleConfigureProc;
+static CellStyleGeometryProc RadioButtonStyleGeometryProc;
+static CellStyleDrawProc RadioButtonStyleDrawProc;
 static CellStyleIdentifyProc RadioButtonStyleIdentifyProc;
+static CellStyleFreeProc RadioButtonStyleFreeProc;
+
+static CellStyleClass radioButtonStyleClass = {
+    "radiobutton",
+    "RadioButtonStyle",
+    radioButtonStyleSpecs,
+    RadioButtonStyleConfigureProc,
+    RadioButtonStyleGeometryProc,
+    RadioButtonStyleDrawProc,
+    RadioButtonStyleIdentifyProc,          
+    RadioButtonStyleFreeProc,
+};
 
 static int
 RowSelected(Entry *entryPtr)
@@ -1264,129 +1633,20 @@ PropagateStyleChanges(CellStyle *cellStylePtr)
     }
 }
             
-static Tcl_Obj *
-FormatCell(CellStyle *stylePtr, Cell *cellPtr)
-{
-    Column *colPtr;
-    Tcl_Obj *valueObjPtr, *fmtCmdObjPtr;
-    Entry *rowPtr;
-
-    if (cellPtr->dataObjPtr != NULL) {
-        Tcl_DecrRefCount(cellPtr->dataObjPtr);
-        cellPtr->dataObjPtr = NULL;
-    }
-    if (cellPtr->tkImage != NULL) {
-        Tk_FreeImage(cellPtr->tkImage);
-        cellPtr->tkImage = NULL;
-    }
-    colPtr = cellPtr->colPtr;
-    rowPtr = cellPtr->entryPtr;
-    if (GetData(rowPtr, colPtr->key, &valueObjPtr) != TCL_OK) {
-        return NULL;                            /* No data ??? */
-    }
-    if (valueObjPtr == NULL) {
-        return NULL;
-    }
-    if (stylePtr->fmtCmdObjPtr != NULL) {
-        fmtCmdObjPtr = stylePtr->fmtCmdObjPtr;
-    } else if (colPtr->fmtCmdObjPtr != NULL) {
-        fmtCmdObjPtr = colPtr->fmtCmdObjPtr;
-    } else {
-        fmtCmdObjPtr = NULL;
-    }
-    if (fmtCmdObjPtr != NULL) {
-        Tcl_Interp *interp = rowPtr->viewPtr->interp;
-        Tcl_Obj *fmtCmdObjPtr, *objPtr;
-        int result;
-        
-        fmtCmdObjPtr = Tcl_DuplicateObj(colPtr->fmtCmdObjPtr);
-        objPtr = Tcl_NewLongObj(Blt_Tree_NodeId(rowPtr->node));
-        /* Add the node Id */
-        Tcl_ListObjAppendElement(interp, fmtCmdObjPtr, objPtr);
-        /* And the cell value. */
-        Tcl_ListObjAppendElement(interp, fmtCmdObjPtr, valueObjPtr);
-        Tcl_IncrRefCount(fmtCmdObjPtr);
-        result = Tcl_EvalObjEx(interp, fmtCmdObjPtr, TCL_EVAL_GLOBAL);
-        Tcl_DecrRefCount(fmtCmdObjPtr);
-        if (result != TCL_OK) {
-            Tcl_BackgroundError(interp);
-            return NULL;
-        }
-        objPtr = Tcl_GetObjResult(interp);
-        /* Need to make a copy of the result. */
-        Tcl_IncrRefCount(objPtr);
-        cellPtr->dataObjPtr = objPtr;
-        return objPtr;
-    } else {
-        Tcl_IncrRefCount(valueObjPtr);
-        cellPtr->dataObjPtr = valueObjPtr;
-        return valueObjPtr;
-    }
-    return NULL;
-}
-
-static int
-UpdateTextVariable(Tcl_Interp *interp, ComboBoxStyle *stylePtr) 
-{
-    TreeView *viewPtr;
-
-    viewPtr = stylePtr->viewPtr;
-    if (viewPtr->postPtr != NULL) {
-        Tcl_Obj *resultObjPtr, *objPtr;
-
-        objPtr = FormatCell((CellStyle *)stylePtr, viewPtr->postPtr);
-        Tcl_IncrRefCount(objPtr);
-        resultObjPtr = Tcl_ObjSetVar2(interp, stylePtr->textVarObjPtr, NULL, 
-                objPtr, TCL_GLOBAL_ONLY | TCL_LEAVE_ERR_MSG);
-        Tcl_DecrRefCount(objPtr);
-        if (resultObjPtr == NULL) {
-            return TCL_ERROR;
-        }
-    }
-    return TCL_OK;
-}
-
-static int
-UpdateIconVariable(Tcl_Interp *interp, ComboBoxStyle *stylePtr) 
-{
-    Tcl_Obj *resultObjPtr, *objPtr;
-    
-    if (stylePtr->icon != NULL) {
-        objPtr = Tcl_NewStringObj(IconName(stylePtr->icon), -1);
-    } else {
-        objPtr = Tcl_NewStringObj("", -1);
-    }
-    Tcl_IncrRefCount(objPtr);
-    resultObjPtr = Tcl_ObjSetVar2(interp, stylePtr->iconVarObjPtr, NULL, 
-        objPtr, TCL_GLOBAL_ONLY | TCL_LEAVE_ERR_MSG);
-    Tcl_DecrRefCount(objPtr);
-    if (resultObjPtr == NULL) {
-        return TCL_ERROR;
-    }
-    return TCL_OK;
-}
-
 static void
-SetTextFromObj(ComboBoxStyle *stylePtr, Tcl_Obj *objPtr) 
+FreeIcon(Icon icon)
 {
-    Cell *cellPtr;
-    Column *colPtr;
-    Entry *rowPtr;
-    TreeView *viewPtr = stylePtr->viewPtr;
+    struct _Icon *iconPtr = icon;
 
-    cellPtr = viewPtr->activeCellPtr;
-    if (cellPtr == NULL) {
-        return;                         /* No cell is active. */
+    iconPtr->refCount--;
+    if (iconPtr->refCount == 0) {
+        TreeView *viewPtr;
+
+        viewPtr = iconPtr->viewPtr;
+        Blt_DeleteHashEntry(&viewPtr->iconTable, iconPtr->hashPtr);
+        Tk_FreeImage(iconPtr->tkImage);
+        Blt_Free(iconPtr);
     }
-    rowPtr = cellPtr->entryPtr;
-    colPtr = cellPtr->colPtr;
-    Blt_Tree_SetScalarVariableByUid(viewPtr->interp, viewPtr->tree, rowPtr->node,
-        colPtr->key, objPtr);
-    cellPtr->flags |= GEOMETRY;
-    colPtr->flags  |= GEOMETRY;
-    rowPtr->flags |= GEOMETRY;
-    stylePtr->viewPtr->flags |= GEOMETRY;
-    Blt_TreeView_EventuallyRedraw(viewPtr);
 }
 
 /*
@@ -1450,6 +1710,225 @@ GetIcon(CellStyle *stylePtr, const char *iconName)
     return iconPtr;
 }
 
+static Tcl_Obj *
+FormatCell(CellStyle *stylePtr, Cell *cellPtr)
+{
+    Column *colPtr;
+    Tcl_Obj *valueObjPtr, *fmtCmdObjPtr;
+    Entry *rowPtr;
+
+    if (cellPtr->textObjPtr != NULL) {
+        Tcl_DecrRefCount(cellPtr->textObjPtr);
+        cellPtr->textObjPtr = NULL;
+    }
+#ifdef notdef
+    if (cellPtr->icon != NULL) {
+        FreeIcon(cellPtr->icon);
+        cellPtr->icon = NULL;
+    }
+#endif
+    colPtr = cellPtr->colPtr;
+    rowPtr = cellPtr->entryPtr;
+    if (GetData(rowPtr, colPtr->key, &valueObjPtr) != TCL_OK) {
+        return NULL;                            /* No data ??? */
+    }
+    if (valueObjPtr == NULL) {
+        return NULL;
+    }
+    if (stylePtr->fmtCmdObjPtr != NULL) {
+        fmtCmdObjPtr = stylePtr->fmtCmdObjPtr;
+    } else if (colPtr->fmtCmdObjPtr != NULL) {
+        fmtCmdObjPtr = colPtr->fmtCmdObjPtr;
+    } else {
+        fmtCmdObjPtr = NULL;
+    }
+    if (fmtCmdObjPtr != NULL) {
+        Tcl_Interp *interp = rowPtr->viewPtr->interp;
+        Tcl_Obj *fmtCmdObjPtr, *objPtr;
+        int result;
+        
+        fmtCmdObjPtr = Tcl_DuplicateObj(colPtr->fmtCmdObjPtr);
+        objPtr = Tcl_NewLongObj(Blt_Tree_NodeId(rowPtr->node));
+        /* Add the node Id */
+        Tcl_ListObjAppendElement(interp, fmtCmdObjPtr, objPtr);
+        /* And the cell value. */
+        Tcl_ListObjAppendElement(interp, fmtCmdObjPtr, valueObjPtr);
+        Tcl_IncrRefCount(fmtCmdObjPtr);
+        result = Tcl_EvalObjEx(interp, fmtCmdObjPtr, TCL_EVAL_GLOBAL);
+        Tcl_DecrRefCount(fmtCmdObjPtr);
+        if (result != TCL_OK) {
+            Tcl_BackgroundError(interp);
+            return NULL;
+        }
+        objPtr = Tcl_GetObjResult(interp);
+        /* Need to make a copy of the result. */
+        Tcl_IncrRefCount(objPtr);
+        cellPtr->textObjPtr = objPtr;
+        return objPtr;
+    } else {
+        Tcl_IncrRefCount(valueObjPtr);
+        cellPtr->textObjPtr = valueObjPtr;
+        return valueObjPtr;
+    }
+    return NULL;
+}
+
+
+static Tcl_Obj *
+FormatComboBoxStyleCell(CellStyle *cellStylePtr, Cell *cellPtr)
+{
+    Column *colPtr;
+    Tcl_Obj *valueObjPtr, *fmtCmdObjPtr;
+    Entry *rowPtr;
+    ComboBoxStyle *stylePtr = (ComboBoxStyle *)cellStylePtr;
+    Tcl_Interp *interp;
+
+    interp = stylePtr->viewPtr->interp;
+    if (cellPtr->textObjPtr != NULL) {
+        Tcl_DecrRefCount(cellPtr->textObjPtr);
+        cellPtr->textObjPtr = NULL;
+    }
+    colPtr = cellPtr->colPtr;
+    rowPtr = cellPtr->entryPtr;
+    /* Get the value of the tree variable. */
+    if (GetData(rowPtr, colPtr->key, &valueObjPtr) != TCL_OK) {
+        return NULL;                            /* No data ??? */
+    }
+    if (valueObjPtr == NULL) {
+        return NULL;
+    }
+    if (stylePtr->menuObjPtr != NULL) {
+        const char *iconName;
+        const char *text;
+
+        /* Process the value through the menu. */
+        if (Blt_ComboMenu_FindItem(interp, stylePtr->menuObjPtr,
+                valueObjPtr, &text, &iconName) != TCL_ERROR) {
+            Tcl_Obj *textObjPtr;
+            
+            textObjPtr = Tcl_NewStringObj(text, -1);
+            Tcl_IncrRefCount(textObjPtr);
+            if (cellPtr->textObjPtr != NULL) {
+                Tcl_DecrRefCount(cellPtr->textObjPtr);
+            }
+            cellPtr->textObjPtr = textObjPtr;
+            if (iconName != NULL) {
+                Icon icon;
+
+                icon = GetIcon(cellStylePtr, iconName);
+                if (icon != NULL) {
+                    if (cellPtr->icon != NULL) {
+                        FreeIcon(cellPtr->icon);
+                    }
+                    cellPtr->icon = icon;
+                }
+            }
+            return valueObjPtr;
+        }
+    }
+    if (stylePtr->fmtCmdObjPtr != NULL) {
+        fmtCmdObjPtr = stylePtr->fmtCmdObjPtr;
+    } else if (colPtr->fmtCmdObjPtr != NULL) {
+        fmtCmdObjPtr = colPtr->fmtCmdObjPtr;
+    } else {
+        fmtCmdObjPtr = NULL;
+    }
+    if (fmtCmdObjPtr != NULL) {
+        Tcl_Obj *fmtCmdObjPtr, *objPtr;
+        int result;
+        
+        fmtCmdObjPtr = Tcl_DuplicateObj(colPtr->fmtCmdObjPtr);
+        objPtr = Tcl_NewLongObj(Blt_Tree_NodeId(rowPtr->node));
+        /* Add the node Id */
+        Tcl_ListObjAppendElement(interp, fmtCmdObjPtr, objPtr);
+        /* And the cell value. */
+        Tcl_ListObjAppendElement(interp, fmtCmdObjPtr, valueObjPtr);
+        Tcl_IncrRefCount(fmtCmdObjPtr);
+        result = Tcl_EvalObjEx(interp, fmtCmdObjPtr, TCL_EVAL_GLOBAL);
+        Tcl_DecrRefCount(fmtCmdObjPtr);
+        if (result != TCL_OK) {
+            Tcl_BackgroundError(interp);
+            return NULL;
+        }
+        objPtr = Tcl_GetObjResult(interp);
+        /* Need to make a copy of the result. */
+        Tcl_IncrRefCount(objPtr);
+        cellPtr->textObjPtr = objPtr;
+        return objPtr;
+    } else {
+        Tcl_IncrRefCount(valueObjPtr);
+        cellPtr->textObjPtr = valueObjPtr;
+        return valueObjPtr;
+    }
+    return NULL;
+}
+
+static int
+UpdateTextVariable(Tcl_Interp *interp, ComboBoxStyle *stylePtr) 
+{
+    TreeView *viewPtr;
+
+    viewPtr = stylePtr->viewPtr;
+    if (viewPtr->postPtr != NULL) {
+        Tcl_Obj *resultObjPtr, *objPtr;
+
+        objPtr = FormatCell((CellStyle *)stylePtr, viewPtr->postPtr);
+        Tcl_IncrRefCount(objPtr);
+        resultObjPtr = Tcl_ObjSetVar2(interp, stylePtr->textVarObjPtr, NULL, 
+                objPtr, TCL_GLOBAL_ONLY | TCL_LEAVE_ERR_MSG);
+        Tcl_DecrRefCount(objPtr);
+        if (resultObjPtr == NULL) {
+            return TCL_ERROR;
+        }
+    }
+    return TCL_OK;
+}
+
+#ifdef notdef
+static int
+UpdateIconVariable(Tcl_Interp *interp, ComboBoxStyle *stylePtr) 
+{
+    Tcl_Obj *resultObjPtr, *objPtr;
+    
+    if (stylePtr->icon != NULL) {
+        objPtr = Tcl_NewStringObj(IconName(stylePtr->icon), -1);
+    } else {
+        objPtr = Tcl_NewStringObj("", -1);
+    }
+    Tcl_IncrRefCount(objPtr);
+    resultObjPtr = Tcl_ObjSetVar2(interp, stylePtr->iconVarObjPtr, NULL, 
+        objPtr, TCL_GLOBAL_ONLY | TCL_LEAVE_ERR_MSG);
+    Tcl_DecrRefCount(objPtr);
+    if (resultObjPtr == NULL) {
+        return TCL_ERROR;
+    }
+    return TCL_OK;
+}
+#endif
+
+static void
+SetTextFromObj(ComboBoxStyle *stylePtr, Tcl_Obj *objPtr) 
+{
+    Cell *cellPtr;
+    Column *colPtr;
+    Entry *rowPtr;
+    TreeView *viewPtr = stylePtr->viewPtr;
+
+    cellPtr = viewPtr->activeCellPtr;
+    if (cellPtr == NULL) {
+        return;                         /* No cell is active. */
+    }
+    rowPtr = cellPtr->entryPtr;
+    colPtr = cellPtr->colPtr;
+    Blt_Tree_SetScalarVariableByUid(viewPtr->interp, viewPtr->tree, rowPtr->node,
+        colPtr->key, objPtr);
+    cellPtr->flags |= GEOMETRY;
+    colPtr->flags  |= GEOMETRY;
+    rowPtr->flags |= GEOMETRY;
+    stylePtr->viewPtr->flags |= GEOMETRY;
+    Blt_TreeView_EventuallyRedraw(viewPtr);
+}
+
 static char *
 GetInterpResult(Tcl_Interp *interp)
 {
@@ -1459,47 +1938,6 @@ GetInterpResult(Tcl_Interp *interp)
     strncpy(mesg, Tcl_GetStringResult(interp), MAX_ERR_MSG);
     mesg[MAX_ERR_MSG] = '\0';
     return mesg;
-}
-
-static void
-FreeIcon(Icon icon)
-{
-    struct _Icon *iconPtr = icon;
-
-    iconPtr->refCount--;
-    if (iconPtr->refCount == 0) {
-        TreeView *viewPtr;
-
-        viewPtr = iconPtr->viewPtr;
-        Blt_DeleteHashEntry(&viewPtr->iconTable, iconPtr->hashPtr);
-        Tk_FreeImage(iconPtr->tkImage);
-        Blt_Free(iconPtr);
-    }
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * CellImageChangedProc
- *
- * Results:
- *      None.
- *
- * FIXME:  The tableview widget needs to know that the cell geometry 
- *         image needs to be recomputed.  All we have at this point is
- *         the cell.  We need the viewPtr;
- *
- *---------------------------------------------------------------------------
- */
-/* ARGSUSED */
-static void
-CellImageChangedProc(ClientData clientData, int x, int y, int width, int height,
-                     int imageWidth, int imageHeight)   
-{
-    Cell *cellPtr = clientData;
-
-    /* FIXME: need to signal redraw to treeview widget.  */
-    cellPtr->flags |= GEOMETRY;
 }
 
 /*ARGSUSED*/
@@ -1551,6 +1989,7 @@ ObjToIcon(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
         FreeIcon(*iconPtr);
     }
     *iconPtr = icon;
+#ifdef notdef
     if (strcmp(stylePtr->classPtr->className, "ComboBoxStyle") == 0) {
         ComboBoxStyle *comboPtr = (ComboBoxStyle *)stylePtr;
 
@@ -1560,6 +1999,7 @@ ObjToIcon(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
             }
         }
     }
+#endif
     return TCL_OK;
 }
 
@@ -1578,7 +2018,7 @@ ObjToIcon(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
 /*ARGSUSED*/
 static Tcl_Obj *
 IconToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin, 
-              char *widgRec, int offset, int flags)     
+          char *widgRec, int offset, int flags)     
 {
     Icon icon = *(Icon *)(widgRec + offset);
 
@@ -1586,6 +2026,113 @@ IconToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
         return Tcl_NewStringObj("", -1);
     }
     return Tcl_NewStringObj(Blt_Image_Name((icon)->tkImage), -1);
+}
+/*
+ *---------------------------------------------------------------------------
+ *
+ * PushButtonImageChangedProc
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+/* ARGSUSED */
+static void
+PushButtonImageChangedProc(ClientData clientData, int x, int y, int width,
+                           int height, int imageWidth, int imageHeight)   
+{
+    PushButtonStyle *stylePtr = clientData;
+    TreeView *viewPtr;
+
+    viewPtr = stylePtr->viewPtr;
+    viewPtr->flags |= GEOMETRY;
+    Blt_TreeView_EventuallyRedraw(viewPtr);
+}
+
+
+/*ARGSUSED*/
+static void
+FreePushButtonImageProc(ClientData clientData, Display *display, char *widgRec,
+                        int offset)
+{
+    Tk_Image *tkImagePtr = (Tk_Image *)(widgRec + offset);
+
+    if (*tkImagePtr != NULL) {
+        Tk_FreeImage(*tkImagePtr);
+        *tkImagePtr = NULL;
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ObjToPushButtonImageProc --
+ *
+ *      Convert the name of an icon into a Tk image.
+ *
+ * Results:
+ *      If the string is successfully converted, TCL_OK is returned.
+ *      Otherwise, TCL_ERROR is returned and an error message is left in
+ *      interpreter's result field.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+ObjToPushButtonImageProc(ClientData clientData, Tcl_Interp *interp,
+                         Tk_Window tkwin, Tcl_Obj *objPtr, char *widgRec,
+                         int offset, int flags)    
+{
+    Tk_Image *tkImagePtr = (Tk_Image *)(widgRec + offset);
+    PushButtonStyle *stylePtr = (PushButtonStyle *)widgRec;
+    int length;
+    const char *imageName;
+    Tk_Image tkImage;
+
+    if (objPtr == NULL) {
+        if (*tkImagePtr != NULL) {
+            Tk_FreeImage(*tkImagePtr);
+        }
+        tkImagePtr = NULL;
+        return TCL_OK;
+    }
+    imageName = Tcl_GetStringFromObj(objPtr, &length);
+    tkImage = Tk_GetImage(interp, tkwin, imageName, PushButtonImageChangedProc,
+                          stylePtr);
+    if (tkImage == NULL) {
+        return TCL_ERROR;
+    }
+    if (*tkImagePtr != NULL) {
+        Tk_FreeImage(*tkImagePtr);
+    }
+    *tkImagePtr = tkImage;
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * PushButtonImageToObjProc --
+ *
+ *      Converts the icon into its string representation (its name).
+ *
+ * Results:
+ *      The name of the icon is returned.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static Tcl_Obj *
+PushButtonImageToObjProc(ClientData clientData, Tcl_Interp *interp,
+                         Tk_Window tkwin, char *widgRec, int offset, int flags) 
+{
+    Tk_Image tkImage = *(Tk_Image *)(widgRec + offset);
+
+    if (tkImage == NULL) {
+        return Tcl_NewStringObj("", -1);
+    }
+    return Tcl_NewStringObj(Blt_Image_Name(tkImage), -1);
 }
 
 /*
@@ -1626,6 +2173,7 @@ TextVarTraceProc(
                 clientData);
             stylePtr->flags |= TEXT_VAR_TRACED;
         }
+        Blt_TreeView_EventuallyRedraw(stylePtr->viewPtr);
         return NULL;
     }
     if (flags & TCL_TRACE_WRITES) {
@@ -1645,9 +2193,11 @@ TextVarTraceProc(
             SetTextFromObj(stylePtr, valueObjPtr);
         }
     }
+    Blt_TreeView_EventuallyRedraw(stylePtr->viewPtr);
     return NULL;
 }
 
+#ifdef notdef
 /*
  *---------------------------------------------------------------------------
  * 
@@ -1687,37 +2237,43 @@ IconVarTraceProc(
             stylePtr->flags |= ICON_VAR_TRACED;
         }
         return NULL;
-    }
-    if (flags & TCL_TRACE_WRITES) {
-        Icon icon;
-        Tcl_Obj *valueObjPtr;
-        const char *iconName;
-        int length;
+    } 
+   if (flags & TCL_TRACE_WRITES) {
+        TreeView *viewPtr;
+        Cell *cellPtr;
         
-        /*
-         * Update the combobutton's icon with the image whose name is
-         * stored in the variable.
-         */
-        valueObjPtr = Tcl_ObjGetVar2(interp, stylePtr->iconVarObjPtr, NULL, 
+        viewPtr = stylePtr->viewPtr;
+        cellPtr = stylePtr->postPtr;
+        if (stylePtr->postPtr != NULL) {
+            const char *iconName;
+            int length;
+            Icon icon;
+            Tcl_Obj *valueObjPtr;
+            
+            /*
+             * Update the cell icon.
+             */
+            valueObjPtr = Tcl_ObjGetVar2(interp, stylePtr->iconVarObjPtr, NULL, 
                 TCL_GLOBAL_ONLY | TCL_LEAVE_ERR_MSG);
-        if (valueObjPtr == NULL) {
-            return GetInterpResult(interp);
-        }
-        iconName = Tcl_GetStringFromObj(valueObjPtr, &length); 
-        if (length > 0) {
-            icon = GetIcon((CellStyle *)stylePtr, iconName);
-            if (icon == NULL) {
+            if (valueObjPtr == NULL) {
                 return GetInterpResult(interp);
             }
-        } else {
-            icon = NULL;
+            iconName = Tcl_GetStringFromObj(valueObjPtr, &length); 
+            if (length > 0) {
+                icon = GetIcon((CellStyle *)stylePtr, iconName);
+                if (icon == NULL) {
+                    return GetInterpResult(interp);
+                }
+            } else {
+                icon = NULL;
+            }
+            if (cellPtr->icon != NULL) {
+                FreeIcon(cellPtr->icon);
+            }
+            cellPtr->icon = icon;
+            viewPtr->flags |= GEOMETRY;
+            Blt_TreeView_EventuallyRedraw(stylePtr->viewPtr);
         }
-        if (stylePtr->icon != NULL) {
-            FreeIcon(stylePtr->icon);
-        }
-        stylePtr->icon = icon;
-        stylePtr->viewPtr->flags |= GEOMETRY;
-        Blt_TreeView_EventuallyRedraw(stylePtr->viewPtr);
     }
     return NULL;
 }
@@ -1820,6 +2376,170 @@ IconVarToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     } 
     return objPtr;
 }
+#endif
+
+/*
+ *---------------------------------------------------------------------------
+ * 
+ * RadioButtonVarTraceProc --
+ *
+ *      This procedure is invoked when someone changes the text variable
+ *      associated with a cell in the treeview.  
+ *
+ * Results:
+ *      NULL is always returned.
+ *
+ *---------------------------------------------------------------------------
+ */
+static char *
+RadioButtonVarTraceProc(
+    ClientData clientData,              /* Information about the item. */
+    Tcl_Interp *interp,                 /* Interpreter containing variable. */
+    const char *name1,                  /* First part of variable's name. */
+    const char *name2,                  /* Second part of variable's name. */
+    int flags)                          /* Describes what just happened. */
+{
+    RadioButtonStyle *stylePtr = clientData;
+
+    assert(stylePtr->varObjPtr != NULL);
+    if (flags & TCL_INTERP_DESTROYED) {
+        return NULL;                    /* Interpreter is going away. */
+
+    }
+    /*
+     * If the variable is being unset, then re-establish the trace.
+     */
+    if (flags & TCL_TRACE_UNSETS) {
+        if (flags & TCL_TRACE_DESTROYED) {
+            const char *string;
+            
+            if (stylePtr->onValueObjPtr == NULL) {
+                string = "";
+            } else {
+                string = Tcl_GetString(stylePtr->onValueObjPtr);
+            }
+            Tcl_SetVar(interp, name1, string, TCL_GLOBAL_ONLY);
+            Tcl_TraceVar(interp, name1, TRACE_VAR_FLAGS,
+                         RadioButtonVarTraceProc, clientData);
+            stylePtr->flags |= RADIOBUTTON_VAR_TRACED;
+        }
+        Blt_TreeView_EventuallyRedraw(stylePtr->viewPtr);
+        return NULL;
+    }
+    if (flags & TCL_TRACE_WRITES) {
+        Tcl_Obj *valueObjPtr;
+
+        /*
+         * Update the radiobutton's text with the value of the variable,
+         * unless the widget already has that value.  
+         */
+        valueObjPtr = Tcl_ObjGetVar2(interp, stylePtr->varObjPtr, NULL, 
+                TCL_GLOBAL_ONLY | TCL_LEAVE_ERR_MSG);
+        if (valueObjPtr == NULL) {
+            return GetInterpResult(interp);
+        } else {
+            Tcl_IncrRefCount(valueObjPtr);
+            if (stylePtr->onValueObjPtr != NULL) {
+                Tcl_DecrRefCount(stylePtr->onValueObjPtr);
+            }
+            stylePtr->onValueObjPtr = valueObjPtr;
+        }
+    }
+    Blt_TreeView_EventuallyRedraw(stylePtr->viewPtr);
+    return NULL;
+}
+
+/*ARGSUSED*/
+static void
+FreeRadioButtonVarProc(
+    ClientData clientData,
+    Display *display,                   /* Not used. */
+    char *widgRec,
+    int offset)
+{
+    Tcl_Obj **objPtrPtr = (Tcl_Obj **)(widgRec + offset);
+
+    if (*objPtrPtr != NULL) {
+        RadioButtonStyle *stylePtr = (RadioButtonStyle *)widgRec;
+
+        Tcl_UntraceVar(stylePtr->viewPtr->interp, Tcl_GetString(*objPtrPtr), 
+                TRACE_VAR_FLAGS, RadioButtonVarTraceProc, stylePtr);
+        Tcl_DecrRefCount(*objPtrPtr);
+        *objPtrPtr = NULL;
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ObjToRadioButtonVar --
+ *
+ *      Convert the radiobutton variable to a traced variable.
+ *
+ * Results:
+ *      The return value is a standard TCL result.  The radiobutton
+ *      variable is written into the widget record.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+ObjToRadioButtonVar(ClientData clientData, Tcl_Interp *interp,
+                    Tk_Window tkwin, Tcl_Obj *objPtr, char *widgRec,
+                    int offset, int flags)    
+{
+    RadioButtonStyle *stylePtr = (RadioButtonStyle *)(widgRec);
+    Tcl_Obj **objPtrPtr = (Tcl_Obj **)(widgRec + offset);
+    char *varName;
+    Tcl_Obj *valueObjPtr;
+
+    /* Remove the current trace on the variable. */
+    if (*objPtrPtr != NULL) {
+        Tcl_UntraceVar(interp, Tcl_GetString(*objPtrPtr), TRACE_VAR_FLAGS, 
+                       RadioButtonVarTraceProc, stylePtr);
+        Tcl_DecrRefCount(*objPtrPtr);
+        *objPtrPtr = NULL;
+    }
+    varName = Tcl_GetString(objPtr);
+    if ((varName[0] == '\0') && (flags & BLT_CONFIG_NULL_OK)) {
+        return TCL_OK;
+    }
+    valueObjPtr = Tcl_ObjGetVar2(interp, objPtr, NULL, TCL_GLOBAL_ONLY);
+    if (valueObjPtr != NULL) {
+        Tcl_IncrRefCount(valueObjPtr);
+        if (stylePtr->onValueObjPtr != NULL) {
+            Tcl_DecrRefCount(stylePtr->onValueObjPtr);
+        }
+        stylePtr->onValueObjPtr = valueObjPtr;
+    }
+    *objPtrPtr = objPtr;
+    Tcl_IncrRefCount(objPtr);
+    Tcl_TraceVar(interp, varName, TRACE_VAR_FLAGS, RadioButtonVarTraceProc,
+                 stylePtr);
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * RadioButtonVarToObj --
+ *
+ *      Returns the name of the radiobutton variable.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static Tcl_Obj *
+RadioButtonVarToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin, 
+                    char *widgRec, int offset, int flags)     
+{
+    Tcl_Obj *objPtr = *(Tcl_Obj **)(widgRec + offset);
+
+    if (objPtr == NULL) {
+        objPtr = Tcl_NewStringObj("", -1);
+    } 
+    return objPtr;
+}
 
 
 /*
@@ -1887,6 +2607,7 @@ StateToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     return Tcl_NewStringObj(string, -1);
 }
 
+#ifdef no
 /*ARGSUSED*/
 static void
 FreeTextVarProc(
@@ -1984,7 +2705,7 @@ TextVarToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     } 
     return objPtr;
 }
-
+#endif
 
 /*ARGSUSED*/
 static void
@@ -2057,60 +2778,6 @@ TextToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     return Tcl_NewStringObj(stylePtr->text, stylePtr->textLen);
 }
 
-static CellStyleClass textBoxStyleClass = {
-    "textbox",
-    "TextBoxStyle",
-    textBoxStyleSpecs,
-    TextBoxStyleConfigureProc,
-    TextBoxStyleGeometryProc,
-    TextBoxStyleDrawProc,
-    NULL,                               /* identProc */
-    TextBoxStyleFreeProc,
-};
-
-static CellStyleClass checkBoxStyleClass = {
-    "checkbox",
-    "CheckBoxStyle",
-    checkBoxStyleSpecs,
-    CheckBoxStyleConfigureProc,
-    CheckBoxStyleGeometryProc,
-    CheckBoxStyleDrawProc,
-    CheckBoxStyleIdentifyProc,          
-    CheckBoxStyleFreeProc,
-};
-
-static CellStyleClass comboBoxClass = {
-    "combobox", 
-    "ComboBoxStyle", 
-    comboBoxStyleSpecs,
-    ComboBoxStyleConfigureProc,
-    ComboBoxStyleGeometryProc,
-    ComboBoxStyleDrawProc,
-    ComboBoxStyleIdentifyProc,          
-    ComboBoxStyleFreeProc,
-};
-
-static CellStyleClass imageBoxStyleClass = {
-    "imagebox",
-    "ImageBoxStyle",
-    imageBoxStyleSpecs,
-    ImageBoxStyleConfigureProc,
-    ImageBoxStyleGeometryProc,
-    ImageBoxStyleDrawProc,
-    NULL,                               /* identProc */
-    ImageBoxStyleFreeProc,
-};
-
-static CellStyleClass radioButtonStyleClass = {
-    "radiobutton",
-    "RadioButtonStyle",
-    radioButtonStyleSpecs,
-    RadioButtonStyleConfigureProc,
-    RadioButtonStyleGeometryProc,
-    RadioButtonStyleDrawProc,
-    RadioButtonStyleIdentifyProc,          
-    RadioButtonStyleFreeProc,
-};
 
 /*
  *---------------------------------------------------------------------------
@@ -2133,7 +2800,6 @@ NewTextBoxStyle(TreeView *viewPtr, Blt_HashEntry *hPtr)
     stylePtr->classPtr = &textBoxStyleClass;
     stylePtr->viewPtr = viewPtr;
     stylePtr->side = SIDE_LEFT;
-    stylePtr->gap = STYLE_GAP;
     stylePtr->relief = stylePtr->activeRelief = TK_RELIEF_FLAT;
     stylePtr->name = Blt_GetHashKey(&viewPtr->styleTable, hPtr);
     stylePtr->hashPtr = hPtr;
@@ -2143,6 +2809,97 @@ NewTextBoxStyle(TreeView *viewPtr, Blt_HashEntry *hPtr)
     stylePtr->link = NULL;
     Blt_SetHashValue(hPtr, stylePtr);
     return stylePtr;
+}
+
+static Tcl_Obj *
+FormatTextBoxStyleCell(CellStyle *cellStylePtr, Cell *cellPtr)
+{
+    Column *colPtr;
+    Tcl_Obj *valueObjPtr, *fmtCmdObjPtr;
+    Entry *rowPtr;
+    TextBoxStyle *stylePtr = (TextBoxStyle *)cellStylePtr;
+    Tcl_Interp *interp;
+    Tcl_Obj *textObjPtr;
+    
+    interp = stylePtr->viewPtr->interp;
+    if (cellPtr->textObjPtr != NULL) {
+        Tcl_DecrRefCount(cellPtr->textObjPtr);
+        cellPtr->textObjPtr = NULL;
+    }
+    if (cellPtr->icon != NULL) {
+        FreeIcon(cellPtr->icon);
+        cellPtr->icon = NULL;
+    }
+    colPtr = cellPtr->colPtr;
+    rowPtr = cellPtr->entryPtr;
+    if (GetData(rowPtr, colPtr->key, &valueObjPtr) != TCL_OK) {
+        return NULL;                            /* No data ??? */
+    }
+    if (valueObjPtr == NULL) {
+        return NULL;
+    }
+    if (stylePtr->iconMapObjPtr != NULL) {
+        Tcl_Obj *iconObjPtr;
+        
+        iconObjPtr = Tcl_ObjGetVar2(interp, stylePtr->iconMapObjPtr,
+                                    valueObjPtr, TCL_GLOBAL_ONLY);
+        if (iconObjPtr != NULL) {
+            const char *iconName;
+            Icon icon;
+            
+            iconName = Tcl_GetString(iconObjPtr);
+            icon = GetIcon(cellStylePtr, iconName);
+            if (icon == NULL) {
+                return NULL;
+            }
+            if (cellPtr->icon != NULL) {
+                FreeIcon(cellPtr->icon);
+            }
+            cellPtr->icon = icon;
+        }
+    }
+    if (stylePtr->textMapObjPtr != NULL) {
+        textObjPtr = Tcl_ObjGetVar2(interp, stylePtr->textMapObjPtr,
+                valueObjPtr, TCL_GLOBAL_ONLY);
+    } else {
+        textObjPtr = valueObjPtr;
+    }
+    if (stylePtr->fmtCmdObjPtr != NULL) {
+        fmtCmdObjPtr = stylePtr->fmtCmdObjPtr;
+    } else if (colPtr->fmtCmdObjPtr != NULL) {
+        fmtCmdObjPtr = colPtr->fmtCmdObjPtr;
+    } else {
+        fmtCmdObjPtr = NULL;
+    } 
+    if (fmtCmdObjPtr != NULL) {
+        Tcl_Interp *interp = rowPtr->viewPtr->interp;
+        Tcl_Obj *fmtCmdObjPtr, *objPtr;
+        int result;
+        
+        fmtCmdObjPtr = Tcl_DuplicateObj(colPtr->fmtCmdObjPtr);
+        objPtr = Tcl_NewLongObj(Blt_Tree_NodeId(rowPtr->node));
+        /* Add the node Id */
+        Tcl_ListObjAppendElement(interp, fmtCmdObjPtr, objPtr);
+        /* And the cell value. */
+        Tcl_ListObjAppendElement(interp, fmtCmdObjPtr, valueObjPtr);
+        Tcl_IncrRefCount(fmtCmdObjPtr);
+        result = Tcl_EvalObjEx(interp, fmtCmdObjPtr, TCL_EVAL_GLOBAL);
+        Tcl_DecrRefCount(fmtCmdObjPtr);
+        if (result != TCL_OK) {
+            Tcl_BackgroundError(interp);
+            return NULL;
+        }
+        objPtr = Tcl_GetObjResult(interp);
+        /* Need to make a copy of the result. */
+        Tcl_IncrRefCount(objPtr);
+        cellPtr->textObjPtr = objPtr;
+        return objPtr;
+    } else {
+        Tcl_IncrRefCount(textObjPtr);
+        cellPtr->textObjPtr = textObjPtr;
+        return textObjPtr;
+    }
+    return NULL;
 }
 
 /*
@@ -2187,7 +2944,7 @@ TextBoxStyleConfigureProc(CellStyle *cellStylePtr)
     stylePtr->normalGC = newGC;
 
     /* Disabled text. */
-    gcValues.foreground = stylePtr->disableFg->pixel;
+    gcValues.foreground = stylePtr->disabledFg->pixel;
     newGC = Tk_GetGC(viewPtr->tkwin, gcMask, &gcValues);
     if (stylePtr->disabledGC != NULL) {
         Tk_FreeGC(viewPtr->display, stylePtr->disabledGC);
@@ -2195,12 +2952,12 @@ TextBoxStyleConfigureProc(CellStyle *cellStylePtr)
     stylePtr->disabledGC = newGC;
 
     /* Selected text. */
-    gcValues.foreground = stylePtr->selectedFg->pixel;
+    gcValues.foreground = stylePtr->selectFg->pixel;
     newGC = Tk_GetGC(viewPtr->tkwin, gcMask, &gcValues);
-    if (stylePtr->selectedGC != NULL) {
-        Tk_FreeGC(viewPtr->display, stylePtr->selectedGC);
+    if (stylePtr->selectGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->selectGC);
     }
-    stylePtr->selectedGC = newGC;
+    stylePtr->selectGC = newGC;
 
     /* Active text. */
     gcValues.foreground = stylePtr->activeFg->pixel;
@@ -2262,7 +3019,7 @@ TextBoxStyleGeometryProc(Cell *cellPtr, CellStyle *cellStylePtr)
     unsigned int iw, ih, tw, th;
     Entry *rowPtr;
     Column *colPtr;
-
+    Icon icon;
             
     viewPtr = stylePtr->viewPtr;
     cellPtr->flags &= ~GEOMETRY;        /* Remove the geometry flag from
@@ -2274,24 +3031,25 @@ TextBoxStyleGeometryProc(Cell *cellPtr, CellStyle *cellStylePtr)
     cellPtr->height = 2 * (stylePtr->borderWidth + CELL_PADY + FOCUS_PAD);
     cellPtr->width  += colPtr->ruleWidth + PADDING(colPtr->pad);
     cellPtr->height += rowPtr->ruleHeight;
-    FormatCell(cellStylePtr, cellPtr);
+    FormatTextBoxStyleCell(cellStylePtr, cellPtr);
     /* Now compute the geometry. */
     tw = th = iw = ih = 0;
     gap = 0;
 
-    if (stylePtr->icon != NULL) {
-        iw = IconWidth(stylePtr->icon);
-        ih = IconHeight(stylePtr->icon);
+    icon = (cellPtr->icon != NULL) ? cellPtr->icon : stylePtr->icon;
+    if (icon != NULL) {
+        iw = IconWidth(icon);
+        ih = IconHeight(icon);
     } 
-    if (cellPtr->dataObjPtr != NULL) {        /* Text string defined. */
+    if (cellPtr->textObjPtr != NULL) {        /* Text string defined. */
         TextStyle ts;
         const char *string;
 
-        string = Tcl_GetString(cellPtr->dataObjPtr);
+        string = Tcl_GetString(cellPtr->textObjPtr);
         Blt_Ts_InitStyle(ts);
         Blt_Ts_SetFont(ts, CHOOSE(viewPtr->font, stylePtr->font));
         Blt_Ts_GetExtents(&ts, string, &tw, &th);
-        if (stylePtr->icon != NULL) {
+        if (icon != NULL) {
             gap = stylePtr->gap;
         }
     } 
@@ -2337,7 +3095,8 @@ TextBoxStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStylePtr,
     int ix, iy, iw, ih;
     int relief;
     int tx, ty, tw, th;
-
+    Icon icon;
+    
     viewPtr = stylePtr->viewPtr;
     colPtr = cellPtr->colPtr;
     rowPtr = cellPtr->entryPtr;
@@ -2359,8 +3118,8 @@ TextBoxStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStylePtr,
         relief = stylePtr->activeRelief;
     } else if (RowSelected(rowPtr)) {
         /* Selected */
-        bg = CHOOSE(viewPtr->selectedBg, stylePtr->selectedBg);
-        gc = stylePtr->selectedGC;
+        bg = CHOOSE(viewPtr->selectBg, stylePtr->selectBg);
+        gc = stylePtr->selectGC;
     } else if ((cellPtr->flags|rowPtr->flags|colPtr->flags) & HIGHLIGHT) {
         /* Highlight */
         bg = stylePtr->highlightBg;
@@ -2430,11 +3189,12 @@ TextBoxStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStylePtr,
     }
     tw = th = iw = ih = 0;              /* Suppress compiler warning. */
     gap = 0;
-    if (stylePtr->icon != NULL) {
-        iw = IconWidth(stylePtr->icon);
-        ih = IconHeight(stylePtr->icon);
+    icon = (cellPtr->icon != NULL) ? cellPtr->icon : stylePtr->icon;
+    if (icon != NULL) {
+        iw = IconWidth(icon);
+        ih = IconHeight(icon);
     }
-    if (cellPtr->dataObjPtr != NULL) {
+    if (cellPtr->textObjPtr != NULL) {
 #ifdef notdef
         tw = cellPtr->textWidth;
 #endif
@@ -2487,17 +3247,17 @@ TextBoxStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStylePtr,
         }
         break;
     }
-    if (stylePtr->icon != NULL) {
-        Tk_RedrawImage(IconBits(stylePtr->icon), 0, 0, iw, ih,drawable, ix, iy);
+    if (icon != NULL) {
+        Tk_RedrawImage(IconBits(icon), 0, 0, iw, ih, drawable, ix, iy);
     }
-    if (cellPtr->dataObjPtr != NULL) {
+    if (cellPtr->textObjPtr != NULL) {
         TextStyle ts;
         int xMax;
         TextLayout *textPtr;
         const char *string;
         int length;
 
-        string = Tcl_GetStringFromObj(cellPtr->dataObjPtr, &length);
+        string = Tcl_GetStringFromObj(cellPtr->textObjPtr, &length);
         Blt_Ts_InitStyle(ts);
         Blt_Ts_SetFont(ts, CHOOSE(viewPtr->font, stylePtr->font));
         Blt_Ts_SetGC(ts, gc);
@@ -2538,11 +3298,11 @@ TextBoxStyleFreeProc(CellStyle *cellStylePtr)
     TreeView *viewPtr;
 
     viewPtr = stylePtr->viewPtr;
-    if (stylePtr->icon != NULL) {
-        FreeIcon(stylePtr->icon);
-    }
-    if (stylePtr->selectedGC != NULL) {
-        Tk_FreeGC(viewPtr->display, stylePtr->selectedGC);
+    iconOption.clientData = viewPtr;
+    Blt_FreeOptions(stylePtr->classPtr->specs, (char *)stylePtr, 
+                    viewPtr->display, 0);
+    if (stylePtr->selectGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->selectGC);
     }
     if (stylePtr->highlightGC != NULL) {
         Tk_FreeGC(viewPtr->display, stylePtr->highlightGC);
@@ -2556,7 +3316,14 @@ TextBoxStyleFreeProc(CellStyle *cellStylePtr)
     if (stylePtr->normalGC != NULL) {
         Tk_FreeGC(viewPtr->display, stylePtr->normalGC);
     }
-    /* Style is eventually freed by DestroyStyle */
+    if (stylePtr->hashPtr != NULL) {
+        Blt_DeleteHashEntry(&viewPtr->styleTable, stylePtr->hashPtr);
+    } 
+    if (stylePtr->link != NULL) {
+        /* Only user-generated styles will be in the list. */
+        Blt_Chain_DeleteLink(viewPtr->userStyles, stylePtr->link);
+    }
+    Blt_Free(stylePtr);
 }
 
 /*
@@ -2650,7 +3417,7 @@ CheckBoxStyleConfigureProc(CellStyle *cellStylePtr)
     stylePtr->activeGC = newGC;
 
     /* Disabled text. */
-    gcValues.foreground = stylePtr->disableFg->pixel;
+    gcValues.foreground = stylePtr->disabledFg->pixel;
     newGC = Tk_GetGC(viewPtr->tkwin, gcMask, &gcValues);
     if (stylePtr->disabledGC != NULL) {
         Tk_FreeGC(viewPtr->display, stylePtr->disabledGC);
@@ -2666,29 +3433,29 @@ CheckBoxStyleConfigureProc(CellStyle *cellStylePtr)
     stylePtr->highlightGC = newGC;
 
     /* Selected text. */
-    gcValues.foreground = stylePtr->selectedFg->pixel;
+    gcValues.foreground = stylePtr->selectFg->pixel;
     newGC = Tk_GetGC(viewPtr->tkwin, gcMask, &gcValues);
-    if (stylePtr->selectedGC != NULL) {
-        Tk_FreeGC(viewPtr->display, stylePtr->selectedGC);
+    if (stylePtr->selectGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->selectGC);
     }
-    stylePtr->selectedGC = newGC;
+    stylePtr->selectGC = newGC;
 
     if (Blt_ConfigModified(stylePtr->classPtr->specs, "-boxsize", 
                 (char *)NULL)) {
-        if (stylePtr->selectedBox != NULL) {
-            Blt_FreePicture(stylePtr->selectedBox);
-            stylePtr->selectedBox = NULL;
+        if (stylePtr->selectBox != NULL) {
+            Blt_FreePicture(stylePtr->selectBox);
+            stylePtr->selectBox = NULL;
         }
         if (stylePtr->normalBox != NULL) {
             Blt_FreePicture(stylePtr->normalBox);
             stylePtr->normalBox = NULL;
         }
     }
-    if (stylePtr->selectedBox == NULL) {
+    if (stylePtr->selectBox == NULL) {
         unsigned int bw, bh;
 
         bw = bh = stylePtr->size | 0x1;
-        stylePtr->selectedBox = Blt_PaintCheckbox(bw, bh, stylePtr->fillColor, 
+        stylePtr->selectBox = Blt_PaintCheckbox(bw, bh, stylePtr->fillColor, 
                 stylePtr->boxColor, stylePtr->checkColor, TRUE);
     } 
     if (stylePtr->normalBox == NULL) {
@@ -2748,9 +3515,41 @@ CheckBoxStyleGeometryProc(Cell *cellPtr, CellStyle *cellStylePtr)
     cellPtr->width += colPtr->ruleWidth + PADDING(colPtr->pad);
     cellPtr->height += rowPtr->ruleHeight;
 
+    if (stylePtr->onIcon != NULL) {
+        int w, h;
+        
+        w = IconWidth(stylePtr->onIcon);
+        h = IconHeight(stylePtr->onIcon);
+        if (h > ih) {
+            ih = h;
+        }
+        if (w > iw) {
+            iw = w;
+        }
+    }
+    if (stylePtr->offIcon != NULL) {
+        int w, h;
+        
+        w = IconWidth(stylePtr->offIcon);
+        h = IconHeight(stylePtr->offIcon);
+        if (h > ih) {
+            ih = h;
+        }
+        if (w > iw) {
+            iw = w;
+        }
+    }
     if (stylePtr->icon != NULL) {
-        iw = IconWidth(stylePtr->icon);
-        ih = IconHeight(stylePtr->icon);
+        int w, h;
+        
+        w = IconWidth(stylePtr->icon);
+        h = IconHeight(stylePtr->icon);
+        if (h > ih) {
+            ih = h;
+        }
+        if (w > iw) {
+            iw = w;
+        }
     } 
     if (stylePtr->onPtr != NULL) {
         Blt_Free(stylePtr->onPtr);
@@ -2819,7 +3618,8 @@ CheckBoxStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStylePtr,
     int bx, by, bw, bh;
     Entry *rowPtr;
     GC gc;
-
+    Icon icon;
+    
     viewPtr = stylePtr->viewPtr;
     colPtr = cellPtr->colPtr;
     rowPtr = cellPtr->entryPtr;
@@ -2841,8 +3641,8 @@ CheckBoxStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStylePtr,
         relief = stylePtr->activeRelief;
     } else if (RowSelected(rowPtr)) {
         /* Selected */
-        bg = CHOOSE(viewPtr->selectedBg, stylePtr->selectedBg);
-        gc = stylePtr->selectedGC;
+        bg = CHOOSE(viewPtr->selectBg, stylePtr->selectBg);
+        gc = stylePtr->selectGC;
         if (viewPtr->activeCellPtr == cellPtr) {
             relief = stylePtr->activeRelief;
         }
@@ -2914,13 +3714,13 @@ CheckBoxStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStylePtr,
     th = iw = ih = 0;                   /* Suppress compiler warning. */
     gap = 0;
 
-    if (cellPtr->dataObjPtr == NULL) {
+    if (cellPtr->textObjPtr == NULL) {
         bool = 0;
     } else {
         const char *s1, *s2;
 
         s1 = Tcl_GetString(stylePtr->onValueObjPtr);
-        s2 = Tcl_GetString(cellPtr->dataObjPtr);
+        s2 = Tcl_GetString(cellPtr->textObjPtr);
         bool = (strcmp(s1, s2) == 0);
     }
     textPtr = (bool) ? stylePtr->onPtr : stylePtr->offPtr;
@@ -2961,7 +3761,7 @@ CheckBoxStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStylePtr,
         if ((by + bh) > Tk_Height(viewPtr->tkwin)) {
             bh = Tk_Height(viewPtr->tkwin) - by;
         }
-        picture = (bool) ? stylePtr->selectedBox : stylePtr->normalBox;
+        picture = (bool) ? stylePtr->selectBox : stylePtr->normalBox;
         if (stylePtr->painter == NULL) {
             stylePtr->painter = Blt_GetPainter(viewPtr->tkwin, 1.0);
         }
@@ -2969,15 +3769,19 @@ CheckBoxStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStylePtr,
                 bw, bh, bx, by);
     }
     iw = ih = 0;
-    if (stylePtr->icon != NULL) {
-        iw = IconWidth(stylePtr->icon);
-        ih = IconHeight(stylePtr->icon);
+    icon = (bool) ? stylePtr->onIcon : stylePtr->offIcon;
+    if (icon == NULL) {
+        icon = stylePtr->icon;
+    }
+    if (icon != NULL) {
+        iw = IconWidth(icon);
+        ih = IconHeight(icon);
     }
     th = 0;
     gap = 0;
     if (stylePtr->flags & SHOW_VALUE) {
         th = textPtr->height;
-        if (stylePtr->icon != NULL) {
+        if (icon != NULL) {
             gap = stylePtr->gap;
         }
     }
@@ -2988,9 +3792,8 @@ CheckBoxStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStylePtr,
     iy = y + (rowHeight - ih) / 2;
     tx = ix + iw + gap;
     ty = y + (rowHeight - th) / 2;
-    if (stylePtr->icon != NULL) {
-        Tk_RedrawImage(IconBits(stylePtr->icon), 0, 0, iw, 
-                       ih, drawable, ix, iy);
+    if (icon != NULL) {
+        Tk_RedrawImage(IconBits(icon), 0, 0, iw, ih, drawable, ix, iy);
     }
     if ((stylePtr->flags & SHOW_VALUE) && (textPtr != NULL)) {
         TextStyle ts;
@@ -3067,17 +3870,17 @@ CheckBoxStyleFreeProc(CellStyle *cellStylePtr)
     TreeView *viewPtr;
 
     viewPtr = stylePtr->viewPtr;
-    if (stylePtr->icon != NULL) {
-        FreeIcon(stylePtr->icon);
-    }
+    iconOption.clientData = viewPtr;
+    Blt_FreeOptions(stylePtr->classPtr->specs, (char *)stylePtr, 
+                    viewPtr->display, 0);
     if (stylePtr->offPtr != NULL) {
         Blt_Free(stylePtr->offPtr);
     }
     if (stylePtr->onPtr != NULL) {
         Blt_Free(stylePtr->onPtr);
     }
-    if (stylePtr->selectedBox != NULL) {
-        Blt_FreePicture(stylePtr->selectedBox);
+    if (stylePtr->selectBox != NULL) {
+        Blt_FreePicture(stylePtr->selectBox);
     }
     if (stylePtr->normalBox != NULL) {
         Blt_FreePicture(stylePtr->normalBox);
@@ -3085,8 +3888,8 @@ CheckBoxStyleFreeProc(CellStyle *cellStylePtr)
     if (stylePtr->disabledBox != NULL) {
         Blt_FreePicture(stylePtr->disabledBox);
     }
-    if (stylePtr->selectedGC != NULL) {
-        Tk_FreeGC(viewPtr->display, stylePtr->selectedGC);
+    if (stylePtr->selectGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->selectGC);
     }
     if (stylePtr->highlightGC != NULL) {
         Tk_FreeGC(viewPtr->display, stylePtr->highlightGC);
@@ -3100,7 +3903,14 @@ CheckBoxStyleFreeProc(CellStyle *cellStylePtr)
     if (stylePtr->normalGC != NULL) {
         Tk_FreeGC(viewPtr->display, stylePtr->normalGC);
     }
-    /* Style is eventually freed by DestroyStyle */
+    if (stylePtr->hashPtr != NULL) {
+        Blt_DeleteHashEntry(&viewPtr->styleTable, stylePtr->hashPtr);
+    } 
+    if (stylePtr->link != NULL) {
+        /* Only user-generated styles will be in the list. */
+        Blt_Chain_DeleteLink(viewPtr->userStyles, stylePtr->link);
+    }
+    Blt_Free(stylePtr);
 }
 
 /*
@@ -3122,7 +3932,6 @@ NewComboBoxStyle(TreeView *viewPtr, Blt_HashEntry *hPtr)
 
     stylePtr = Blt_AssertCalloc(1, sizeof(ComboBoxStyle));
     stylePtr->classPtr = &comboBoxClass;
-    stylePtr->gap = STYLE_GAP;
     stylePtr->arrowRelief = TK_RELIEF_RAISED;
     stylePtr->postedRelief = TK_RELIEF_SUNKEN;
     stylePtr->relief = stylePtr->activeRelief = TK_RELIEF_FLAT;
@@ -3188,7 +3997,7 @@ ComboBoxStyleConfigureProc(CellStyle *cellStylePtr)
     stylePtr->activeGC = newGC;
 
     /* Disabled text. */
-    gcValues.foreground = stylePtr->disableFg->pixel;
+    gcValues.foreground = stylePtr->disabledFg->pixel;
     newGC = Tk_GetGC(viewPtr->tkwin, gcMask, &gcValues);
     if (stylePtr->disabledGC != NULL) {
         Tk_FreeGC(viewPtr->display, stylePtr->disabledGC);
@@ -3204,12 +4013,12 @@ ComboBoxStyleConfigureProc(CellStyle *cellStylePtr)
     stylePtr->highlightGC = newGC;
 
     /* Selected text. */
-    gcValues.foreground = stylePtr->selectedFg->pixel;
+    gcValues.foreground = stylePtr->selectFg->pixel;
     newGC = Tk_GetGC(viewPtr->tkwin, gcMask, &gcValues);
-    if (stylePtr->selectedGC != NULL) {
-        Tk_FreeGC(viewPtr->display, stylePtr->selectedGC);
+    if (stylePtr->selectGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->selectGC);
     }
-    stylePtr->selectedGC = newGC;
+    stylePtr->selectGC = newGC;
 
     if (Blt_ConfigModified(stylePtr->classPtr->specs, "-font", (char *)NULL)) {
         /* Font sizes can change the size of the cell. */
@@ -3312,7 +4121,7 @@ ComboBoxStyleGeometryProc(Cell *cellPtr, CellStyle *cellStylePtr)
     cellPtr->height += 2 * CELL_PADY;
     cellPtr->width  += colPtr->ruleWidth + PADDING(colPtr->pad);
     cellPtr->height += rowPtr->ruleHeight;
-    FormatCell(cellStylePtr, cellPtr);
+    FormatComboBoxStyleCell(cellStylePtr, cellPtr);
     if (stylePtr->icon != NULL) {
         iw = IconWidth(stylePtr->icon);
         ih = IconHeight(stylePtr->icon);
@@ -3321,11 +4130,11 @@ ComboBoxStyleGeometryProc(Cell *cellPtr, CellStyle *cellStylePtr)
     /* We don't know if the menu changed.  Do this once for the style. */
     if (stylePtr->menuObjPtr != NULL) {
         GetComboMenuGeometry(viewPtr->interp, viewPtr, stylePtr, &tw, &th);
-    } else if (cellPtr->dataObjPtr != NULL) {
+    } else if (cellPtr->textObjPtr != NULL) {
         TextStyle ts;
         const char *string;
         
-        string = Tcl_GetString(cellPtr->dataObjPtr);
+        string = Tcl_GetString(cellPtr->textObjPtr);
         Blt_Ts_InitStyle(ts);
         Blt_Ts_SetFont(ts, CHOOSE(viewPtr->font, stylePtr->font));
         Blt_Ts_GetExtents(&ts, string, &tw, &th);
@@ -3434,8 +4243,8 @@ ComboBoxStyleDrawProc(Cell *cellPtr, Drawable drawable,
         relief = stylePtr->activeRelief;
     } else if (RowSelected(rowPtr)) {
         /* Selected */
-        bg = CHOOSE(viewPtr->selectedBg, stylePtr->selectedBg);
-        gc = stylePtr->selectedGC;
+        bg = CHOOSE(viewPtr->selectBg, stylePtr->selectBg);
+        gc = stylePtr->selectGC;
     } else if ((cellPtr->flags|rowPtr->flags|colPtr->flags) & HIGHLIGHT) {
         /* Highlight */
         bg = stylePtr->highlightBg;
@@ -3505,13 +4314,13 @@ ComboBoxStyleDrawProc(Cell *cellPtr, Drawable drawable,
     }
     th = iw = ih = 0;                   /* Suppress compiler warning. */
     gap = 0;
-    if (stylePtr->icon != NULL) {
-        iw = IconWidth(stylePtr->icon);
-        ih = IconHeight(stylePtr->icon);
+    if (cellPtr->icon != NULL) {
+        iw = IconWidth(cellPtr->icon);
+        ih = IconHeight(cellPtr->icon);
     }
-    if (cellPtr->dataObjPtr != NULL) {
+    if (cellPtr->textObjPtr != NULL) {
         th = cellPtr->textHeight;
-        if (stylePtr->icon != NULL) {
+        if (cellPtr->icon != NULL) {
             gap = stylePtr->gap;
         }
     }    
@@ -3524,17 +4333,17 @@ ComboBoxStyleDrawProc(Cell *cellPtr, Drawable drawable,
     }
     tx = ix + gap + iw;
 
-    if (stylePtr->icon != NULL) {
-        Tk_RedrawImage(IconBits(stylePtr->icon), 0, 0, iw, ih, drawable, ix,iy);
+    if (cellPtr->icon != NULL) {
+        Tk_RedrawImage(IconBits(cellPtr->icon), 0, 0, iw, ih, drawable, ix,iy);
     }
-    if (cellPtr->dataObjPtr != NULL) {
+    if (cellPtr->textObjPtr != NULL) {
         TextStyle ts;
         int maxLength;
         TextLayout *textPtr;
         const char *string;
         int length;
 
-        string = Tcl_GetStringFromObj(cellPtr->dataObjPtr, &length);
+        string = Tcl_GetStringFromObj(cellPtr->textObjPtr, &length);
         Blt_Ts_InitStyle(ts);
         Blt_Ts_SetFont(ts, CHOOSE(viewPtr->font, stylePtr->font));
         Blt_Ts_SetGC(ts, gc);
@@ -3647,11 +4456,11 @@ ComboBoxStyleFreeProc(CellStyle *cellStylePtr)
     TreeView *viewPtr;
 
     viewPtr = stylePtr->viewPtr;
-    if (stylePtr->icon != NULL) {
-        FreeIcon(stylePtr->icon);
-    }
-    if (stylePtr->selectedGC != NULL) {
-        Tk_FreeGC(viewPtr->display, stylePtr->selectedGC);
+    iconOption.clientData = viewPtr;
+    Blt_FreeOptions(stylePtr->classPtr->specs, (char *)stylePtr, 
+                    viewPtr->display, 0);
+    if (stylePtr->selectGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->selectGC);
     }
     if (stylePtr->highlightGC != NULL) {
         Tk_FreeGC(viewPtr->display, stylePtr->highlightGC);
@@ -3671,7 +4480,14 @@ ComboBoxStyleFreeProc(CellStyle *cellStylePtr)
     if (stylePtr->downArrow != NULL) {
         Blt_FreePicture(stylePtr->downArrow);
     }
-    /* Style is eventually freed by DestroyStyle */
+    if (stylePtr->hashPtr != NULL) {
+        Blt_DeleteHashEntry(&viewPtr->styleTable, stylePtr->hashPtr);
+    } 
+    if (stylePtr->link != NULL) {
+        /* Only user-generated styles will be in the list. */
+        Blt_Chain_DeleteLink(viewPtr->userStyles, stylePtr->link);
+    }
+    Blt_Free(stylePtr);
 }
 
 /*
@@ -3694,13 +4510,14 @@ NewImageBoxStyle(TreeView *viewPtr, Blt_HashEntry *hPtr)
     stylePtr = Blt_AssertCalloc(1, sizeof(ImageBoxStyle));
     stylePtr->classPtr = &imageBoxStyleClass;
     stylePtr->viewPtr = viewPtr;
-    stylePtr->gap = STYLE_GAP;
     stylePtr->borderWidth = 1;
     stylePtr->relief = stylePtr->activeRelief = TK_RELIEF_FLAT;
     stylePtr->name = Blt_GetHashKey(&viewPtr->styleTable, hPtr);
     stylePtr->hashPtr = hPtr;
     stylePtr->flags = SHOW_TEXT | UNDERLINE_ACTIVE;
     stylePtr->refCount = 1;
+    stylePtr->padX.side1 = stylePtr->padX.side2 = 2;
+    stylePtr->padY.side1 = stylePtr->padY.side2 = 2;
     Blt_SetHashValue(hPtr, stylePtr);
     return stylePtr;
 }
@@ -3730,6 +4547,7 @@ ImageBoxStyleConfigureProc(CellStyle *cellStylePtr)
     unsigned long gcMask;
     TreeView *viewPtr;
 
+
     viewPtr = stylePtr->viewPtr;
     gcMask = GCForeground | GCFont | GCDashList | GCLineWidth | GCLineStyle;
     gcValues.dashes = 1;
@@ -3746,7 +4564,7 @@ ImageBoxStyleConfigureProc(CellStyle *cellStylePtr)
     stylePtr->normalGC = newGC;
 
     /* Disabled text. */
-    gcValues.foreground = stylePtr->disableFg->pixel;
+    gcValues.foreground = stylePtr->disabledFg->pixel;
     newGC = Tk_GetGC(viewPtr->tkwin, gcMask, &gcValues);
     if (stylePtr->disabledGC != NULL) {
         Tk_FreeGC(viewPtr->display, stylePtr->disabledGC);
@@ -3754,12 +4572,12 @@ ImageBoxStyleConfigureProc(CellStyle *cellStylePtr)
     stylePtr->disabledGC = newGC;
 
     /* Selected text. */
-    gcValues.foreground = stylePtr->selectedFg->pixel;
+    gcValues.foreground = stylePtr->selectFg->pixel;
     newGC = Tk_GetGC(viewPtr->tkwin, gcMask, &gcValues);
-    if (stylePtr->selectedGC != NULL) {
-        Tk_FreeGC(viewPtr->display, stylePtr->selectedGC);
+    if (stylePtr->selectGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->selectGC);
     }
-    stylePtr->selectedGC = newGC;
+    stylePtr->selectGC = newGC;
 
     /* Active text. */
     gcValues.foreground = stylePtr->activeFg->pixel;
@@ -3785,15 +4603,26 @@ ImageBoxStyleConfigureProc(CellStyle *cellStylePtr)
 }
 
 static int
-ParseImageFormat(Tcl_Interp *interp, TreeView *viewPtr, Cell *cellPtr, 
-                 Tcl_Obj *objPtr)
+ParseImageFormat(Tcl_Interp *interp, TreeView *viewPtr, Cell *cellPtr)
 {
     Tcl_Obj **objv;
     int objc;
     const char *imageName;
-    Tk_Image tkImage;
-
-    if (Tcl_ListObjGetElements(interp, objPtr, &objc, &objv) != TCL_OK) {
+    Icon icon;
+    Column *colPtr;
+    Entry *rowPtr;
+    Tcl_Obj *valueObjPtr;
+    CellStyle *stylePtr;
+    
+    rowPtr = cellPtr->entryPtr;
+    colPtr = cellPtr->colPtr;
+    if (GetData(rowPtr, colPtr->key, &valueObjPtr) != TCL_OK) {
+        return TCL_ERROR;                            
+    }
+    if (valueObjPtr == NULL) {
+        return TCL_ERROR;
+    }
+    if (Tcl_ListObjGetElements(interp, valueObjPtr, &objc, &objv) != TCL_OK) {
         return TCL_ERROR;
     }
     if ((objc < 1) || (objc > 2)) {
@@ -3802,23 +4631,20 @@ ParseImageFormat(Tcl_Interp *interp, TreeView *viewPtr, Cell *cellPtr,
         return TCL_ERROR;
     }
     imageName = Tcl_GetString(objv[0]);
-    tkImage = Tk_GetImage(interp, viewPtr->tkwin, imageName, 
-                          CellImageChangedProc, (ClientData)cellPtr);
-    if (tkImage == NULL) {
+    stylePtr = GetCurrentStyle(viewPtr, cellPtr->colPtr, cellPtr);
+    icon = GetIcon(stylePtr, imageName);
+    if (icon == NULL) {
         return TCL_ERROR;
     }
-    if (cellPtr->tkImage != NULL) {
-        Tk_FreeImage(cellPtr->tkImage);
+    if (cellPtr->icon != NULL) {
+        FreeIcon(cellPtr->icon);
     }
-    cellPtr->tkImage = tkImage;
-    if (cellPtr->dataObjPtr != NULL) {
-        Tcl_DecrRefCount(cellPtr->dataObjPtr);
-        cellPtr->dataObjPtr = NULL;
+    cellPtr->icon = icon;
+    if (cellPtr->textObjPtr != NULL) {
+        Tcl_DecrRefCount(cellPtr->textObjPtr);
     }
-    if (objc == 2) {
-        Tcl_IncrRefCount(objv[1]);
-        cellPtr->dataObjPtr = objv[1];
-    }
+    cellPtr->textObjPtr = (objc == 2) ? objv[1] : objv[0];
+    Tcl_IncrRefCount(cellPtr->textObjPtr);
     return TCL_OK;
 }
 
@@ -3838,76 +4664,90 @@ ParseImageFormat(Tcl_Interp *interp, TreeView *viewPtr, Cell *cellPtr,
  *      The width and height fields of *cellPtr* are set with the computed
  *      dimensions.
  *
- *      +--------------+            +--------------+
- *      ||Icon| |Image||            ||Icon| |text| |
- *      |       |text| |            |       |Image||
- *      +--------------+            +--------------+
- *  
+ *      +------+ +-------+
+ *      |      | |       |
+ *      | Icon | | Image | Text
+ *      |      | |       |             
+ *      +------+ +-------+             
+ *              ^         ^  gap
  *---------------------------------------------------------------------------
  */
 static void
 ImageBoxStyleGeometryProc(Cell *cellPtr, CellStyle *cellStylePtr)
 {
     ImageBoxStyle *stylePtr = (ImageBoxStyle *)cellStylePtr;
-    unsigned int iw, ih, pw, ph, tw, th;
-    TreeView *viewPtr;
-    Tcl_Interp *interp;
-    Tcl_Obj *objPtr;
-    Entry *rowPtr;
     Column *colPtr;
-
+    Entry *rowPtr;
+    Tcl_Interp *interp;
+    unsigned int w, h;
+    TreeView *viewPtr;
+    int iw, ih;
+    
     viewPtr = stylePtr->viewPtr;
-    cellPtr->flags &= ~GEOMETRY;        /* Remove the geometry flag from
-                                         * the cell. */
     rowPtr = cellPtr->entryPtr;
     colPtr = cellPtr->colPtr;
 
-    pw = ph = iw = ih = tw = th = 0;
+    cellPtr->flags &= ~GEOMETRY;        /* Remove the dirty flag from the
+                                         * cell. */
     cellPtr->width = cellPtr->height = 2 * (stylePtr->borderWidth + FOCUS_PAD);
-    cellPtr->width += 2 * CELL_PADX;
-    cellPtr->height += 2 * CELL_PADY;
-    cellPtr->width += colPtr->ruleWidth + PADDING(colPtr->pad);
+    cellPtr->width  += 2 * (CELL_PADX + PADDING(stylePtr->padX));
+    cellPtr->height += 2 * (CELL_PADY + PADDING(stylePtr->padY));
+    cellPtr->width  += colPtr->ruleWidth + PADDING(colPtr->pad);
     cellPtr->height += rowPtr->ruleHeight;
 
     interp = viewPtr->interp;
-    objPtr = FormatCell(cellStylePtr, viewPtr->postPtr);
-    if (objPtr != NULL) {
-        int result;
+    if (ParseImageFormat(viewPtr->interp, viewPtr, cellPtr) != TCL_OK) {
+        Tcl_BackgroundError(interp);
+        return;
+    }
+    w = h = 0;
+    /* Icon */
+    if (stylePtr->icon != NULL) {
+        w  += IconWidth(stylePtr->icon) + stylePtr->gap;
+        if (h < IconHeight(stylePtr->icon)) {
+            h = IconHeight(stylePtr->icon);
+        }
+    } 
+    /* Image.  */
+    ih = iw = 0;
+    if (cellPtr->icon != NULL) {
+        int w, h;
 
-        Tcl_IncrRefCount(objPtr);
-        result = ParseImageFormat(interp, viewPtr, cellPtr, objPtr);
-        Tcl_DecrRefCount(objPtr);
-        if (result != TCL_OK) {
-            Tcl_BackgroundError(interp);
-            return;
+        w  = IconWidth(cellPtr->icon);
+        h  = IconHeight(cellPtr->icon);
+        if (w > iw) {
+            iw = w;
+        }
+        if (h > ih) {
+            ih = h;
         }
     }
-    iw = ih = pw = ph = tw = th = 0;
-    if (cellPtr->tkImage != NULL) {
-        Tk_SizeOfImage(cellPtr->tkImage, (int *)&pw, (int *)&ph);
+    if (iw > 0) {
+        w += iw + PADDING(stylePtr->padX) + 2*stylePtr->borderWidth +
+            stylePtr->gap;
     }
-    if (stylePtr->icon != NULL) {
-        iw = IconWidth(stylePtr->icon);
-        ih = IconHeight(stylePtr->icon);
-    } 
-    cellPtr->height += MAX(ph, ih);
-    if ((stylePtr->flags & SHOW_TEXT) && (cellPtr->dataObjPtr != NULL)) {
+    if (ih > h) {
+        h += ih + PADDING(stylePtr->padY) + 2*stylePtr->borderWidth;
+    }
+    if ((stylePtr->flags & SHOW_VALUE) && (cellPtr->textObjPtr != NULL)) {
         TextStyle ts;
-        const char *string;
-
-        string = Tcl_GetString(cellPtr->dataObjPtr);
+        unsigned int tw, th;
+        
         Blt_Ts_InitStyle(ts);
         Blt_Ts_SetFont(ts, CHOOSE(viewPtr->font, stylePtr->font));
-        Blt_Ts_GetExtents(&ts, string, &tw, &th);
-        cellPtr->height += th;
-        if (cellPtr->tkImage != NULL) {
-            cellPtr->height += stylePtr->gap;
+        Blt_Ts_GetExtents(&ts, Tcl_GetString(cellPtr->textObjPtr), &tw, &th);
+        if (th > h) {
+            h = th;
         }
+        w += tw + stylePtr->gap;
     }
-    cellPtr->width += iw + MAX(pw, tw);
+    cellPtr->width += w;
+    cellPtr->height += h;
     if (stylePtr->icon != NULL) {
         cellPtr->width += stylePtr->gap;
     }
+    cellPtr->width  = ODD(cellPtr->width);
+    cellPtr->height = ODD(cellPtr->height);
 }
 
 /*
@@ -3915,20 +4755,16 @@ ImageBoxStyleGeometryProc(Cell *cellPtr, CellStyle *cellStylePtr)
  *
  * ImageBoxStyleDrawProc --
  *
- *      Draws the "combobox" given the screen coordinates and the
- *      value to be displayed.  
+ *      Draws the imagebox given the screen coordinates and the value to be
+ *      displayed.
  *
- * Results:
- *      None.
+ *      +------+ +-------+
+ *      |      | |       |
+ *      | Icon | | Image | Text
+ *      |      | |       |             
+ *      +------+ +-------+             
+ *              ^         ^  gap
  *
- * Side Effects:
- *      The imagebox value is drawn.
- *
- *      +--------------+            +--------------+
- *      ||Icon| |Image||            ||Icon| |text| |
- *      |       |text| |            |       |Image||
- *      +--------------+            +--------------+
- *  
  *---------------------------------------------------------------------------
  */
 static void
@@ -3940,9 +4776,7 @@ ImageBoxStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStylePtr,
     Column *colPtr;
     GC gc;
     ImageBoxStyle *stylePtr = (ImageBoxStyle *)cellStylePtr;
-    int gap, colWidth, rowHeight, cellWidth, cellHeight;
-    int ix, iy, px, py, tx, ty;
-    unsigned int pw, ph, iw, ih, tw, th;
+    int colWidth, rowHeight, cellWidth, cellHeight;
     int relief;
     TreeView *viewPtr;
 
@@ -3967,8 +4801,8 @@ ImageBoxStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStylePtr,
         relief = stylePtr->activeRelief;
     } else if (RowSelected(rowPtr)) { 
         /* Selected */
-        bg = CHOOSE(viewPtr->selectedBg, stylePtr->selectedBg);
-        gc = stylePtr->selectedGC;
+        bg = CHOOSE(viewPtr->selectBg, stylePtr->selectBg);
+        gc = stylePtr->selectGC;
     } else if ((rowPtr->flags|colPtr->flags|cellPtr->flags) & HIGHLIGHT) { 
         /* Highlighted */
         bg = stylePtr->highlightBg;
@@ -4033,54 +4867,65 @@ ImageBoxStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStylePtr,
             break;
         }
     }
-    ix = iy = px = py = tx = ty = 0;
-    pw = ph = tw = th = iw = ih = 0;
     if (stylePtr->icon != NULL) {
+        int ix, iy, iw, ih;
+
         iw = IconWidth(stylePtr->icon);
         ih = IconHeight(stylePtr->icon);
+        ix = x;
+        iy = y + (rowHeight - ih) / 2;
+        Tk_RedrawImage(IconBits(stylePtr->icon), 0, 0, iw, 
+                       ih, drawable, ix, iy);
+        x += stylePtr->gap + iw;
     }
-    gap = 0;
-    if (cellPtr->tkImage != NULL) {
-        Tk_SizeOfImage(cellPtr->tkImage, (int *)&pw, (int *)&ph);
-        if (stylePtr->icon != NULL) {
-            gap = stylePtr->gap;
+    /* Image. */
+    if (cellPtr->icon != NULL) {
+        int ix, iy, iw, ih;
+        
+        iw = IconWidth(cellPtr->icon);
+        ih = IconHeight(cellPtr->icon);
+        iw += 2 * stylePtr->borderWidth + PADDING(stylePtr->padX);
+        ih += 2 * stylePtr->borderWidth + PADDING(stylePtr->padY); 
+        iy = y;
+        ix = x;
+        x += iw + stylePtr->gap;
+        if (rowHeight > ih) {
+            iy += (rowHeight - ih) / 2;
         }
+        Blt_Bg_FillRectangle(viewPtr->tkwin, drawable, bg, ix, iy, iw, ih,
+                             stylePtr->borderWidth, relief);
+        iw -= 2 * stylePtr->borderWidth + PADDING(stylePtr->padX);
+        ih -= 2 * stylePtr->borderWidth + PADDING(stylePtr->padY);
+        ix += stylePtr->borderWidth + stylePtr->padX.side1;
+        iy += stylePtr->borderWidth + stylePtr->padY.side1;
+        Tk_RedrawImage(cellPtr->icon->tkImage, 0, 0, iw, ih, drawable, ix, iy);
     }
-    if ((stylePtr->icon != NULL) && (cellPtr->dataObjPtr != NULL)) {
-        gap = stylePtr->gap;
-    }
-    ix = x + gap;
-    iy = y + (cellHeight - ih) / 2;
-    px = ix + iw + gap;
-    py = y;
-    if (stylePtr->icon != NULL) {
-        Tk_RedrawImage(IconBits(stylePtr->icon), 0, 0, iw, ih,drawable, ix, iy);
-        x += iw + gap;
-    }
-    if (cellPtr->tkImage != NULL) {
-        Tk_RedrawImage(cellPtr->tkImage, 0, 0, pw, ph, drawable, px, py);
-    }
-    if ((stylePtr->flags & SHOW_TEXT) && (cellPtr->dataObjPtr != NULL)) {
-        TextStyle ts;
-        int maxLength;
-        TextLayout *textPtr;
-        const char *string;
-        int length;
 
-        string = Tcl_GetStringFromObj(cellPtr->dataObjPtr, &length);
-        ty = y + ph + gap;
-        tx = x;
+    if ((stylePtr->flags & SHOW_VALUE) && (cellPtr->textObjPtr != NULL)) {
+        TextStyle ts;
+        int xMax;
+        TextLayout *textPtr;
+        const char *text;
+        int length;
+        int tx, ty;
+        
         Blt_Ts_InitStyle(ts);
         Blt_Ts_SetFont(ts, CHOOSE(viewPtr->font, stylePtr->font));
         Blt_Ts_SetGC(ts, gc);
-        maxLength = colWidth - iw - gap;
-        Blt_Ts_SetMaxLength(ts, maxLength);
-        textPtr = Blt_Ts_CreateLayout(string, length, &ts);
+        xMax = colWidth;
+        Blt_Ts_SetMaxLength(ts, xMax);
+        text = Tcl_GetStringFromObj(cellPtr->textObjPtr, &length);
+        textPtr = Blt_Ts_CreateLayout(text, length, &ts);
+        ty = y;
+        tx = x;
+        if (rowHeight > textPtr->height) {
+            ty += (rowHeight - textPtr->height) / 2;
+        }
         Blt_Ts_DrawLayout(viewPtr->tkwin, drawable, textPtr, &ts, tx, ty);
         if ((stylePtr->flags & UNDERLINE_ACTIVE) && 
             (viewPtr->activeCellPtr == cellPtr)) {
             Blt_Ts_UnderlineChars(viewPtr->tkwin, drawable, textPtr,
-                &ts, tx, ty);
+               &ts, tx, ty);
         }
         Blt_Free(textPtr);
     }
@@ -4101,7 +4946,7 @@ ImageBoxStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStylePtr,
  *---------------------------------------------------------------------------
  */
 static int
-ImageBoxStyleIdentifyProc(TableView *viewPtr, Cell *cellPtr, 
+ImageBoxStyleIdentifyProc(TreeView *viewPtr, Cell *cellPtr, 
                           CellStyle *cellStylePtr, int x, int y)
 {
     ImageBoxStyle *stylePtr = (ImageBoxStyle *)cellStylePtr;
@@ -4138,12 +4983,9 @@ ImageBoxStyleFreeProc(CellStyle *cellStylePtr)
     viewPtr = stylePtr->viewPtr;
     iconOption.clientData = viewPtr;
     Blt_FreeOptions(stylePtr->classPtr->specs, (char *)stylePtr, 
-        viewPtr->display, 0);
-    if (stylePtr->hashPtr != NULL) {
-        Blt_DeleteHashEntry(&viewPtr->styleTable, stylePtr->hashPtr);
-    } 
-    if (stylePtr->selectedGC != NULL) {
-        Tk_FreeGC(viewPtr->display, stylePtr->selectedGC);
+                    viewPtr->display, 0);
+    if (stylePtr->selectGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->selectGC);
     }
     if (stylePtr->highlightGC != NULL) {
         Tk_FreeGC(viewPtr->display, stylePtr->highlightGC);
@@ -4157,9 +4999,619 @@ ImageBoxStyleFreeProc(CellStyle *cellStylePtr)
     if (stylePtr->normalGC != NULL) {
         Tk_FreeGC(viewPtr->display, stylePtr->normalGC);
     }
-    /* Style is eventually freed by DestroyStyle */
+    if (stylePtr->hashPtr != NULL) {
+        Blt_DeleteHashEntry(&viewPtr->styleTable, stylePtr->hashPtr);
+    } 
+    if (stylePtr->link != NULL) {
+        /* Only user-generated styles will be in the list. */
+        Blt_Chain_DeleteLink(viewPtr->userStyles, stylePtr->link);
+    }
+    Blt_Free(stylePtr);
 }
 
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * NewPushButtonStyle --
+ *
+ *      Creates a "imagebox" style.
+ *
+ * Results:
+ *      A pointer to the new style structure.
+ *
+ *---------------------------------------------------------------------------
+ */
+static CellStyle *
+NewPushButtonStyle(TreeView *viewPtr, Blt_HashEntry *hPtr)
+{
+    PushButtonStyle *stylePtr;
+
+    stylePtr = Blt_AssertCalloc(1, sizeof(PushButtonStyle));
+    stylePtr->classPtr = &pushButtonStyleClass;
+    stylePtr->viewPtr = viewPtr;
+    stylePtr->relief = TK_RELIEF_RAISED;
+    stylePtr->name = Blt_GetHashKey(&viewPtr->styleTable, hPtr);
+    stylePtr->hashPtr = hPtr;
+    stylePtr->activeRelief = TK_RELIEF_RAISED;
+    stylePtr->flags = SHOW_VALUE | EDITABLE | UNDERLINE_ACTIVE;
+    stylePtr->borderWidth = 2;
+    stylePtr->refCount = 1;
+    stylePtr->offRelief = TK_RELIEF_FLAT;
+    stylePtr->onRelief = TK_RELIEF_SUNKEN;
+    stylePtr->activeButtonRelief = TK_RELIEF_RAISED;
+    stylePtr->padX.side1 = stylePtr->padX.side2 = 2;
+    stylePtr->padY.side1 = stylePtr->padY.side2 = 2;
+    Blt_SetHashValue(hPtr, stylePtr);
+    return (CellStyle *)stylePtr;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * PushButtonStyleConfigureProc --
+ *
+ *      Configures a "imagebox" style.  This routine performs generates the
+ *      GCs required for a combobox style.
+ *
+ * Results:
+ *      None.
+ *
+ * Side Effects:
+ *      GCs are created for the style.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+PushButtonStyleConfigureProc(CellStyle *cellStylePtr)
+{
+    PushButtonStyle *stylePtr = (PushButtonStyle *)cellStylePtr;
+    GC newGC;
+    XGCValues gcValues;
+    unsigned long gcMask;
+    TreeView *viewPtr;
+
+    viewPtr = stylePtr->viewPtr;
+    gcMask = GCForeground | GCFont | GCLineWidth;
+    gcValues.font = Blt_Font_Id(CHOOSE(viewPtr->font, stylePtr->font));
+    gcValues.line_width = 1;
+
+    /* Normal text. */
+    gcValues.foreground = stylePtr->normalFg->pixel;
+    newGC = Tk_GetGC(viewPtr->tkwin, gcMask, &gcValues);
+    if (stylePtr->normalGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->normalGC);
+    }
+    stylePtr->normalGC = newGC;
+
+    /* Disabled text. */
+    gcValues.foreground = stylePtr->disabledFg->pixel;
+    newGC = Tk_GetGC(viewPtr->tkwin, gcMask, &gcValues);
+    if (stylePtr->disabledGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->disabledGC);
+    }
+    stylePtr->disabledGC = newGC;
+
+    /* Selected text. */
+    gcValues.foreground = stylePtr->selectFg->pixel;
+    newGC = Tk_GetGC(viewPtr->tkwin, gcMask, &gcValues);
+    if (stylePtr->selectGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->selectGC);
+    }
+    stylePtr->selectGC = newGC;
+
+    /* Active text. */
+    gcValues.foreground = stylePtr->activeFg->pixel;
+    newGC = Tk_GetGC(viewPtr->tkwin, gcMask, &gcValues);
+    if (stylePtr->activeGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->activeGC);
+    }
+    stylePtr->activeGC = newGC;
+
+    /* Highlight text. */
+    gcValues.foreground = stylePtr->highlightFg->pixel;
+    newGC = Tk_GetGC(viewPtr->tkwin, gcMask, &gcValues);
+    if (stylePtr->highlightGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->highlightGC);
+    }
+    stylePtr->highlightGC = newGC;
+
+    if (Blt_ConfigModified(stylePtr->classPtr->specs, "-font", (char *)NULL)) {
+        PropagateStyleChanges(cellStylePtr);
+    }
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * PushButtonStyleGeometryProc --
+ *
+ *      Determines the space requirements for the pushbox given the image,
+ *      text, and icon to be displayed.  
+ *
+ * Results:
+ *      None.
+ *
+ * Side Effects:
+ *      The width and height fields of *cellPtr* are set with the computed
+ *      dimensions.
+ *
+ *      +------+ +--------+
+ *      |      | | Push   |
+ *      | Icon | | Button | Text
+ *      |      | | Image  |             
+ *      +------+ +--------+             
+ *              ^          ^  gap
+ *---------------------------------------------------------------------------
+ */
+static void
+PushButtonStyleGeometryProc(Cell *cellPtr, CellStyle *cellStylePtr)
+{
+    Column *colPtr;
+    PushButtonStyle *stylePtr = (PushButtonStyle *)cellStylePtr;
+    Entry *rowPtr;
+    Tcl_Interp *interp;
+    unsigned int width, height;
+    TreeView *viewPtr;
+    Tcl_Obj *objPtr;
+    int imageWidth, imageHeight;
+    int iconWidth, iconHeight;
+    
+    viewPtr = stylePtr->viewPtr;
+    rowPtr = cellPtr->entryPtr;
+    colPtr = cellPtr->colPtr;
+
+    cellPtr->flags &= ~GEOMETRY;        /* Remove the dirty flag from the
+                                         * cell. */
+    cellPtr->width = cellPtr->height = 2 * (stylePtr->borderWidth + FOCUS_PAD);
+    cellPtr->width  += 2 * (CELL_PADX + PADDING(stylePtr->padX));
+    cellPtr->height += 2 * (CELL_PADY + PADDING(stylePtr->padY));
+    cellPtr->width  += colPtr->ruleWidth + PADDING(colPtr->pad);
+    cellPtr->height += rowPtr->ruleHeight;
+
+    interp = viewPtr->interp;
+    objPtr = FormatCell(cellStylePtr, cellPtr);
+    if (objPtr == NULL) {
+        Tcl_BackgroundError(interp);
+        return;
+    }
+    iconWidth = iconHeight = 0;
+    /* Icon */
+    if (stylePtr->onIcon != NULL) {
+        int w, h;
+        
+        w = IconWidth(stylePtr->onIcon);
+        if (w > iconWidth) {
+            iconWidth = w;
+        }
+        h = IconHeight(stylePtr->onIcon);
+        if (h > iconHeight) {
+            iconHeight = h;
+        }
+    }
+    if (stylePtr->offIcon != NULL) {
+        int w, h;
+        
+        w = IconWidth(stylePtr->offIcon);
+        if (w > iconWidth) {
+            iconWidth = w;
+        }
+        h = IconHeight(stylePtr->offIcon);
+        if (h > iconHeight) {
+            iconHeight = h;
+        }
+    }
+    if (stylePtr->icon != NULL) {
+        int w, h;
+        
+        w = IconWidth(stylePtr->icon);
+        if (w > iconWidth) {
+            iconWidth = w;
+        }
+        h = IconHeight(stylePtr->icon);
+        if (h > iconHeight) {
+            iconHeight = h;
+        }
+    } 
+    /* On image.  */
+    imageHeight = imageWidth = 0;
+    if (stylePtr->onImage != NULL) {
+        int w, h;
+
+        Tk_SizeOfImage(stylePtr->onImage, &w, &h);
+        if (w > imageWidth) {
+            imageWidth = w;
+        }
+        if (h > imageHeight) {
+            imageHeight = h;
+        }
+    }
+    /* Off image.  */
+    if (stylePtr->offImage != NULL) {
+        int w, h;
+
+        Tk_SizeOfImage(stylePtr->offImage, &w, &h);
+        if (w > imageWidth) {
+            imageWidth = w;
+        }
+        if (h > imageHeight) {
+            imageHeight = h;
+        }
+    }
+    width = iconWidth;
+    height = iconHeight;
+    if (iconWidth > 0) {
+        width += stylePtr->gap;
+    }
+    if (imageWidth > 0) {
+        imageWidth += PADDING(stylePtr->padX) + 2*stylePtr->borderWidth;
+        width += imageWidth + stylePtr->gap;
+    }
+    if (imageHeight > height) {
+        imageHeight += PADDING(stylePtr->padY) + 2*stylePtr->borderWidth;
+        if (height < imageHeight) {
+            height = imageHeight;
+        }
+    }
+    if ((stylePtr->flags & SHOW_VALUE) && (cellPtr->textObjPtr != NULL)) {
+        TextStyle ts;
+        unsigned int tw, th;
+        
+        Blt_Ts_InitStyle(ts);
+        Blt_Ts_SetFont(ts, CHOOSE(viewPtr->font, stylePtr->font));
+        Blt_Ts_GetExtents(&ts, Tcl_GetString(cellPtr->textObjPtr), &tw, &th);
+        if (th > height) {
+            height = th;
+        }
+       width += tw + stylePtr->gap;
+    }
+    cellPtr->width += width;
+    cellPtr->height += height;
+    cellPtr->width  = ODD(cellPtr->width);
+    cellPtr->height = ODD(cellPtr->height);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * PushButtonStyleDrawProc --
+ *
+ *      Draws the "imagebox" given the screen coordinates and the
+ *      value to be displayed.  
+ *
+ *      +------+ +--------+
+ *      |      | | Push   |
+ *      | Icon | | Button | Text
+ *      |      | | Image  |             
+ *      +------+ +--------+             
+ *              ^          ^  gap
+ *---------------------------------------------------------------------------
+ */
+static void
+PushButtonStyleDrawProc(Cell *cellPtr, Drawable drawable,
+                        CellStyle *cellStylePtr, int x, int y)
+{
+    Blt_Bg bg, buttonBg;
+    Entry *rowPtr;
+    Column *colPtr;
+    GC gc;
+    PushButtonStyle *stylePtr = (PushButtonStyle *)cellStylePtr;
+    int colWidth, rowHeight, cellWidth, cellHeight;
+    int buttonRelief;
+    Tcl_Obj *textObjPtr;
+    TreeView *viewPtr;
+    int bool;
+    Tk_Image tkImage;
+    
+    viewPtr = stylePtr->viewPtr;
+    rowPtr = cellPtr->entryPtr;
+    colPtr = cellPtr->colPtr;
+
+    buttonRelief = -1;
+    if (cellPtr->textObjPtr == NULL) {
+        bool = 0;
+    } else {
+        const char *s1, *s2;
+
+        s1 = Tcl_GetString(stylePtr->onValueObjPtr);
+        s2 = Tcl_GetString(cellPtr->textObjPtr);
+        bool = (strcmp(s1, s2) == 0);
+    }
+    if ((cellPtr->flags|rowPtr->flags|colPtr->flags) & DISABLED) {
+        /* Disabled */
+        bg = CHOOSE(viewPtr->disabledBg, stylePtr->disabledBg);
+        gc = stylePtr->disabledGC;
+    } else if (RowSelected(rowPtr)) {
+        /* Selected */
+        bg = CHOOSE(viewPtr->selectBg, stylePtr->selectBg);
+        gc = stylePtr->selectGC;
+    } else if ((cellPtr->flags|rowPtr->flags|colPtr->flags) & HIGHLIGHT) {
+        /* Highlighted */
+        bg = stylePtr->highlightBg;
+        gc = stylePtr->highlightGC;
+    } else {
+        /* Normal */
+        if (rowPtr->flatIndex & 0x1) {
+            bg = CHOOSE(viewPtr->altBg, stylePtr->altBg);
+        } else {
+            bg = CHOOSE(viewPtr->normalBg, stylePtr->normalBg);
+        }            
+        gc = stylePtr->normalGC;
+    }
+    rowHeight = rowPtr->height - rowPtr->ruleHeight;
+    colWidth  = colPtr->width - colPtr->ruleWidth;
+    if (bool) {
+        textObjPtr = stylePtr->onValueObjPtr;
+        buttonRelief = stylePtr->onRelief;
+        buttonBg = CHOOSE(bg, stylePtr->onButtonBg);
+    } else {
+        textObjPtr = stylePtr->offValueObjPtr;
+        buttonRelief = stylePtr->offRelief;
+        buttonBg = CHOOSE(bg, stylePtr->offButtonBg);
+    }
+    if ((viewPtr->activeCellPtr == cellPtr) && (viewPtr->postPtr == cellPtr)) {
+        buttonBg = stylePtr->activeButtonBg;
+        if (viewPtr->postPtr == cellPtr) {
+            buttonRelief = stylePtr->postedButtonRelief;
+        }
+    }
+    
+    /* Draw background. */
+    Blt_Bg_FillRectangle(viewPtr->tkwin, drawable, bg, x, y, colWidth,
+        rowHeight, 0, TK_RELIEF_FLAT);
+
+    /* Draw Rule */
+    if (rowPtr->ruleHeight > 0) {
+        XFillRectangle(viewPtr->display, drawable, rowPtr->ruleGC, 
+                x, y + rowHeight, colWidth, rowPtr->ruleHeight);
+    }
+    if (colPtr->ruleWidth > 0) {
+        XFillRectangle(viewPtr->display, drawable, colPtr->ruleGC, 
+                x + colWidth, y, colPtr->ruleWidth, rowHeight);
+    }
+    x += stylePtr->borderWidth + colPtr->pad.side1;
+    y += stylePtr->borderWidth;
+
+
+    x += CELL_PADX + FOCUS_PAD;
+    y += CELL_PADY + FOCUS_PAD;
+    rowHeight -= 2 * (FOCUS_PAD + CELL_PADY);
+    colWidth  -= 2 * (FOCUS_PAD + CELL_PADX);
+
+    cellHeight = cellPtr->height - 
+        2 * (stylePtr->borderWidth + CELL_PADY + FOCUS_PAD);
+    cellWidth  = cellPtr->width  - PADDING(colPtr->pad) - 
+        2 * (stylePtr->borderWidth + CELL_PADX + FOCUS_PAD);
+
+    /* Justify (x) and center (y) the contents of the cell. */
+    if (rowHeight > cellHeight) {
+        y += (rowHeight - cellHeight) / 2;
+        rowHeight = cellHeight;
+    }
+    if (colWidth > cellWidth) {
+        switch(stylePtr->justify) {
+        case TK_JUSTIFY_RIGHT:
+            x += (colWidth - cellWidth);
+            break;
+        case TK_JUSTIFY_CENTER:
+            x += (colWidth - cellWidth) / 2;
+            break;
+        case TK_JUSTIFY_LEFT:
+            break;
+        }
+    }
+    if (stylePtr->icon != NULL) {
+        int ix, iy, iw, ih;
+
+        iw = IconWidth(stylePtr->icon);
+        ih = IconHeight(stylePtr->icon);
+        ix = x;
+        iy = y + (rowHeight - ih) / 2;
+        Tk_RedrawImage(IconBits(stylePtr->icon), 0, 0, iw, 
+                       ih, drawable, ix, iy);
+        x += stylePtr->gap + iw;
+    }
+    /* Pushbutton. */
+    tkImage = NULL;
+    tkImage = (bool) ? stylePtr->onImage : stylePtr->offImage;
+    if (tkImage == NULL) {
+        tkImage = stylePtr->onImage;
+    }
+    if (tkImage != NULL) {
+        int ix, iy, iw, ih;
+        
+        Tk_SizeOfImage(tkImage, &iw, &ih);
+        iw += 2 * stylePtr->borderWidth + PADDING(stylePtr->padX);
+        ih += 2 * stylePtr->borderWidth + PADDING(stylePtr->padY); 
+        iy = y;
+        ix = x;
+        x += iw + stylePtr->gap;
+        if (rowHeight > ih) {
+            iy += (rowHeight - ih) / 2;
+        }
+        Blt_Bg_FillRectangle(viewPtr->tkwin, drawable, buttonBg, ix, iy, iw, ih,
+                             stylePtr->borderWidth, buttonRelief);
+        iw -= 2 * stylePtr->borderWidth + PADDING(stylePtr->padX);
+        ih -= 2 * stylePtr->borderWidth + PADDING(stylePtr->padY);
+        ix += stylePtr->borderWidth + stylePtr->padX.side1;
+        iy += stylePtr->borderWidth + stylePtr->padY.side1;
+        Tk_RedrawImage(tkImage, 0, 0, iw, ih, drawable, ix, iy);
+    }
+    if ((stylePtr->flags & SHOW_VALUE) && (textObjPtr != NULL)) {
+        TextStyle ts;
+        int xMax;
+        TextLayout *textPtr;
+        const char *text;
+        int length;
+        int tx, ty;
+        
+        Blt_Ts_InitStyle(ts);
+        Blt_Ts_SetFont(ts, CHOOSE(viewPtr->font, stylePtr->font));
+        Blt_Ts_SetGC(ts, gc);
+        xMax = colWidth;
+        Blt_Ts_SetMaxLength(ts, xMax);
+        text = Tcl_GetStringFromObj(textObjPtr, &length);
+        textPtr = Blt_Ts_CreateLayout(text, length, &ts);
+        ty = y;
+        tx = x;
+        if (rowHeight > textPtr->height) {
+            ty += (rowHeight - textPtr->height) / 2;
+        }
+        Blt_Ts_DrawLayout(viewPtr->tkwin, drawable, textPtr, &ts, tx, ty);
+        if ((stylePtr->flags & UNDERLINE_ACTIVE) && 
+            (viewPtr->activeCellPtr == cellPtr)) {
+            Blt_Ts_UnderlineChars(viewPtr->tkwin, drawable, textPtr,
+               &ts, tx, ty);
+        }
+        Blt_Free(textPtr);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * PushButtonStyleIdentifyProc --
+ *
+ *      +------+ +--------+
+ *      |      | | Push   |
+ *      | Icon | | Button | Text
+ *      |      | | Image  |             
+ *      +------+ +--------+             
+ *              ^          ^  gap
+ *---------------------------------------------------------------------------
+ */
+static const char *
+PushButtonStyleIdentifyProc(Cell *cellPtr, CellStyle *cellStylePtr, int x,
+                            int y)
+{
+    PushButtonStyle *stylePtr = (PushButtonStyle *)cellStylePtr;
+    Entry *rowPtr;
+    Column *colPtr;
+    int rowHeight, colWidth;
+    Tk_Image tkImage;
+    int bool;
+    int xOffset, yOffset;
+    
+    /* x-y coordinates are relative to the cell. */
+    rowPtr = cellPtr->entryPtr;
+    colPtr = cellPtr->colPtr;
+    /* Pick the image, image title, and icon. */
+    rowHeight = rowPtr->height;
+    colWidth = colPtr->width;
+#ifdef notdef
+    fprintf(stderr, "cell test: x=%d y=%d 0,0 %dx%d\n",
+                x, y, colWidth, rowHeight);
+#endif
+    if ((x < 0) || (x >= colWidth) || (y < 0) || (y >= rowHeight)) {
+        return "";
+    }
+    xOffset = stylePtr->borderWidth + colPtr->pad.side1;
+    yOffset = stylePtr->borderWidth;
+    xOffset += CELL_PADX + FOCUS_PAD;
+    yOffset += CELL_PADY + FOCUS_PAD;
+    rowHeight -= 2 * (FOCUS_PAD + CELL_PADY);
+    colWidth  -= 2 * (FOCUS_PAD + CELL_PADX);
+    if (stylePtr->icon != NULL) {
+        int ix, iy, ih, iw;
+        
+        ih = IconHeight(stylePtr->icon);
+        iw = IconWidth(stylePtr->icon);
+        iy = yOffset + (rowHeight - ih) / 2;
+        ix = xOffset;
+#ifdef notdef
+        fprintf(stderr, "icon test: x=%d y=%d %d,%d %dx%d\n",
+                x, y, ix, iy, iw, ih);
+#endif
+        if ((x >= ix) && (x < (ix+iw)) && (y >= iy) && (y < (ih+iy))) {
+            return "icon";
+        }
+        xOffset += stylePtr->gap + iw;
+    }
+    if (cellPtr->textObjPtr == NULL) {
+        bool = 0;
+    } else {
+        const char *s1, *s2;
+
+        s1 = Tcl_GetString(stylePtr->onValueObjPtr);
+        s2 = Tcl_GetString(cellPtr->textObjPtr);
+        bool = (strcmp(s1, s2) == 0);
+    }
+    /* Pushbutton. */
+    tkImage = NULL;
+    tkImage = (bool) ? stylePtr->onImage : stylePtr->offImage;
+    if (tkImage == NULL) {
+        tkImage = stylePtr->onImage;
+    }
+    if (tkImage != NULL) {
+        int ix, iy, iw, ih;
+        
+        Tk_SizeOfImage(tkImage, &iw, &ih);
+        iw += 2 * stylePtr->borderWidth + PADDING(stylePtr->padX);
+        ih += 2 * stylePtr->borderWidth + PADDING(stylePtr->padY); 
+        ix = xOffset;
+        iy = yOffset + (rowHeight - ih) / 2;
+#ifdef notdef
+        fprintf(stderr, "button text: x=%d y=%d %d,%d %dx%d\n",
+                x, y, ix, iy, iw, ih);
+#endif
+        if ((x >= ix) && (x < (ix+iw)) && (y >= iy) && (y < (iy+ih))) {
+            return "button";
+        }
+        x -= stylePtr->gap + iw;
+    }
+    return "text";
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * PushButtonStyleFreeProc --
+ *
+ *      Releases resources allocated for the pushbutton. 
+ *
+ * Results:
+ *      None.
+ *
+ * Side Effects:
+ *      GCs allocated for the combobox are freed.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+PushButtonStyleFreeProc(CellStyle *cellStylePtr)
+{
+    PushButtonStyle *stylePtr = (PushButtonStyle *)cellStylePtr;
+    TreeView *viewPtr;
+
+    viewPtr = stylePtr->viewPtr;
+    iconOption.clientData = viewPtr;
+    Blt_FreeOptions(stylePtr->classPtr->specs, (char *)stylePtr, 
+                    viewPtr->display, 0);
+    if (stylePtr->selectGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->selectGC);
+    }
+    if (stylePtr->highlightGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->highlightGC);
+    }
+    if (stylePtr->disabledGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->disabledGC);
+    }
+    if (stylePtr->activeGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->activeGC);
+    }
+    if (stylePtr->normalGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->normalGC);
+    }
+    if (stylePtr->hashPtr != NULL) {
+        Blt_DeleteHashEntry(&viewPtr->styleTable, stylePtr->hashPtr);
+    } 
+    if (stylePtr->link != NULL) {
+        /* Only user-generated styles will be in the list. */
+        Blt_Chain_DeleteLink(viewPtr->userStyles, stylePtr->link);
+    }
+    Blt_Free(stylePtr);
+}
 
 /*
  *---------------------------------------------------------------------------
@@ -4193,6 +5645,97 @@ NewRadioButtonStyle(TreeView *viewPtr, Blt_HashEntry *hPtr)
     stylePtr->refCount = 1;
     Blt_SetHashValue(hPtr, stylePtr);
     return stylePtr;
+}
+
+static Tcl_Obj *
+FormatRadioButtonStyleCell(CellStyle *cellStylePtr, Cell *cellPtr)
+{
+    Column *colPtr;
+    Tcl_Obj *valueObjPtr, *fmtCmdObjPtr;
+    Entry *rowPtr;
+    RadioButtonStyle *stylePtr = (RadioButtonStyle *)cellStylePtr;
+    Tcl_Interp *interp;
+    Tcl_Obj *textObjPtr;
+    
+    interp = stylePtr->viewPtr->interp;
+    if (cellPtr->textObjPtr != NULL) {
+        Tcl_DecrRefCount(cellPtr->textObjPtr);
+        cellPtr->textObjPtr = NULL;
+    }
+    if (cellPtr->icon != NULL) {
+        FreeIcon(cellPtr->icon);
+        cellPtr->icon = NULL;
+    }
+    colPtr = cellPtr->colPtr;
+    rowPtr = cellPtr->entryPtr;
+    if (GetData(rowPtr, colPtr->key, &valueObjPtr) != TCL_OK) {
+        return NULL;                            /* No data ??? */
+    }
+    if (valueObjPtr == NULL) {
+        return NULL;
+    }
+    if (stylePtr->iconMapObjPtr != NULL) {
+        Tcl_Obj *iconObjPtr;
+        
+        iconObjPtr = Tcl_ObjGetVar2(interp, stylePtr->iconMapObjPtr,
+                                    valueObjPtr, TCL_GLOBAL_ONLY);
+        if (iconObjPtr != NULL) {
+            const char *iconName;
+            Icon icon;
+            
+            iconName = Tcl_GetString(iconObjPtr);
+            icon = GetIcon(cellStylePtr, iconName);
+            if (icon == NULL) {
+                return NULL;
+            }
+            if (cellPtr->icon != NULL) {
+                FreeIcon(cellPtr->icon);
+            }
+            cellPtr->icon = icon;
+        }
+    }
+    if (stylePtr->textMapObjPtr != NULL) {
+        textObjPtr = Tcl_ObjGetVar2(interp, stylePtr->textMapObjPtr,
+                valueObjPtr, TCL_GLOBAL_ONLY);
+    } else {
+        textObjPtr = valueObjPtr;
+    }
+    if (stylePtr->fmtCmdObjPtr != NULL) {
+        fmtCmdObjPtr = stylePtr->fmtCmdObjPtr;
+    } else if (colPtr->fmtCmdObjPtr != NULL) {
+        fmtCmdObjPtr = colPtr->fmtCmdObjPtr;
+    } else {
+        fmtCmdObjPtr = NULL;
+    } 
+    if (fmtCmdObjPtr != NULL) {
+        Tcl_Interp *interp = rowPtr->viewPtr->interp;
+        Tcl_Obj *fmtCmdObjPtr, *objPtr;
+        int result;
+        
+        fmtCmdObjPtr = Tcl_DuplicateObj(colPtr->fmtCmdObjPtr);
+        objPtr = Tcl_NewLongObj(Blt_Tree_NodeId(rowPtr->node));
+        /* Add the node Id */
+        Tcl_ListObjAppendElement(interp, fmtCmdObjPtr, objPtr);
+        /* And the cell value. */
+        Tcl_ListObjAppendElement(interp, fmtCmdObjPtr, valueObjPtr);
+        Tcl_IncrRefCount(fmtCmdObjPtr);
+        result = Tcl_EvalObjEx(interp, fmtCmdObjPtr, TCL_EVAL_GLOBAL);
+        Tcl_DecrRefCount(fmtCmdObjPtr);
+        if (result != TCL_OK) {
+            Tcl_BackgroundError(interp);
+            return NULL;
+        }
+        objPtr = Tcl_GetObjResult(interp);
+        /* Need to make a copy of the result. */
+        Tcl_IncrRefCount(objPtr);
+        cellPtr->textObjPtr = objPtr;
+        return objPtr;
+    } else {
+        Tcl_IncrRefCount(textObjPtr);
+        cellPtr->textObjPtr = textObjPtr;
+        return textObjPtr;
+    }
+    return NULL;
 }
 
 /*
@@ -4245,7 +5788,7 @@ RadioButtonStyleConfigureProc(CellStyle *cellStylePtr)
     stylePtr->activeGC = newGC;
 
     /* Disabled text. */
-    gcValues.foreground = stylePtr->disableFg->pixel;
+    gcValues.foreground = stylePtr->disabledFg->pixel;
     newGC = Tk_GetGC(viewPtr->tkwin, gcMask, &gcValues);
     if (stylePtr->disabledGC != NULL) {
         Tk_FreeGC(viewPtr->display, stylePtr->disabledGC);
@@ -4261,12 +5804,12 @@ RadioButtonStyleConfigureProc(CellStyle *cellStylePtr)
     stylePtr->highlightGC = newGC;
 
     /* Selected text. */
-    gcValues.foreground = stylePtr->selectedFg->pixel;
+    gcValues.foreground = stylePtr->selectFg->pixel;
     newGC = Tk_GetGC(viewPtr->tkwin, gcMask, &gcValues);
-    if (stylePtr->selectedGC != NULL) {
-        Tk_FreeGC(viewPtr->display, stylePtr->selectedGC);
+    if (stylePtr->selectGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->selectGC);
     }
-    stylePtr->selectedGC = newGC;
+    stylePtr->selectGC = newGC;
 
     if ((stylePtr->flags & SHOW_VALUE) && 
         (Blt_ConfigModified(stylePtr->classPtr->specs, "-font", (char *)NULL))){
@@ -4303,7 +5846,6 @@ RadioButtonStyleGeometryProc(Cell *cellPtr, CellStyle *cellStylePtr)
     Entry *rowPtr;
     Column *colPtr;
 
-
     viewPtr = stylePtr->viewPtr;
     cellPtr->flags &= ~GEOMETRY;        /* Remove the geometry flag from
                                          * the cell. */
@@ -4322,16 +5864,15 @@ RadioButtonStyleGeometryProc(Cell *cellPtr, CellStyle *cellStylePtr)
         iw = IconWidth(stylePtr->icon);
         ih = IconHeight(stylePtr->icon);
     } 
-    FormatCell(cellStylePtr, cellPtr);
+    FormatRadioButtonStyleCell(cellStylePtr, cellPtr);
     gap = 0;
     cellPtr->textWidth = cellPtr->textHeight =  0;
-    if (stylePtr->flags & SHOW_VALUE) {
+    if ((cellPtr->textObjPtr != NULL) && (stylePtr->flags & SHOW_VALUE)) {
         TextStyle ts;
         const char *string;
         unsigned int tw, th;
 
-        FormatCell(cellStylePtr, cellPtr);
-        string = Tcl_GetString(cellPtr->dataObjPtr);
+        string = Tcl_GetString(cellPtr->textObjPtr);
         Blt_Ts_InitStyle(ts);
         Blt_Ts_SetFont(ts, CHOOSE(viewPtr->font, stylePtr->font));
         Blt_Ts_GetExtents(&ts, string, &tw, &th);
@@ -4362,8 +5903,8 @@ RadioButtonStyleGeometryProc(Cell *cellPtr, CellStyle *cellStylePtr)
  *---------------------------------------------------------------------------
  */
 static void
-RadioButtonStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStylePtr,
-                      int x, int y)
+RadioButtonStyleDrawProc(Cell *cellPtr, Drawable drawable,
+                         CellStyle *cellStylePtr, int x, int y)
 {
     Blt_Bg bg;
     RadioButtonStyle *stylePtr = (RadioButtonStyle *)cellStylePtr;
@@ -4377,7 +5918,8 @@ RadioButtonStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStyleP
     int bx, by, bw, bh;
     Entry *rowPtr;
     GC gc;
-
+    Icon icon;
+    
     viewPtr = stylePtr->viewPtr;
     colPtr = cellPtr->colPtr;
     rowPtr = cellPtr->entryPtr;
@@ -4399,8 +5941,8 @@ RadioButtonStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStyleP
         relief = stylePtr->activeRelief;
     } else if (RowSelected(rowPtr)) {
         /* Selected */
-        bg = CHOOSE(viewPtr->selectedBg, stylePtr->selectedBg);
-        gc = stylePtr->selectedGC;
+        bg = CHOOSE(viewPtr->selectBg, stylePtr->selectBg);
+        gc = stylePtr->selectGC;
         if (viewPtr->activeCellPtr == cellPtr) {
             relief = stylePtr->activeRelief;
         }
@@ -4473,32 +6015,29 @@ RadioButtonStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStyleP
     gap = 0;
 
     bool = 0;
-    if (cellPtr->dataObjPtr == NULL) {
-        int value;
 
-        if (Tcl_GetIntFromObj(NULL, cellPtr->dataObjPtr, &value) == TCL_OK) {
+    if (stylePtr->varObjPtr != NULL) {
+        Tcl_Obj *valueObjPtr;
+        
+        valueObjPtr = Tcl_ObjGetVar2(viewPtr->interp, stylePtr->varObjPtr,
+                                     NULL, 
+                TCL_GLOBAL_ONLY | TCL_LEAVE_ERR_MSG);
+        if (valueObjPtr != NULL) {
+            const char *s1, *s2;
+            s1 = Tcl_GetString(valueObjPtr);
+            s2 = Tcl_GetString(cellPtr->textObjPtr);
+            bool = (strcmp(s1, s2) == 0);
+        }
+    } else if (cellPtr->textObjPtr != NULL) {
+        int value;
+        
+        if (Tcl_GetIntFromObj(NULL, cellPtr->textObjPtr, &value) == TCL_OK) {
             bool = value;
         }
-    } else {
-        const char *s1, *s2;
-
-        s1 = Tcl_GetString(stylePtr->onValueObjPtr);
-        s2 = Tcl_GetString(cellPtr->dataObjPtr);
-        bool = (strcmp(s1, s2) == 0);
     }
 
     /*
-     * Draw the box and check. 
-     *
-     *          +-----------+
-     *          |           |
-     *          |         * |
-     *          |        *  |
-     *          | *     *   |
-     *          |  *   *    |
-     *          |   * *     |
-     *          |    *      |
-     *          +-----------+
+     * Draw the indicator. 
      */
     bw = bh = ODD(stylePtr->size);
     bx = x;
@@ -4520,15 +6059,16 @@ RadioButtonStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStyleP
                          bw, bh, bx, by);
     }
     iw = ih = 0;
-    if (stylePtr->icon != NULL) {
-        iw = IconWidth(stylePtr->icon);
-        ih = IconHeight(stylePtr->icon);
+    icon = (cellPtr->icon != NULL) ? cellPtr->icon : stylePtr->icon;
+    if (icon != NULL) {
+        iw = IconWidth(icon);
+        ih = IconHeight(icon);
     }
     th = 0;
     gap = 0;
     if (stylePtr->flags & SHOW_VALUE) {
         th = cellPtr->textHeight;
-        if (stylePtr->icon != NULL) {
+        if (icon != NULL) {
             gap = stylePtr->gap;
         }
     }
@@ -4539,18 +6079,17 @@ RadioButtonStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStyleP
     iy = y + (rowHeight - ih) / 2;
     tx = ix + iw + gap;
     ty = y + (rowHeight - th) / 2;
-    if (stylePtr->icon != NULL) {
-        Tk_RedrawImage(IconBits(stylePtr->icon), 0, 0, iw, 
-                       ih, drawable, ix, iy);
+    if (icon != NULL) {
+        Tk_RedrawImage(IconBits(icon), 0, 0, iw, ih, drawable, ix, iy);
     }
-    if (stylePtr->flags & SHOW_VALUE) {
+    if ((cellPtr->textObjPtr != NULL) && (stylePtr->flags & SHOW_VALUE)) {
         TextStyle ts;
         int maxLength;
         const char *string;
         int length;
         TextLayout *textPtr;
 
-        string = Tcl_GetStringFromObj(cellPtr->dataObjPtr, &length);
+        string = Tcl_GetStringFromObj(cellPtr->textObjPtr, &length);
         Blt_Ts_InitStyle(ts);
         Blt_Ts_SetFont(ts, CHOOSE(viewPtr->font, stylePtr->font));
         Blt_Ts_SetGC(ts, gc);
@@ -4571,9 +6110,9 @@ RadioButtonStyleDrawProc(Cell *cellPtr, Drawable drawable, CellStyle *cellStyleP
 /*
  *---------------------------------------------------------------------------
  *
- * ComboBoxStyleIdentifyProc --
+ * RadioButtonStyleIdentifyProc --
  *
- *      Draws the "combobox" given the screen coordinates and the cell to
+ *      Draws the radiobutton given the screen coordinates and the cell to
  *      be displayed.
  *
  * Results:
@@ -4628,11 +6167,11 @@ RadioButtonStyleFreeProc(CellStyle *cellStylePtr)
     TreeView *viewPtr;
 
     viewPtr = stylePtr->viewPtr;
-    if (stylePtr->icon != NULL) {
-        FreeIcon(stylePtr->icon);
-    }
-    if (stylePtr->selectedGC != NULL) {
-        Tk_FreeGC(viewPtr->display, stylePtr->selectedGC);
+    iconOption.clientData = viewPtr;
+    Blt_FreeOptions(stylePtr->classPtr->specs, (char *)stylePtr, 
+                    viewPtr->display, 0);
+    if (stylePtr->selectGC != NULL) {
+        Tk_FreeGC(viewPtr->display, stylePtr->selectGC);
     }
     if (stylePtr->highlightGC != NULL) {
         Tk_FreeGC(viewPtr->display, stylePtr->highlightGC);
@@ -4646,6 +6185,14 @@ RadioButtonStyleFreeProc(CellStyle *cellStylePtr)
     if (stylePtr->normalGC != NULL) {
         Tk_FreeGC(viewPtr->display, stylePtr->normalGC);
     }
+    if (stylePtr->hashPtr != NULL) {
+        Blt_DeleteHashEntry(&viewPtr->styleTable, stylePtr->hashPtr);
+    } 
+    if (stylePtr->link != NULL) {
+        /* Only user-generated styles will be in the list. */
+        Blt_Chain_DeleteLink(viewPtr->userStyles, stylePtr->link);
+    }
+    Blt_Free(stylePtr);
 }
 
 CellStyle *
@@ -4683,7 +6230,9 @@ Blt_TreeView_CreateStyle(
     case STYLE_IMAGEBOX:
         stylePtr = (CellStyle *)NewImageBoxStyle(viewPtr, hPtr);     break;
     case STYLE_RADIOBUTTON:
-        stylePtr = (CellStyle *)NewRadioButtonStyle(viewPtr, hPtr);     break;
+        stylePtr = (CellStyle *)NewRadioButtonStyle(viewPtr, hPtr);  break;
+    case STYLE_PUSHBUTTON:
+        stylePtr = (CellStyle *)NewPushButtonStyle(viewPtr, hPtr);   break;
     default:
         return NULL;
     }

@@ -1493,7 +1493,7 @@ LoadData(Tcl_Interp *interp, Palette *palPtr)
         
         dbuffer = Blt_DBuffer_Create();
         fileName = Tcl_GetString(palPtr->colorFileObjPtr);
-        if (Blt_DBuffer_LoadFile(interp, fileName, dbuffer) != TCL_OK) {
+        if (Blt_DBuffer_ReadFile(interp, dbuffer, fileName) != TCL_OK) {
             return TCL_ERROR;
         }
         objPtr = Blt_DBuffer_StringObj(dbuffer);
@@ -1514,7 +1514,7 @@ LoadData(Tcl_Interp *interp, Palette *palPtr)
         
         dbuffer = Blt_DBuffer_Create();
         fileName = Tcl_GetString(palPtr->opacityFileObjPtr);
-        if (Blt_DBuffer_LoadFile(interp, fileName, dbuffer) != TCL_OK) {
+        if (Blt_DBuffer_ReadFile(interp, dbuffer, fileName) != TCL_OK) {
             return TCL_ERROR;
         }
         objPtr = Blt_DBuffer_StringObj(dbuffer);

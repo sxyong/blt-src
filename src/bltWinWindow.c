@@ -278,7 +278,12 @@ Blt_GetWindowName(Display *display, Window window)
 Window
 Blt_GetWindowId(Tk_Window tkwin)
 {
-    return (Window) GetHWND(tkwin);
+    static TkWinWindow tkWinWindow;
+
+    tkWinWindow.winPtr = NULL;
+    tkWinWindow.type = TWD_WINDOW;
+    tkWinWindow.handle = GetHWND(tkwin);
+    return (Window)&tkWinWindow;
 }
 
 /*

@@ -33,69 +33,66 @@ itcl::class blt::PrintGraph {
     private variable _preview "";       # Preview image.
     private variable _outputFormatType "";
 
-    public method print { graph }
+    public method print { graph {fileName out}}
     public method reset {}
 
     private method CopyOptions { cmd orig clone {exclude {}}} 
     private method CloneGraph { orig }
 
-    private method BuildGeneralTab {}
-    private method BuildLegendTab {}
-    private method BuildAxisTab {}
-    private method SetOption { opt }
-    private method SetComponentOption { comp opt }
-    private method SetNamedComponentOption { comp name opt }
-    private method SetNamedComponentOptionValue { comp name opt new }
-    private method GetAxis {}
-    private method GetElement { args }
-    private method RegeneratePreview {} 
-    private method InitClone {} 
-    private method Pixels2Inches { pixels } 
-    private method Inches2Pixels { inches {defValue ""}} 
-    private method Color2RGB { color } 
 
-    private method ApplyGeneralSettings {} 
-    private method ApplyLegendSettings {} 
+    private method AddColorToMenu { menu name color } 
     private method ApplyAxisSettings {} 
     private method ApplyElementSettings {} 
+    private method ApplyGeneralSettings {} 
     private method ApplyLayoutSettings {} 
-    private method InitializeSettings {} 
+    private method ApplyLegendSettings {} 
+    private method BuildAxisTab {}
+    private method BuildElementTab {}
+    private method BuildGeneralTab {}
+    private method BuildLegendTab {}
+    private method Color2RGB { color } 
     private method DestroySettings {}
-    private method GetOutput {}
-    private method SetWaitVariable { state }
-    private method SetLayoutOption { option } 
-    private method GetAxisType { axis } 
-    private method AddColorToMenu { menu name color } 
     private method EventuallyRedraw {}
+    private method GetAxis {}
+    private method GetAxisType { axis } 
+    private method GetElement { args }
     private method GetIcon {name}
+    private method Inches2Pixels { inches {defValue ""}} 
+    private method InitClone {} 
+    private method InitializeSettings {} 
+    private method Pixels2Inches { pixels } 
+    private method RegeneratePreview {} 
+    private method SetComponentOption { comp opt }
+    private method SetLayoutOption { option } 
+    private method SetNamedComponentOption { comp name opt }
+    private method SetNamedComponentOptionValue { comp name opt new }
+    private method SetOption { opt }
+    private method SetWaitVariable { state }
+    private method WriteToFile { fileName }
+    private method UpdateColorMenu { name }
+
     private variable _settings
     private variable _wait ""
     private variable _afterId  -1;	# For redraw events.
     private variable _iconpath "";
     private common _icons
-    private variable _anchorText ""
-    private variable _axisText ""
-    private variable _colorIcon ""
-    private variable _colorText ""
-    private variable _dashesIcon ""
-    private variable _dashesText ""
-    private variable _formatIcon ""
-    private variable _positionIcon ""
-    private variable _symbolIcon ""
-    private variable _symbolText ""
+    private variable _textVar
+    private variable _iconVar
 }
 
 # ----------------------------------------------------------------------
 # CONSTRUCTOR
 # ----------------------------------------------------------------------
-itcl::body blt::PrintGraph::constructor { args } {
+itcl::body blt::PrintGraph::constructor { g args } {
+    set _graph $g
     set w [winfo pixels . 2.5i]
     set h [winfo pixels . 2i]
     set _preview [image create picture -width $w -height $h]
     set _iconpath [list [file join [pwd] images icons]]
 
     set bg [eval blt::background create linear \
-		-low grey95 -high grey80 \
+		-low grey95 -high grey85 \
+		-jitter 10 \
 		-relativeto $itk_interior.tabs]
     #set bg grey92
     option add *BltTkLabel.background $bg
@@ -103,6 +100,7 @@ itcl::body blt::PrintGraph::constructor { args } {
     option add *BltTkPushbutton.background $bg
     option add *BltTkFrame.background $bg
     option add *BltTabset.selectBackground $bg
+
     $itk_interior configure -background grey82
     itk_component add tabs {
         blt::tabset $itk_interior.tabs \
@@ -156,11 +154,15 @@ itcl::body blt::PrintGraph::constructor { args } {
     if { [catch {
     BuildGeneralTab
     BuildAxisTab
+    BuildElementTab
     BuildLegendTab
     } errs] != 0 } {
 	global errorInfo
 	puts stderr "error: errorInfo=$errorInfo"
     }
+    CloneGraph $_graph
+    InitClone
+    InitializeSettings
     eval itk_initialize $args
 }
 
@@ -174,6 +176,7 @@ itcl::body blt::PrintGraph::destructor {} {
     foreach name [array names _icons] {
 	image delete $_icons($name)
     }
+    array unset _icons
 }
 
 itcl::body blt::PrintGraph::DestroySettings {} {
@@ -190,7 +193,7 @@ itcl::body blt::PrintGraph::SetWaitVariable { state } {
     set _wait $state
 }
 
-itcl::body blt::PrintGraph::print { w } {
+itcl::body blt::PrintGraph::print { w { fileName out } } {
     set _graph $w
     CloneGraph $w
     InitClone
@@ -199,13 +202,13 @@ itcl::body blt::PrintGraph::print { w } {
     tkwait variable [itcl::scope _wait]
     set output ""
     if { $_wait } {
-        set output [GetOutput]
+        WriteToFile $fileName
     }
     DestroySettings 
     return $output
 }
 
-itcl::body blt::PrintGraph::GetOutput {} {
+itcl::body blt::PrintGraph::WriteToFile { fileName } {
     # Get the selected format of the download.
     set page $itk_component(graph_page)
     set m $page.format.menu
@@ -213,21 +216,18 @@ itcl::body blt::PrintGraph::GetOutput {} {
     if { $format == "jpg" } {
         set img [image create picture]
         $_clone snap $img
-        $img export jpg -quality 100 -data bytes
+        $img export jpg -quality 100 -file ${fileName}.jpg
         image delete $img
-        return [list .jpg $bytes]
     } elseif { $format == "png" } {
         set img [image create picture]
         $_clone snap $img
-        $img export png -data bytes
+        $img export png -data bytes -file ${fileName}.png
         image delete $img
-        return [list .png $bytes]
     } elseif { $format == "gif" } {
         set img [image create picture]
         $_clone snap $img
-        $img export gif -data bytes
+        $img export gif -data bytes -file ${fileName}.gif
         image delete $img
-        return [list .gif $bytes]
     }
 
     # Handle encapsulated postscript or portable document format.
@@ -240,15 +240,10 @@ itcl::body blt::PrintGraph::GetOutput {} {
         -decoration yes \
         -center yes \
         -width $w -height $h
-    
     set psdata [$_clone postscript output]
     if { $format == "eps" } { 
         return [list .$format $psdata]
     }
-    set f [open "junk.ps" "w"]
-    puts $f $psdata
-    close $f
-
     set cmd ""
     # | eps2eps << $psdata 
     lappend cmd "|" "/usr/bin/gs" \
@@ -270,9 +265,11 @@ itcl::body blt::PrintGraph::GetOutput {} {
     } err ] != 0 } {
         global errorInfo 
         puts stderr "failed to generate file: $err\n$errorInfo"
-        return ""
+        return
     }
-    return [list .$format $output]
+    set f [open "${fileName}.ps" "w"]
+    puts $f $psdata
+    close $f
 }
 
 itcl::body blt::PrintGraph::CopyOptions { cmd orig clone {exclude {}} } {
@@ -350,7 +347,7 @@ itcl::body blt::PrintGraph::CloneGraph { orig } {
     $_clone element show [$orig element show]
     # Legend component
     CopyOptions {legend configure} $orig $_clone
-    set m $itk_component(symbol_menu)
+    set m $itk_component(symbolMenu)
     $_clone element create dummy -linewidth 1 \
 	-color black -fill grey90 -outline blue
     foreach name {
@@ -370,7 +367,7 @@ itcl::body blt::PrintGraph::CloneGraph { orig } {
 	$m item configure $name -icon $img
     }
     $_clone element configure dummy -linewidth 1 -symbol none 
-    set m $itk_component(dashes_menu)
+    set m $itk_component(dashesMenu)
     foreach {value name} {
 	""	   "solid"  
 	"1"	   "dot" 
@@ -416,6 +413,7 @@ itcl::body blt::PrintGraph::InitClone {} {
     set _settings(layout-width) [Pixels2Inches [$_clone cget -width]]
     set _settings(layout-height) [Pixels2Inches [$_clone cget -height]]
 
+    set _settings(legend-hide)	     0
     set _settings(legend-fontfamily) helvetica
     set _settings(legend-fontsize)   10
     set _settings(legend-fontweight) normal
@@ -423,9 +421,8 @@ itcl::body blt::PrintGraph::InitClone {} {
     set font "helvetica 10 normal roman"
     $_clone legend configure \
         -position right \
-        -font $font \
-        -hide yes -borderwidth 0 -background white -relief solid \
-        -anchor nw -activeborderwidth 0
+        -borderwidth 0 -relief flat \
+        -activeborderwidth 0
     # 
     set _settings(axis-ticks-fontfamily) helvetica
     set _settings(axis-ticks-fontsize)   10
@@ -602,7 +599,7 @@ itcl::body blt::PrintGraph::GetAxisType { axis } {
 }
 
 itcl::body blt::PrintGraph::GetAxis {} {
-    set axis $_axisText
+    set axis $_textVar(axis)
     foreach option { -min -max -loose -title -stepsize -subdivisions } {
         set _settings(axis$option) [$_clone axis cget $axis $option]
     }
@@ -623,15 +620,16 @@ itcl::body blt::PrintGraph::GetAxis {} {
     set _settings(axis-zero) [$_clone marker cget ${type}-zero -hide]
 }
 
-itcl::body blt::PrintGraph::GetElement { args } {
-    set index 1
-    set page $itk_component(legend_page)
-    set elem $_settings(legend-element)
-    set _settings(element-label) [$_clone element cget $elem -label]
 
-    set color [$_clone element cget $elem -color]
+itcl::body blt::PrintGraph::UpdateColorMenu { name } {
+    set elem $_settings(legend-element)
+    set option -${name}
+    set color [$_clone element cget $elem $option]
+    if { $color == "" } {
+	return
+    }
     set found 0
-    set m $itk_component(color_menu)
+    set m $itk_component(${name}Menu)
     foreach item [$m names] {
 	set c [$m item cget $item -value] 
 	if { $c == $color } {
@@ -641,22 +639,42 @@ itcl::body blt::PrintGraph::GetElement { args } {
 	}
     }
     if { !$found } {
-	AddColorToMenu $m $color $color
+	if { $color == "defcolor" } {
+	    set c [$_clone element cget $elem -color]
+	    AddColorToMenu $m $color $c
+	} else {
+	    AddColorToMenu $m $color $color
+	}
     }
     $m select $color
+}
+
+
+itcl::body blt::PrintGraph::GetElement { args } {
+    set index 1
+    set page $itk_component(legend_page)
+    set elem $_settings(legend-element)
+    set _settings(element-label) [$_clone element cget $elem -label]
+
+    set _settings(element-color) [$_clone element cget $elem -color]
+    set _settings(element-outline) [$_clone element cget $elem -outline]
+    set _settings(element-fill) [$_clone element cget $elem -fill]
+    UpdateColorMenu color
+    UpdateColorMenu outline
+    UpdateColorMenu fill
 
     if { [$_clone element type $elem] != "bar" } {
 	foreach item { symbol dashes } {
-	    set m $itk_component(${item}_menu)
+	    set m $itk_component(${item}Menu)
 	    set value [$_clone element cget $elem -$item]
-	    set index [$m index -value $value]
+	    set index [$m index $value -value]
 	    if { $index == -1 } {
 		set index [$m size]
 		$m add -text $value -value $value
 	    }
 	    set _settings(element-$item) $value
-	    set _${item}Text [$m item cget $index -text]
-	    set _${item}Icon [$m item cget $index -icon]
+	    set _textVar(_${item}) [$m item cget $index -text]
+	    set _iconVar(_${item}) [$m item cget $index -icon]
 	}
     }
 }
@@ -674,27 +692,28 @@ itcl::body blt::PrintGraph::BuildGeneralTab {} {
 	-width 2i \
         -textvariable [itcl::scope _settings(general-format)] \
         -editable no -menu $m \
-	-iconvariable [itcl::scope _formatIcon] \
+	-iconvariable [itcl::scope _iconVar(format)] \
         -command [itcl::code $this ApplyGeneralSettings]
     blt::combomenu $m \
+	-font "Sans 9" \
         -xscrollbar $m.xs \
         -yscrollbar $m.ys  \
         -textvariable [itcl::scope _settings(general-format)] \
-	-iconvariable [itcl::scope _formatIcon] \
+	-iconvariable [itcl::scope _iconVar(format)] \
         -height { 0 2i } 
     blt::tk::scrollbar $m.xs
     blt::tk::scrollbar $m.ys
-    $m add -value "pdf" -text "PDF Portable Document Format"  \
+    $m add -value "pdf" -text "Portable Document Format (PDF)"  \
 	-icon [GetIcon pdf]
-    $m add -value "ps"  -text "PS PostScript Format"  \
+    $m add -value "ps"  -text "PostScript (PS)"  \
 	-icon [GetIcon ps]
-    $m add -value "eps" -text "EPS Encapsulated PostScript"  \
+    $m add -value "eps" -text "Encapsulated PostScript (EPS)"  \
 	-icon [GetIcon eps]
-    $m add -value "jpg" -text "JPEG Joint Photographic Experts Group Format"  \
+    $m add -value "jpg" -text "Joint Photographic Experts Group (JPEG)"  \
 	-icon [GetIcon jpg]
-    $m add -value "png" -text "PNG Portable Network Graphics Format"  \
+    $m add -value "png" -text "Portable Network Graphics (PNG)"  \
 	-icon [GetIcon png]
-    $m add -value "gif" -text "GIF Graphics Interchange Format" \
+    $m add -value "gif" -text "Graphics Interchange Format (GIF)" \
 	-icon [GetIcon gif]
 
     blt::tk::label $page.title_l -text "title" 
@@ -770,6 +789,7 @@ itcl::body blt::PrintGraph::BuildGeneralTab {} {
 }
 
 itcl::body blt::PrintGraph::BuildLegendTab {} {
+
     itk_component add legend_page {
         blt::tk::frame $itk_component(tabs).legend_page 
     }
@@ -777,8 +797,7 @@ itcl::body blt::PrintGraph::BuildLegendTab {} {
     $itk_component(tabs) insert end "legend" \
         -text "Legend" -padx 2 -pady 2 -window $page -fill both
 
-    blt::tk::checkbutton $page.show -text "show legend" \
-        -offvalue 1 -onvalue 0 \
+    blt::tk::checkbutton $page.show -text "hide legend" \
         -variable [itcl::scope _settings(legend-hide)]  \
         -command [itcl::code $this ApplyLegendSettings] 
 
@@ -788,37 +807,31 @@ itcl::body blt::PrintGraph::BuildLegendTab {} {
         -width 1i \
         -textvariable [itcl::scope _settings(legend-position)] \
         -editable no -menu $m \
-	-iconvariable [itcl::scope _positionIcon] \
-        -command [itcl::code $this ApplyGeneralSettings]
+	-iconvariable [itcl::scope _iconVar(position)] \
+        -command [itcl::code $this ApplyLegendSettings]
     blt::combomenu $m \
         -xscrollbar $m.xs \
         -yscrollbar $m.ys  \
         -textvariable [itcl::scope _settings(legend-position)] \
-	-iconvariable [itcl::scope _positionIcon] \
+	-iconvariable [itcl::scope _iconVar(position)] \
         -height { 0 2i } 
     blt::tk::scrollbar $m.xs
     blt::tk::scrollbar $m.ys
-    foreach { value name } {
-        "leftmargin"	"left margin"  
-        "rightmargin"	"right margin"  
-        "bottommargin"	"bottom margin"  
-        "topmargin"	"top margin"  
-        "plotarea"	"inside plot"
-    } {
-	$m add -text $name -value $value
+    foreach name { "left" "right" "bottom" "top" "plotarea" } {
+	$m add -text $name -value $name
     }
 
     blt::tk::label $page.anchor_l -text "anchor"
     set m $page.anchor.menu
     blt::comboentry $page.anchor \
         -width 1i \
-        -textvariable [itcl::scope _anchorText] \
+        -textvariable [itcl::scope _textVar(anchor)] \
         -editable no -menu $m \
         -command [itcl::code $this ApplyLegendSettings]
     blt::combomenu $m \
         -xscrollbar $m.xs \
         -yscrollbar $m.ys  \
-        -textvariable [itcl::scope _anchorText] \
+        -textvariable [itcl::scope _textVar(anchor)] \
         -valuevariable [itcl::scope _settings(legend-anchor)] \
         -height { 0 2i } 
     blt::tk::scrollbar $m.xs
@@ -842,23 +855,6 @@ itcl::body blt::PrintGraph::BuildLegendTab {} {
         -variable [itcl::scope _settings(legend-borderwidth)] \
         -onvalue 1 -offvalue 0 \
         -command [itcl::code $this ApplyLegendSettings]
-
-    blt::tk::label $page.element_l -text "element" 
-    set m $page.element.menu
-    blt::comboentry $page.element \
-	-width 2i \
-        -textvariable [itcl::scope _settings(legend-element)] \
-        -editable no -menu $m \
-        -command [itcl::code $this GetElement]
-    itk_component add element_menu {
-	blt::combomenu $m \
-	    -xscrollbar $m.xs \
-	    -yscrollbar $m.ys  \
-	    -textvariable [itcl::scope _settings(legend-element)] \
-	    -height { 0 2i }
-    }
-    blt::tk::scrollbar $m.xs
-    blt::tk::scrollbar $m.ys
 
     blt::tk::label $page.font_l -text "font"
     set m $page.fontfamily.menu
@@ -922,15 +918,56 @@ itcl::body blt::PrintGraph::BuildLegendTab {} {
 	-command [itcl::code $this ApplyLegendSettings] \
 	-variable [itcl::scope _settings(legend-fontslant)]
 
-    set f $page.frame 
+    blt::table $page \
+	0,0 $page.show -cspan 4 -anchor w \
+	1,0 $page.border -cspan 4 -anchor w \
+	2,0 $page.position_l -anchor e \
+	2,1 $page.position -fill x \
+	3,0 $page.anchor_l -anchor e \
+	3,1 $page.anchor -fill x   \
+	4,0 $page.font_l -anchor e  \
+	4,1 $page.fontfamily -fill x \
+	4,2 $page.fontsize -fill x \
+	4,3 $page.fontweight -anchor e \
+	4,4 $page.fontslant -anchor e 
 
-    set bg [eval blt::background create linear -relativeto $itk_component(tabs)]
-    set bg grey95
-    option add *frame.BltTkLabel.background $bg
-    option add *frame.BltTkCheckbutton.background $bg
-    option add *frame.BltTkPushbutton.background $bg
+    blt::table configure $page r* -resize none -pady { 0 2 }
+    blt::table configure $page c* -resize none
+    blt::table configure $page  r* -pady 1
+    blt::table configure $page r5 -height 0.125i
+    blt::table configure $page c1 r7 -resize both
+    blt::table configure $page r0 -pady { 0.125i 0 }
 
-    blt::tk::frame $f -bg $bg
+}
+
+itcl::body blt::PrintGraph::BuildElementTab {} {
+
+    itk_component add element_page {
+        blt::tk::frame $itk_component(tabs).element_page 
+    }
+    set page $itk_component(element_page)
+
+    $itk_component(tabs) insert end "element" \
+        -text "Element" -padx 2 -pady 2 -window $page -fill both
+
+    set m $page.element.menu
+    blt::comboentry $page.element \
+	-width 2i \
+        -textvariable [itcl::scope _settings(legend-element)] \
+        -editable no -menu $m \
+        -command [itcl::code $this GetElement]
+    itk_component add elementMenu {
+	blt::combomenu $m \
+	    -xscrollbar $m.xs \
+	    -yscrollbar $m.ys  \
+	    -textvariable [itcl::scope _settings(legend-element)] \
+	    -height { 0 2i }
+    }
+    blt::tk::scrollbar $m.xs
+    blt::tk::scrollbar $m.ys
+
+    set f $page
+
     blt::tk::label $f.label_l -text "label" 
     entry $f.label \
         -background white \
@@ -942,17 +979,102 @@ itcl::body blt::PrintGraph::BuildLegendTab {} {
     set m $f.color.menu
     blt::comboentry $f.color \
         -width 1i \
-        -textvariable [itcl::scope _colorText] \
-        -iconvariable [itcl::scope _colorIcon] \
+        -textvariable [itcl::scope _textVar(color)] \
+        -iconvariable [itcl::scope _iconVar(color)] \
         -editable no -menu $m \
         -command [itcl::code $this ApplyElementSettings]
-    itk_component add color_menu {
+    itk_component add colorMenu {
 	blt::combomenu $m \
 	    -xscrollbar $m.xs \
 	    -yscrollbar $m.ys  \
-	    -textvariable [itcl::scope _colorText] \
-	    -iconvariable [itcl::scope _colorIcon] \
+	    -textvariable [itcl::scope _textVar(color)] \
+	    -iconvariable [itcl::scope _iconVar(color)] \
 	    -valuevariable [itcl::scope _settings(element-color)] \
+	    -height { 0 2i }
+    }
+    blt::tk::scrollbar $m.xs
+    blt::tk::scrollbar $m.ys
+    foreach {rgb name} {
+        "#000000" "black" 
+        "#ffffff" "white" 
+        "#0000cd" "blue" 
+        "#cd0000" "red" 
+        "#00cd00" "green" 
+        "#3a5fcd" "royal blue" 
+        "#cdcd00" "yellow" 
+        "#cd1076" "deep pink" 
+        "#009acd" "deep sky blue" 
+        "#00c5cd" "turquoise" 
+        "#a2b5cd" "light steel blue" 
+        "#7ac5cd" "cadet blue" 
+        "#66cdaa" "aquamarine" 
+        "#a2cd5a" "dark olive green" 
+        "#cd9b9b" "rosy brown" 
+        "#0000ff" "blue1" 
+        "#ff0000" "red1" 
+        "#00ff00" "green1" 
+    } {
+	AddColorToMenu $m $name $rgb
+    }
+
+    blt::tk::label $f.fill_l -text "fill"
+    set m $f.fill.menu
+    blt::comboentry $f.fill \
+        -width 1i \
+        -textvariable [itcl::scope _textVar(fill)] \
+        -iconvariable [itcl::scope _iconVar(fill)] \
+        -editable no -menu $m \
+        -command [itcl::code $this ApplyElementSettings]
+    itk_component add fillMenu {
+	blt::combomenu $m \
+	    -xscrollbar $m.xs \
+	    -yscrollbar $m.ys  \
+	    -textvariable [itcl::scope _textVar(fill)] \
+	    -iconvariable [itcl::scope _iconVar(fill)] \
+	    -valuevariable [itcl::scope _settings(element-fill)] \
+	    -height { 0 2i }
+    }
+    blt::tk::scrollbar $m.xs
+    blt::tk::scrollbar $m.ys
+    foreach {rgb name} {
+        "#000000" "black" 
+        "#ffffff" "white" 
+        "#0000cd" "blue" 
+        "#cd0000" "red" 
+        "#00cd00" "green" 
+        "#3a5fcd" "royal blue" 
+        "#cdcd00" "yellow" 
+        "#cd1076" "deep pink" 
+        "#009acd" "deep sky blue" 
+        "#00c5cd" "turquoise" 
+        "#a2b5cd" "light steel blue" 
+        "#7ac5cd" "cadet blue" 
+        "#66cdaa" "aquamarine" 
+        "#a2cd5a" "dark olive green" 
+        "#cd9b9b" "rosy brown" 
+        "#0000ff" "blue1" 
+        "#ff0000" "red1" 
+        "#00ff00" "green1" 
+    } {
+	AddColorToMenu $m $name $rgb
+    }
+
+
+    blt::tk::label $f.outline_l -text "outline"
+    set m $f.outline.menu
+    blt::comboentry $f.outline \
+        -width 1i \
+        -textvariable [itcl::scope _textVar(outline)] \
+        -iconvariable [itcl::scope _iconVar(outline)] \
+        -editable no -menu $m \
+        -command [itcl::code $this ApplyElementSettings]
+    itk_component add outlineMenu {
+	blt::combomenu $m \
+	    -xscrollbar $m.xs \
+	    -yscrollbar $m.ys  \
+	    -textvariable [itcl::scope _textVar(outline)] \
+	    -iconvariable [itcl::scope _iconVar(outline)] \
+	    -valuevariable [itcl::scope _settings(element-outline)] \
 	    -height { 0 2i }
     }
     blt::tk::scrollbar $m.xs
@@ -984,17 +1106,17 @@ itcl::body blt::PrintGraph::BuildLegendTab {} {
     set m $f.symbol.menu
     blt::comboentry $f.symbol \
         -width 1i \
-        -textvariable [itcl::scope _symbolText] \
-        -iconvariable [itcl::scope _symbolIcon] \
+        -textvariable [itcl::scope _textVar(symbol)] \
+        -iconvariable [itcl::scope _iconVar(symbol)] \
         -editable no \
 	-menu $m \
         -command [itcl::code $this ApplyElementSettings]
-    itk_component add symbol_menu {
+    itk_component add symbolMenu {
 	blt::combomenu $m \
 	    -xscrollbar $m.xs \
 	    -yscrollbar $m.ys  \
-	    -textvariable [itcl::scope _symbolText] \
-	    -iconvariable [itcl::scope _symbolIcon] \
+	    -textvariable [itcl::scope _textVar(symbol)] \
+	    -iconvariable [itcl::scope _iconVar(symbol)] \
 	    -valuevariable [itcl::scope _settings(element-symbol)] \
 	    -height { 0 2i }
     }
@@ -1017,16 +1139,16 @@ itcl::body blt::PrintGraph::BuildLegendTab {} {
     set m $f.dashes.menu
     blt::comboentry $f.dashes \
         -width 1i \
-        -textvariable [itcl::scope _dashesText] \
-        -iconvariable [itcl::scope _dashesIcon] \
+        -textvariable [itcl::scope _textVar(dashes)] \
+        -iconvariable [itcl::scope _iconVar(dashes)] \
         -editable no -menu $m \
         -command [itcl::code $this ApplyElementSettings]
-    itk_component add dashes_menu {
+    itk_component add dashesMenu {
 	blt::combomenu $m \
 	    -xscrollbar $m.xs \
 	    -yscrollbar $m.ys  \
-	    -textvariable [itcl::scope _dashesText] \
-	    -iconvariable [itcl::scope _dashesIcon] \
+	    -textvariable [itcl::scope _textVar(dashes)] \
+	    -iconvariable [itcl::scope _iconVar(dashes)] \
 	    -valuevariable [itcl::scope _settings(element-dashes)] \
 	    -height { 0 2i }
     }
@@ -1042,42 +1164,26 @@ itcl::body blt::PrintGraph::BuildLegendTab {} {
 	$m add -text $name -value $value 
     }
 
-    blt::table $f \
-	0,0 $f.label_l -anchor e \
-	0,1 $f.label -fill x  \
-	1,0 $f.symbol_l -anchor e \
-	1,1 $f.symbol -fill x \
-	2,0 $f.color_l -anchor e \
-	2,1 $f.color -fill x \
-	3,0 $f.dashes_l -anchor e \
-	3,1 $f.dashes -fill x 
-    blt::table configure $f r* c* -resize none
-    blt::table configure $f c1 -resize both
-    blt::table configure $f r* -pady 3
-
     blt::table $page \
-	0,0 $page.show -cspan 4 -anchor w \
-	1,0 $page.border -cspan 4 -anchor w \
-	2,0 $page.position_l -anchor e \
-	2,1 $page.position -fill x \
-	3,0 $page.anchor_l -anchor e \
-	3,1 $page.anchor -fill x   \
-	4,0 $page.font_l -anchor e  \
-	4,1 $page.fontfamily -fill x \
-	4,2 $page.fontsize -fill x \
-	4,3 $page.fontweight -anchor e \
-	4,4 $page.fontslant -anchor e \
-	6,0 $page.element_l -anchor e -cspan 1 \
-	6,1 $page.element -fill x -cspan 2 \
-	7,1 $f -cspan 2 -anchor w -fill x
+	0,0 $page.element -fill x -cspan 2 -pady 0.06i \
+	1,0 $page.label_l -anchor e \
+	1,1 $page.label -fill x  \
+	2,0 $page.symbol_l -anchor e \
+	2,1 $page.symbol -fill x \
+	3,0 $page.color_l -anchor e \
+	3,1 $page.color -fill x \
+	4,0 $page.fill_l -anchor e \
+	4,1 $page.fill -fill x \
+	5,0 $page.outline_l -anchor e \
+	5,1 $page.outline -fill x \
+	6,0 $page.dashes_l -anchor e \
+	6,1 $page.dashes -fill x 
 
-    blt::table configure $page r* -resize none -pady { 0 2 }
-    blt::table configure $page c* -resize none
-    blt::table configure $page  r* -pady 1
-    blt::table configure $page r5 -height 0.125i
-    blt::table configure $page c1 r8 -resize both
-    blt::table configure $page r0 -pady { 0.125i 0 }
-
+    blt::table configure $page c0 -width .7i
+    blt::table configure $page c* r* -resize none
+    blt::table configure $page r* -pady 4
+    blt::table configure $page c2 -padx 4
+    blt::table configure $page r7 c1 -resize both
 }
 
 itcl::body blt::PrintGraph::BuildAxisTab {} {
@@ -1088,18 +1194,17 @@ itcl::body blt::PrintGraph::BuildAxisTab {} {
     $itk_component(tabs) insert end "axis" \
 	-text "Axis" -padx 2 -pady 2 -window $page -fill both
     
-    blt::tk::label $page.axis_l -text "axis" 
     set m $page.axis.menu
     blt::comboentry $page.axis \
         -width 1i \
-        -textvariable [itcl::scope _axisText] \
+        -textvariable [itcl::scope _textVar(axis)] \
         -editable no -menu $m \
         -command [itcl::code $this GetAxis]
-    itk_component add axis_menu {
+    itk_component add axisMenu {
 	blt::combomenu $m \
 	    -xscrollbar $m.xs \
 	    -yscrollbar $m.ys  \
-	    -textvariable [itcl::scope _axisText] \
+	    -textvariable [itcl::scope _textVar(axis)] \
 	    -height { 0 2i }
     }
     blt::tk::scrollbar $m.xs
@@ -1181,6 +1286,7 @@ itcl::body blt::PrintGraph::BuildAxisTab {} {
     blt::comboentry $page.tickfontsize \
 	-textvariable [itcl::scope _settings(axis-ticks-fontsize)] \
 	-editable no -menu $m \
+	-width 0.3i \
 	-command [itcl::code $this ApplyAxisSettings]
     blt::combomenu $m \
 	-xscrollbar $m.xs \
@@ -1189,7 +1295,7 @@ itcl::body blt::PrintGraph::BuildAxisTab {} {
 	-height { 0 2i } 
     blt::tk::scrollbar $m.xs
     blt::tk::scrollbar $m.ys
-    foreach size { "8" "9" "10" "11" "12" "14" "17" "18" "20" } {
+    foreach size { 6 7 8 9 10 11 12 14 17 18 20 } {
 	$m add -text $size -value $size
     }
 
@@ -1242,6 +1348,7 @@ itcl::body blt::PrintGraph::BuildAxisTab {} {
     blt::comboentry $page.titlefontsize \
 	-textvariable [itcl::scope _settings(axis-title-fontsize)] \
 	-editable no -menu $m \
+	-width 0.3i \
 	-command [itcl::code $this ApplyAxisSettings]
     blt::combomenu $m \
 	-xscrollbar $m.xs \
@@ -1250,7 +1357,7 @@ itcl::body blt::PrintGraph::BuildAxisTab {} {
 	-height { 0 2i } 
     blt::tk::scrollbar $m.xs
     blt::tk::scrollbar $m.ys
-    foreach size { "8" "9" "10" "11" "12" "14" "17" "18" "20" } {
+    foreach size { 6 7 8 9 10 11 12 14 17 18 20 } {
 	$m add -text $size -value $size
     }
 
@@ -1273,8 +1380,7 @@ itcl::body blt::PrintGraph::BuildAxisTab {} {
 	-variable [itcl::scope _settings(axis-title-fontslant)]
 
     blt::table $page \
-	0,0 $page.axis_l -anchor e  -pady 6 \
-	0,1 $page.axis -anchor w -cspan 6 \
+	0,0 $page.axis -anchor w -cspan 8 -fill x -pady 0.06i \
 	2,1 $page.title_l -anchor e \
 	2,2 $page.title -fill x -cspan 5 \
 	3,1 $page.min_l -anchor e \
@@ -1304,7 +1410,7 @@ itcl::body blt::PrintGraph::BuildAxisTab {} {
     blt::table configure $page  r* c* -resize none
     blt::table configure $page  r* -pady 1
     blt::table configure $page  c1 -padx { 0 2 }
-    blt::table configure $page r11 -resize both
+    blt::table configure $page r14 -resize both
 }
 
 itcl::body blt::PrintGraph::ApplyGeneralSettings {} {
@@ -1333,7 +1439,7 @@ itcl::body blt::PrintGraph::ApplyLegendSettings {} {
 }
 
 itcl::body blt::PrintGraph::ApplyAxisSettings {} {
-    set axis $_axisText
+    set axis $_textVar(axis)
     set type [GetAxisType $axis]
     $_clone configure -plotpad${type} $_settings(axis-plotpad)
     foreach option { -grid -min -max -loose -title -stepsize -subdivisions } {
@@ -1370,22 +1476,16 @@ itcl::body blt::PrintGraph::ApplyAxisSettings {} {
 
 itcl::body blt::PrintGraph::ApplyElementSettings {} {
     set page $itk_component(legend_page)
-    if { $_clone != "" } {
-	set elem $_settings(legend-element)
-	foreach option { -color -label } {
-	    SetNamedComponentOption element $elem $option
-	}
-	$_clone element configure $elem \
-	    -fill $_settings(element-color) \
-	    -outline $_settings(element-color)
-	
-	if { [$_clone element type $elem] != "bar" } {
-	    foreach option { -symbol -dashes } {
-		SetNamedComponentOption element $elem $option 
-	    }
-	}
-	RegeneratePreview
+    set elem $_settings(legend-element)
+    foreach option { -color -fill -outline -label } {
+	SetNamedComponentOption element $elem $option
     }
+    if { [$_clone element type $elem] != "bar" } {
+	foreach option { -symbol -dashes } {
+	    SetNamedComponentOption element $elem $option 
+	}
+    }
+    RegeneratePreview
 }
 
 itcl::body blt::PrintGraph::SetLayoutOption { opt } {
@@ -1411,13 +1511,17 @@ itcl::body blt::PrintGraph::ApplyLayoutSettings {} {
 
 
 itcl::body blt::PrintGraph::InitializeSettings {} {
+    if { [info exists _settings(initialized)] && $_settings(initialized) } {
+	return
+    }
+    set _settings(initialized) 1
     # General settings
     set page $itk_component(graph_page)
 
     # Always set to "jpg" "ieee"
     set _settings(general-format)   \
-	"JPEG Joint Photographic Experts Group Format" 
-    $page.format.menu select "JPEG Joint Photographic Experts Group Format" 
+	"Joint Photographic Experts Group (JPEG)" 
+    $page.format.menu select "Joint Photographic Experts Group (JPEG)" 
 
     set _settings(general-title) [$_clone cget -title]
 
@@ -1436,11 +1540,10 @@ itcl::body blt::PrintGraph::InitializeSettings {} {
     # Legend settings
     set page $itk_component(legend_page)
 
-    set names [$_clone element show]
-    foreach name $names {
-	$itk_component(element_menu) add -text $name
+    foreach name [$_clone element show] {
+	$itk_component(elementMenu) add -text $name
     }
-    $itk_component(element_menu) select 0
+    $itk_component(elementMenu) select 0
 
     # Always set the borderwidth to be not displayed
     set _settings(legend-borderwidth) 0
@@ -1456,13 +1559,13 @@ itcl::body blt::PrintGraph::InitializeSettings {} {
     # Axis settings
     set page $itk_component(axis_page)
     set names [lsort [$_clone axis names]] 
-    $itk_component(axis_menu) delete all
+    $itk_component(axisMenu) delete all
     foreach axis $names {
 	if { $axis == "z" } {
 	    continue
 	}
 	if { ![$_clone axis cget $axis -hide] } {
-	    $itk_component(axis_menu) add -text $axis -value $axis
+	    $itk_component(axisMenu) add -text $axis -value $axis
 	}
 	lappend axisnames $axis
     }
@@ -1472,7 +1575,7 @@ itcl::body blt::PrintGraph::InitializeSettings {} {
     set _settings(axis-zero) 1
     set _settings(axis-plotpad) [Pixels2Inches [$_clone cget -plotpadx]]
     # Pick the first axis to initially display
-    $itk_component(axis_menu) select 0
+    $itk_component(axisMenu) select 0
     GetAxis 
     RegeneratePreview
 }

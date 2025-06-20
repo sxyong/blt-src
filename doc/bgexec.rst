@@ -104,20 +104,20 @@ or double dashes (--).  The following options are available for
     echoed to the stdout/stderr of the TCL program. *EchoName* can
     be one of the following.
 
-    **stderr**
-      Echo the standard error of the pipeline to the standard error
-      of the TCL program.
+      **stderr**
+	Echo the standard error of the pipeline to the standard error
+	of the TCL program.
 
-    **stdout**
-      Echo the standard output of the pipeline to the standard output
-      of the TCL program.
+      **stdout**
+	Echo the standard output of the pipeline to the standard output
+	of the TCL program.
 
-    **both**
-      Echo both the standard output and error of the pipeline to the
-      standard output and error of the TCL program.
+      **both**
+	Echo both the standard output and error of the pipeline to the
+	standard output and error of the TCL program.
 
-    **none**
-      Do not echo the standard output and error of the pipeline.
+      **none**
+	Do not echo the standard output and error of the pipeline.
 
     The default is "none".
     

@@ -1,4 +1,3 @@
-
 package require BLT
 
 if {[info procs test] != "test"} {
@@ -15,19 +14,19 @@ test timestamp.1 {timestamp no args} {
     list [catch {blt::timestamp} msg] $msg
 } {1 {wrong # args: should be one of...
   blt::timestamp format seconds ?switches ...?
-  blt::timestamp parse timeStamp
-  blt::timestamp scan timeStamp}}
+  blt::timestamp parse timeStamp ?switches ...?
+  blt::timestamp scan timeStamp ?switches ...?}}
 
 test timestamp.2 {timestamp bad arg} {
     list [catch {blt::timestamp badArg} msg] $msg
 } {1 {bad operation "badArg": should be one of...
   blt::timestamp format seconds ?switches ...?
-  blt::timestamp parse timeStamp
-  blt::timestamp scan timeStamp}}
+  blt::timestamp parse timeStamp ?switches ...?
+  blt::timestamp scan timeStamp ?switches ...?}}
 
 test timestamp.3 {timestamp scan no arg} {
     list [catch {blt::timestamp scan} msg] $msg
-} {1 {wrong # args: should be "blt::timestamp scan timeStamp"}}
+} {1 {wrong # args: should be "blt::timestamp scan timeStamp ?switches ...?"}}
 
 test timestamp.4 {timestamp format no arg} {
     list [catch {blt::timestamp format} msg] $msg
@@ -1640,7 +1639,7 @@ test timestamp.194 {timestamp format %S} {
 } {0 59}
 
 # Fractional seconds (non-standard) 
-test timestamp.194 {timestamp format %f} { 
+test timestamp.195 {timestamp format %f} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 1, 1970 00:00:59.9999123"]
 	blt::timestamp format $d1 -format "%f"
@@ -1648,7 +1647,7 @@ test timestamp.194 {timestamp format %f} {
 } {0 .9999123}
 
 # Time hh:mm:ss
-test timestamp.195 {timestamp format %T} { 
+test timestamp.196 {timestamp format %T} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 1, 1970 01:02:03"]
 	blt::timestamp format $d1 -format "%T"
@@ -1656,7 +1655,7 @@ test timestamp.195 {timestamp format %T} {
 } {0 01:02:03}
 
 # Day of week 1-7 Sunday = 1
-test timestamp.196 {timestamp format %u} { 
+test timestamp.197 {timestamp format %u} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 1, 1970"]
 	blt::timestamp format $d1 -format "%u"
@@ -1664,7 +1663,7 @@ test timestamp.196 {timestamp format %u} {
 } {0 5}
 
 # Day of week 1-7 Sunday = 1
-test timestamp.197 {timestamp format %u} { 
+test timestamp.198 {timestamp format %u} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 5, 2014"]
 	blt::timestamp format $d1 -format "%u"
@@ -1672,7 +1671,7 @@ test timestamp.197 {timestamp format %u} {
 } {0 1}
 
 # Week number (01-53).  Sunday is first day of week.
-test timestamp.198 {timestamp format %U} { 
+test timestamp.199 {timestamp format %U} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 5, 2014"]
 	blt::timestamp format $d1 -format "%U"
@@ -1680,7 +1679,7 @@ test timestamp.198 {timestamp format %U} {
 } {0 02}
 
 # ISO week number (01-53).  Monday is first day of week.
-test timestamp.199 {timestamp format %V} { 
+test timestamp.200 {timestamp format %V} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 5, 2014"]
 	blt::timestamp format $d1 -format "%V"
@@ -1688,7 +1687,7 @@ test timestamp.199 {timestamp format %V} {
 } {0 01}
 
 # Week day (0-6). Sunday is 0.
-test timestamp.200 {timestamp format %w} { 
+test timestamp.201 {timestamp format %w} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 5, 2014"]
 	blt::timestamp format $d1 -format "%w"
@@ -1697,7 +1696,7 @@ test timestamp.200 {timestamp format %w} {
 
 # Week (00-53). Monday is the first day of week. (I don't know what this
 # is.)
-test timestamp.201 {timestamp format %W} { 
+test timestamp.202 {timestamp format %W} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 5, 2014"]
 	blt::timestamp format $d1 -format "%W"
@@ -1705,7 +1704,7 @@ test timestamp.201 {timestamp format %W} {
 } {0 01}
 
 # Timestamp representation mm/dd/yy
-test timestamp.202 {timestamp format %x} { 
+test timestamp.203 {timestamp format %x} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 5, 2014"]
 	blt::timestamp format $d1 -format "%x"
@@ -1713,7 +1712,7 @@ test timestamp.202 {timestamp format %x} {
 } {0 01/05/14}
 
 # Year last 2 digits (yy)
-test timestamp.203 {timestamp format %y} { 
+test timestamp.204 {timestamp format %y} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 5, 2014"]
 	blt::timestamp format $d1 -format "%y"
@@ -1721,7 +1720,7 @@ test timestamp.203 {timestamp format %y} {
 } {0 14}
 
 # Year 4 digits (yyyy)
-test timestamp.204 {timestamp format %Y} { 
+test timestamp.205 {timestamp format %Y} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 5, 2014"]
 	blt::timestamp format $d1 -format "%Y"
@@ -1729,7 +1728,7 @@ test timestamp.204 {timestamp format %Y} {
 } {0 2014}
 
 # Year 5 digits (yyyyy)
-test timestamp.205 {timestamp format %Y} { 
+test timestamp.206 {timestamp format %Y} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 5, 12014"]
 	blt::timestamp format $d1 -format "%Y"
@@ -1737,7 +1736,7 @@ test timestamp.205 {timestamp format %Y} {
 } {0 12014}
 
 # Timezone
-test timestamp.206 {timestamp format %z} { 
+test timestamp.207 {timestamp format %z} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 5, 2014"]
 	blt::timestamp format $d1 -format "%z"
@@ -1745,7 +1744,7 @@ test timestamp.206 {timestamp format %z} {
 } {0 +0000}
 
 # Timezone (always +0000).
-test timestamp.207 {timestamp format %z} { 
+test timestamp.208 {timestamp format %z} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 5, 2014 PST"]
 	blt::timestamp format $d1 -format "%z"
@@ -1753,7 +1752,7 @@ test timestamp.207 {timestamp format %z} {
 } {0 +0000}
 
 # Mixed.
-test timestamp.208 {timestamp format "abcd%aefghi"} { 
+test timestamp.209 {timestamp format "abcd%aefghi"} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 5, 2014 PST"]
 	blt::timestamp format $d1 -format "abcd%aefghi"
@@ -1761,7 +1760,7 @@ test timestamp.208 {timestamp format "abcd%aefghi"} {
 } {0 abcdSunefghi}
 
 # Non-substitutions.
-test timestamp.209 {timestamp format "%E%i%J%K%L%n%q%Q%v%X%Z"} { 
+test timestamp.210 {timestamp format "%E%i%J%K%L%n%q%Q%v%X%Z"} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 5, 2014 PST"]
 	blt::timestamp format $d1 -format "%E%i%J%K%L%n%q%Q%v%X%Z"
@@ -1769,7 +1768,7 @@ test timestamp.209 {timestamp format "%E%i%J%K%L%n%q%Q%v%X%Z"} {
 } {0 %E%i%J%K%L%n%q%Q%v%X%Z}
 
 # Non-substitutions.
-test timestamp.210 {timestamp format "%E%i%J%K%L%n%q%Q%v%X%Z%%s"} { 
+test timestamp.211 {timestamp format "%E%i%J%K%L%n%q%Q%v%X%Z%%s"} { 
     list [catch {
  	set d1 [blt::timestamp scan "Jan 5, 2014 PST"]
 	blt::timestamp format $d1 -format "%E%i%J%K%L%n%q%Q%v%X%Z%%s"
@@ -1777,355 +1776,355 @@ test timestamp.210 {timestamp format "%E%i%J%K%L%n%q%Q%v%X%Z%%s"} {
 } {0 %E%i%J%K%L%n%q%Q%v%X%Z%s}
 
 
-test timestamp.211 {timestamp scan "dd month yyyy"} { 
+test timestamp.212 {timestamp scan "dd month yyyy"} { 
     list [catch { blt::timestamp scan "01 January 1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.212 {timestamp scan "dd mon yyyy"} { 
+test timestamp.213 {timestamp scan "dd mon yyyy"} { 
     list [catch { blt::timestamp scan "01 Jan 1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.213 {timestamp scan "dd mm yyyy"} { 
+test timestamp.214 {timestamp scan "dd mm yyyy"} { 
     list [catch { blt::timestamp scan "01 01 1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.214 {timestamp scan "dd month"} { 
+test timestamp.215 {timestamp scan "dd month"} { 
     list [catch { blt::timestamp scan "01 January" } msg] $msg
 } {0 0.0}
 
-test timestamp.215 {timestamp scan "dd mon"} { 
+test timestamp.216 {timestamp scan "dd mon"} { 
     list [catch { blt::timestamp scan "01 Jan" } msg] $msg
 } {0 0.0}
 
-test timestamp.216 {timestamp scan "dd mm"} { 
+test timestamp.217 {timestamp scan "dd mm"} { 
     list [catch { blt::timestamp scan "01 01" } msg] $msg
 } {0 0.0}
 
-test timestamp.217 {timestamp scan "dd-month-yyyy"} { 
+test timestamp.218 {timestamp scan "dd-month-yyyy"} { 
     list [catch { blt::timestamp scan "01-January-1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.218 {timestamp scan "dd-mon-yyyy"} { 
+test timestamp.219 {timestamp scan "dd-mon-yyyy"} { 
     list [catch { blt::timestamp scan "01-Jan-1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.219 {timestamp scan "dd-mm-yyyy"} { 
+test timestamp.220 {timestamp scan "dd-mm-yyyy"} { 
     list [catch { blt::timestamp scan "01-01-1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.220 {timestamp scan "dd/month/yyyy"} { 
+test timestamp.221 {timestamp scan "dd/month/yyyy"} { 
     list [catch { blt::timestamp scan "01/January/1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.221 {timestamp scan "dd/mon/yyyy"} { 
+test timestamp.222 {timestamp scan "dd/mon/yyyy"} { 
     list [catch { blt::timestamp scan "01/Jan/1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.222 {timestamp scan "dd/mm/yyyy"} { 
+test timestamp.223 {timestamp scan "dd/mm/yyyy"} { 
     list [catch { blt::timestamp scan "01/01/1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.223 {timestamp scan "month dd"} { 
+test timestamp.224 {timestamp scan "month dd"} { 
     list [catch { blt::timestamp scan "January 01" } msg] $msg
 } {0 0.0}
 
-test timestamp.224 {timestamp scan "mon dd"} { 
+test timestamp.225 {timestamp scan "mon dd"} { 
     list [catch { blt::timestamp scan "Jan 01" } msg] $msg
 } {0 0.0}
 
-test timestamp.225 {timestamp scan "mm dd"} { 
+test timestamp.226 {timestamp scan "mm dd"} { 
     list [catch { blt::timestamp scan "01 01" } msg] $msg
 } {0 0.0}
 
 
-test timestamp.226 {timestamp scan "month dd yyyy"} { 
+test timestamp.227 {timestamp scan "month dd yyyy"} { 
     list [catch { blt::timestamp scan "January 01 1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.227 {timestamp scan "mon dd yyyy"} { 
+test timestamp.228 {timestamp scan "mon dd yyyy"} { 
     list [catch { blt::timestamp scan "Jan 01 1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.228 {timestamp scan "mm dd yyyy"} { 
+test timestamp.229 {timestamp scan "mm dd yyyy"} { 
     list [catch { blt::timestamp scan "01 01 1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.229 {timestamp scan "dd month yyyy"} { 
+test timestamp.230 {timestamp scan "dd month yyyy"} { 
     list [catch { blt::timestamp scan "02 January 1970" } msg] $msg
 } {0 86400.0}
 
-test timestamp.230 {timestamp scan "dd mon yyyy"} { 
+test timestamp.231 {timestamp scan "dd mon yyyy"} { 
     list [catch { blt::timestamp scan "02 Jan 1970" } msg] $msg
 } {0 86400.0}
 
 # Can't tell mm from dd. This if February 1st not January 2nd.
-test timestamp.231 {timestamp scan "dd mm yyyy"} { 
+test timestamp.232 {timestamp scan "dd mm yyyy"} { 
     list [catch { blt::timestamp scan "02 01 1970" } msg] $msg
 } {0 2678400.0}
 
-test timestamp.232 {timestamp scan "dd month"} { 
+test timestamp.233 {timestamp scan "dd month"} { 
     list [catch { blt::timestamp scan "02 January" } msg] $msg
 } {0 86400.0}
 
-test timestamp.233 {timestamp scan "dd mon"} { 
+test timestamp.234 {timestamp scan "dd mon"} { 
     list [catch { blt::timestamp scan "02 Jan" } msg] $msg
 } {0 86400.0}
 
 # Can't tell mm from dd. This if February 1st not January 2nd.
-test timestamp.234 {timestamp scan "dd mm"} { 
+test timestamp.235 {timestamp scan "dd mm"} { 
     list [catch { blt::timestamp scan "02 01" } msg] $msg
 } {0 2678400.0}
 
-test timestamp.235 {timestamp scan "dd-month-yyyy"} { 
+test timestamp.236 {timestamp scan "dd-month-yyyy"} { 
     list [catch { blt::timestamp scan "02-January-1970" } msg] $msg
 } {0 86400.0}
 
-test timestamp.236 {timestamp scan "dd-mon-yyyy"} { 
+test timestamp.237 {timestamp scan "dd-mon-yyyy"} { 
     list [catch { blt::timestamp scan "02-Jan-1970" } msg] $msg
 } {0 86400.0}
 
 # Can't tell mm from dd. This if February 1st not January 2nd.
-test timestamp.237 {timestamp scan "dd-mm-yyyy"} { 
+test timestamp.238 {timestamp scan "dd-mm-yyyy"} { 
     list [catch { blt::timestamp scan "02-01-1970" } msg] $msg
 } {0 2678400.0}
 
-test timestamp.238 {timestamp scan "dd/month/yyyy"} { 
+test timestamp.239 {timestamp scan "dd/month/yyyy"} { 
     list [catch { blt::timestamp scan "02/January/1970" } msg] $msg
 } {0 86400.0}
 
-test timestamp.239 {timestamp scan "dd/mon/yyyy"} { 
+test timestamp.240 {timestamp scan "dd/mon/yyyy"} { 
     list [catch { blt::timestamp scan "02/Jan/1970" } msg] $msg
 } {0 86400.0}
 
 # Can't tell mm from dd. This if February 1st not January 2nd.
-test timestamp.240 {timestamp scan "dd/mm/yyyy"} { 
+test timestamp.241 {timestamp scan "dd/mm/yyyy"} { 
     list [catch { blt::timestamp scan "02/01/1970" } msg] $msg
 } {0 2678400.0}
 
-test timestamp.241 {timestamp scan "month dd"} { 
+test timestamp.242 {timestamp scan "month dd"} { 
     list [catch { blt::timestamp scan "January 02" } msg] $msg
 } {0 86400.0}
 
-test timestamp.242 {timestamp scan "mon dd"} { 
+test timestamp.243 {timestamp scan "mon dd"} { 
     list [catch { blt::timestamp scan "Jan 02" } msg] $msg
 } {0 86400.0}
 
-test timestamp.243 {timestamp scan "mm dd"} { 
+test timestamp.244 {timestamp scan "mm dd"} { 
     list [catch { blt::timestamp scan "01 02" } msg] $msg
 } {0 86400.0}
 
 
-test timestamp.244 {timestamp scan "month dd yyyy"} { 
+test timestamp.245 {timestamp scan "month dd yyyy"} { 
     list [catch { blt::timestamp scan "January 02 1970" } msg] $msg
 } {0 86400.0}
 
-test timestamp.245 {timestamp scan "mon dd yyyy"} { 
+test timestamp.246 {timestamp scan "mon dd yyyy"} { 
     list [catch { blt::timestamp scan "Jan 02 1970" } msg] $msg
 } {0 86400.0}
 
-test timestamp.246 {timestamp scan "mm dd yyyy"} { 
+test timestamp.247 {timestamp scan "mm dd yyyy"} { 
     list [catch { blt::timestamp scan "01 02 1970" } msg] $msg
 } {0 86400.0}
 
-test timestamp.247 {timestamp scan "dd month yyyy"} { 
+test timestamp.248 {timestamp scan "dd month yyyy"} { 
     list [catch { blt::timestamp scan "31 January 1970" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.248 {timestamp scan "dd mon yyyy"} { 
+test timestamp.249 {timestamp scan "dd mon yyyy"} { 
     list [catch { blt::timestamp scan "31 Jan 1970" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.249 {timestamp scan "dd mm yyyy"} { 
+test timestamp.250 {timestamp scan "dd mm yyyy"} { 
     list [catch { blt::timestamp scan "31 01 1970" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.250 {timestamp scan "dd month"} { 
+test timestamp.251 {timestamp scan "dd month"} { 
     list [catch { blt::timestamp scan "31 January" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.251 {timestamp scan "dd mon"} { 
+test timestamp.252 {timestamp scan "dd mon"} { 
     list [catch { blt::timestamp scan "31 Jan" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.252 {timestamp scan "dd mm"} { 
+test timestamp.253 {timestamp scan "dd mm"} { 
     list [catch { blt::timestamp scan "31 01" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.253 {timestamp scan "dd-month-yyyy"} { 
+test timestamp.254 {timestamp scan "dd-month-yyyy"} { 
     list [catch { blt::timestamp scan "31-January-1970" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.254 {timestamp scan "dd-mon-yyyy"} { 
+test timestamp.255 {timestamp scan "dd-mon-yyyy"} { 
     list [catch { blt::timestamp scan "31-Jan-1970" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.255 {timestamp scan "dd-mm-yyyy"} { 
+test timestamp.256 {timestamp scan "dd-mm-yyyy"} { 
     list [catch { blt::timestamp scan "31-01-1970" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.256 {timestamp scan "dd/month/yyyy"} { 
+test timestamp.257 {timestamp scan "dd/month/yyyy"} { 
     list [catch { blt::timestamp scan "31/January/1970" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.257 {timestamp scan "dd/mon/yyyy"} { 
+test timestamp.258 {timestamp scan "dd/mon/yyyy"} { 
     list [catch { blt::timestamp scan "31/Jan/1970" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.258 {timestamp scan "dd/mm/yyyy"} { 
+test timestamp.259 {timestamp scan "dd/mm/yyyy"} { 
     list [catch { blt::timestamp scan "31/01/1970" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.259 {timestamp scan "month dd"} { 
+test timestamp.260 {timestamp scan "month dd"} { 
     list [catch { blt::timestamp scan "January 31" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.260 {timestamp scan "mon dd"} { 
+test timestamp.261 {timestamp scan "mon dd"} { 
     list [catch { blt::timestamp scan "Jan 31" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.261 {timestamp scan "mm dd"} { 
+test timestamp.262 {timestamp scan "mm dd"} { 
     list [catch { blt::timestamp scan "01 31" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.262 {timestamp scan "month dd yyyy"} { 
+test timestamp.263 {timestamp scan "month dd yyyy"} { 
     list [catch { blt::timestamp scan "January 31 1970" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.263 {timestamp scan "mon dd yyyy"} { 
+test timestamp.264 {timestamp scan "mon dd yyyy"} { 
     list [catch { blt::timestamp scan "Jan 31 1970" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.264 {timestamp scan "mm dd yyyy"} { 
+test timestamp.265 {timestamp scan "mm dd yyyy"} { 
     list [catch { blt::timestamp scan "01 31 1970" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.265 {timestamp scan "month dd, yyyy"} { 
+test timestamp.266 {timestamp scan "month dd, yyyy"} { 
     list [catch { blt::timestamp scan "January 31, 1970" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.266 {timestamp scan "mon dd, yyyy"} { 
+test timestamp.267 {timestamp scan "mon dd, yyyy"} { 
     list [catch { blt::timestamp scan "Jan 31, 1970" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.267 {timestamp scan "mm dd yyyy"} { 
+test timestamp.268 {timestamp scan "mm dd yyyy"} { 
     list [catch { blt::timestamp scan "01 31, 1970" } msg] $msg
 } {0 2592000.0}
 
-test timestamp.268 {timestamp scan "month yyyy"} { 
+test timestamp.269 {timestamp scan "month yyyy"} { 
     list [catch { blt::timestamp scan "January 1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.269 {timestamp scan "mon yyyy"} { 
+test timestamp.270 {timestamp scan "mon yyyy"} { 
     list [catch { blt::timestamp scan "Jan 1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.270 {timestamp scan "mm yyyy"} { 
+test timestamp.271 {timestamp scan "mm yyyy"} { 
     list [catch { blt::timestamp scan "01 1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.271 {timestamp scan "month, yyyy"} { 
+test timestamp.272 {timestamp scan "month, yyyy"} { 
     list [catch { blt::timestamp scan "January, 1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.272 {timestamp scan "mon, yyyy"} { 
+test timestamp.273 {timestamp scan "mon, yyyy"} { 
     list [catch { blt::timestamp scan "Jan, 1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.273 {timestamp scan "mm, yyyy"} { 
+test timestamp.274 {timestamp scan "mm, yyyy"} { 
     list [catch { blt::timestamp scan "01, 1970" } msg] $msg
 } {0 0.0}
 
-test timestamp.274 {timestamp scan "yyyy"} { 
+test timestamp.275 {timestamp scan "yyyy"} { 
     list [catch { blt::timestamp scan "1970" } msg] $msg
 } {0 0.0}
 
 # FIXME: error "week "-1" is out of range."
-test timestamp.275 {timestamp scan "yyyy-Www"} { 
+test timestamp.276 {timestamp scan "yyyy-Www"} { 
     list [catch { blt::timestamp scan "1970-W00" } msg] $msg
 } {1 {week "0" is out of range}}
 
-test timestamp.276 {timestamp scan "yyyy-Www-4"} { 
+test timestamp.277 {timestamp scan "yyyy-Www-4"} { 
     list [catch { blt::timestamp scan "1970W014" } msg] $msg
 } {0 0.0}
 
-test timestamp.277 {timestamp scan "yyyy-month"} { 
+test timestamp.278 {timestamp scan "yyyy-month"} { 
     list [catch { blt::timestamp scan "1970-January" } msg] $msg
 } {0 0.0}
 
-test timestamp.278 {timestamp scan "yyyy-mon"} { 
+test timestamp.279 {timestamp scan "yyyy-mon"} { 
     list [catch { blt::timestamp scan "1970-Jan" } msg] $msg
 } {0 0.0}
 
-test timestamp.279 {timestamp scan "yyyy-mm"} { 
+test timestamp.280 {timestamp scan "yyyy-mm"} { 
     list [catch { blt::timestamp scan "1970-01" } msg] $msg
 } {0 0.0}
 
-test timestamp.280 {timestamp scan "yyyy-month-dd"} { 
+test timestamp.281 {timestamp scan "yyyy-month-dd"} { 
     list [catch { blt::timestamp scan "1970-January-01" } msg] $msg
 } {0 0.0}
 
-test timestamp.281 {timestamp scan "yyyy-mon-dd"} { 
+test timestamp.282 {timestamp scan "yyyy-mon-dd"} { 
     list [catch { blt::timestamp scan "1970-Jan-01" } msg] $msg
 } {0 0.0}
 
-test timestamp.282 {timestamp scan "yyyy-mm-01"} { 
+test timestamp.283 {timestamp scan "yyyy-mm-01"} { 
     list [catch { blt::timestamp scan "1970-01-01" } msg] $msg
 } {0 0.0}
 
-test timestamp.283 {timestamp scan "yyyy/month/dd"} { 
+test timestamp.284 {timestamp scan "yyyy/month/dd"} { 
     list [catch { blt::timestamp scan "1970/January/01" } msg] $msg
 } {0 0.0}
 
-test timestamp.284 {timestamp scan "yyyy/mon/dd"} { 
+test timestamp.285 {timestamp scan "yyyy/mon/dd"} { 
     list [catch { blt::timestamp scan "1970/Jan/01" } msg] $msg
 } {0 0.0}
 
-test timestamp.285 {timestamp scan "yyyy/mm/01"} { 
+test timestamp.286 {timestamp scan "yyyy/mm/01"} { 
     list [catch { blt::timestamp scan "1970/01/01" } msg] $msg
 } {0 0.0}
 
-test timestamp.286 {timestamp scan "yyyyWww"} { 
+test timestamp.287 {timestamp scan "yyyyWww"} { 
     list [catch { blt::timestamp scan "1970W01" } msg] $msg
 } {0 -259200.0}
 
-test timestamp.287 {timestamp scan "yyyyWwwd"} { 
+test timestamp.288 {timestamp scan "yyyyWwwd"} { 
     list [catch { blt::timestamp scan "1970W014" } msg] $msg
 } {0 0.0}
 
-test timestamp.288 {timestamp scan "yyyymmdd"} { 
+test timestamp.289 {timestamp scan "yyyymmdd"} { 
     list [catch { blt::timestamp scan "19700101" } msg] $msg
 } {0 0.0}
 
-test timestamp.289 {timestamp scan "yyyymmdd"} { 
+test timestamp.290 {timestamp scan "yyyymmdd"} { 
     list [catch { blt::timestamp scan "19700102" } msg] $msg
 } {0 86400.0}
 
 
 # This is yyyyddd  
-test timestamp.290 {timestamp scan "yyyyddd"} { 
+test timestamp.291 {timestamp scan "yyyyddd"} { 
     list [catch { blt::timestamp scan "1970011" } msg] $msg
 } {0 864000.0}
 
 
-test timestamp.291 {timestamp scan "January 1st, 1970 America/New_York"} { 
+test timestamp.292 {timestamp scan "January 1st, 1970 America/New_York"} { 
     list [catch { blt::timestamp scan "January 1st, 1970 America/New_York" } msg] $msg
 } {0 18000.0}
 
-test timestamp.292 {timestamp scan "January 1st, 1970 EST"} { 
+test timestamp.293 {timestamp scan "January 1st, 1970 EST"} { 
     list [catch { blt::timestamp scan "January 1st, 1970 EST" } msg] $msg
 } {0 18000.0}
 
-test timestamp.293 {timestamp scan "January 1st, 1970 EDT"} { 
+test timestamp.294 {timestamp scan "January 1st, 1970 EDT"} { 
     list [catch { blt::timestamp scan "January 1st, 1970 EDT" } msg] $msg
 } {0 14400.0}
 
 # This makes no sense but...
-test timestamp.294 {timestamp scan "January 1st, 1970 EST DST"} { 
+test timestamp.295 {timestamp scan "January 1st, 1970 EST DST"} { 
     list [catch { blt::timestamp scan "January 1st, 1970 EST DST" } msg] $msg
 } {0 14400.0}
 
 set d2 [clock scan "November 12, 2007 12:00:00 PST" -gmt yes]
-test timestamp.295 {timestamp scan "November 12, 2007 12:00:00 PST"} { 
+test timestamp.296 {timestamp scan "November 12, 2007 12:00:00 PST"} { 
     list [catch {
 	set d1 [blt::timestamp scan "November 12, 2007 12:00:00 PST"]
 	expr { $d1 - double($d2) }
@@ -2133,21 +2132,21 @@ test timestamp.295 {timestamp scan "November 12, 2007 12:00:00 PST"} {
 } {0 0.0}
 
 set d2 [clock scan "January 01, 2015 EDT" -gmt yes]
-test timestamp.296 {timestamp scan "Jan 1st 2015 EDT"} { 
+test timestamp.297 {timestamp scan "Jan 1st 2015 EDT"} { 
     list [catch {
 	set d1 [blt::timestamp scan "Jan 1st 2015 EDT"]
 	expr { $d1 - double($d2) }
     } msg] $msg
 } {0 0.0}
 
-test timestamp.297 {timestamp scan "Jan 1st 2015 America/New_York"} { 
+test timestamp.298 {timestamp scan "Jan 1st 2015 America/New_York"} { 
     list [catch {
 	set d1 [blt::timestamp scan "Jan 1st 2015 America/New_York"]
 	expr { $d1 - double($d2) }
     } ] $msg
 } {0 0.0}
 
-test timestamp.298 {timestamp scan "Jan 1st 2015 America/New_York DST"} { 
+test timestamp.299 {timestamp scan "Jan 1st 2015 America/New_York DST"} { 
     list [catch {
 	set d1 [blt::timestamp scan "Jan 1st 2015 America/New_York DST"]
 	expr { $d1 - double($d2) }
@@ -2155,7 +2154,7 @@ test timestamp.298 {timestamp scan "Jan 1st 2015 America/New_York DST"} {
 } {0 0.0}
 
 
-test timestamp.299 {timestamp scan "Jan 1st 2015 EST5EDT"} { 
+test timestamp.300 {timestamp scan "Jan 1st 2015 EST5EDT"} { 
     list [catch {
 	set d1 [blt::timestamp scan "Jan 1st 2015 EST5EDT"]
 	expr { $d1 - double($d2) }
@@ -2165,7 +2164,7 @@ test timestamp.299 {timestamp scan "Jan 1st 2015 EST5EDT"} {
 # We don't check the validity of timezones (yet). Presumably we can
 # use the tz_database America/Los_Angeles rules to test PDT.
 set d2 [clock scan "November 02, 2007 12:00 PDT" -gmt yes]
-test timestamp.300 {timestamp scan "2007-11-02 12:00 America/Los_Angeles PDT"} {
+test timestamp.301 {timestamp scan "2007-11-02 12:00 America/Los_Angeles PDT"} {
     list [catch {
 	set d1 [blt::timestamp scan "2007-11-02 12:00 America/Los_Angeles PDT"]
 	expr { $d1 - double($d2) }
@@ -2174,7 +2173,7 @@ test timestamp.300 {timestamp scan "2007-11-02 12:00 America/Los_Angeles PDT"} {
 
 # Digital camera Exif tag timestamp. Why put colons in the date?
 set d2 [clock scan "June 2, 2011 13:49:18" -gmt yes]
-test timestamp.301 {timestamp scan "2011:06:02 13:49:18"} {
+test timestamp.302 {timestamp scan "2011:06:02 13:49:18"} {
     list [catch {
 	set d1 [blt::timestamp scan "2011:06:02 13:49:18"]
 	expr { $d1 - double($d2) }
@@ -2183,7 +2182,7 @@ test timestamp.301 {timestamp scan "2011:06:02 13:49:18"} {
 
 # Digital camera Exif tag timestamp. Why put colons in the date?
 set d2 [clock scan "2014-04-04 14:28:38b" -gmt yes]
-test timestamp.302 {timestamp scan "2014-04-04T14:28:38+02:00"} {
+test timestamp.303 {timestamp scan "2014-04-04T14:28:38+02:00"} {
     list [catch {
 	set d1 [blt::timestamp scan "2014-04-04T14:28:38+02:00"]
 	expr { $d1 - double($d2) }
@@ -2202,18 +2201,45 @@ foreach name [array names blt::timezones] {
     incr count
 }
     
-test timestamp.150 {timestamp scan "Dec 25, 1960"} { 
+test timestamp.304 {timestamp scan "Dec 25, 1960"} { 
     list [catch {
 	blt::timestamp format -284601600.0
     } msg] $msg
 } {0 {Sun Dec 25 00:00:00 +0000 1960}}
 
 
-test timestamp.151 {timestamp scan "Dec 25, 1960"} { 
+# FIXME: check rounding for fractional seconds. %f
+test timestamp.305 {timestamp format "Dec 25, 1960"} { 
     list [catch {
 	blt::timestamp format -284601600.9999 -format "%a %b %d %H:%M:%S%f %z %Y"
     } msg] $msg
-} {0 {Sun Dec 25 00:00:00 +0000 1960}}
+} {0 {Sat Dec 24 23:59:59.000100016594 +0000 1960}}
+
+
+test timestamp.305 {timestamp scan "05-05-05" -millennia 2000} { 
+    list [catch {
+	blt::timestamp format [blt::timestamp scan "05-05-05" -millennia 2000]
+    } msg] $msg
+} {0 {Thu May 05 00:00:00 +0000 2005}}
+
+test timestamp.305 {timestamp scan "05-05-05" -millennia 1800} { 
+    list [catch {
+	blt::timestamp format [blt::timestamp scan "05-05-05" -millennia 1800]
+    } msg] $msg
+} {0 {Sun May 05 00:00:00 +0000 1805}}
+
+test timestamp.305 {timestamp scan "05-05-05" -millennia 1900} { 
+    list [catch {
+	blt::timestamp format [blt::timestamp scan "05-05-05" -millennia 1900]
+    } msg] $msg
+} {0 {Fri May 05 00:00:00 +0000 1905}}
+
+test timestamp.305 {timestamp scan "05-05-05"} { 
+    list [catch {
+	blt::timestamp format [blt::timestamp scan "05-05-05"]
+    } msg] $msg
+} {0 {Fri May 05 00:00:00 +0000 1905}}
+
 
 
 

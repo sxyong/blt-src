@@ -51,7 +51,7 @@
  * Variable resolver routines.
  *
  * The following bit of magic is from [incr Tcl].  The following routines
- * are taken from [incr Tcl] to roughly duplicate how Tcl internally
+ * are taken from [incr Tcl] to roughly duplicate how TCL internally
  * creates variables.
  *
  * Note: There is no API for the variable resolver routines in the Tcl

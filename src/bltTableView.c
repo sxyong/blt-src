@@ -191,7 +191,7 @@ typedef ClientData (TagProc)(TableView *viewPtr, const char *string);
 #define DEF_FOCUS_HIGHLIGHT_BG          STD_NORMAL_BACKGROUND
 #define DEF_FOCUS_HIGHLIGHT_COLOR       RGB_BLACK
 #define DEF_FOCUS_HIGHLIGHT_WIDTH       "2"
-#define DEF_HEIGHT                      "400"
+#define DEF_HEIGHT                      "0"
 #define DEF_RELIEF                      "sunken"
 #define DEF_ROW_ACTIVE_TITLE_RELIEF     "raised"
 #define DEF_ROW_BIND_TAGS               "all"
@@ -231,7 +231,7 @@ typedef ClientData (TagProc)(TableView *viewPtr, const char *string);
 #define DEF_TABLE                       (char *)NULL
 #define DEF_TAKE_FOCUS                  "1"
 #define DEF_TITLES                      "columns"
-#define DEF_WIDTH                       "200"
+#define DEF_WIDTH                       "0"
 #define DEF_MAX_COLUMN_WIDTH            "0"
 #define DEF_MAX_ROW_HEIGHT              "0"
 
@@ -1440,7 +1440,8 @@ static void
 ClearSelections(TableView *viewPtr)
 {
     switch (viewPtr->selectMode) {
-    case SELECT_CELLS:
+    case SELECT_SINGLE_CELL:
+    case SELECT_MULTIPLE_CELLS:
         if (viewPtr->selectCells.cellTable.numEntries > 0) {
             Blt_DeleteHashTable(&viewPtr->selectCells.cellTable);
             Blt_InitHashTable(&viewPtr->selectCells.cellTable,
@@ -1993,7 +1994,7 @@ GetColumnByIndex(TableView *viewPtr, const char *string, Column **colPtrPtr)
         if ((objPtr != NULL) && ((objPtr->flags & DELETED) == 0)) {
             ItemType type;
 
-            type = (ItemType)Blt_GetCurrentHint(viewPtr->bindTable);
+            type = (ItemType)(intptr_t)Blt_GetCurrentHint(viewPtr->bindTable);
             switch (type) {
             case ITEM_COLUMN_TITLE:
             case ITEM_COLUMN_FILTER:
@@ -2229,7 +2230,7 @@ GetRowByIndex(TableView *viewPtr, Tcl_Obj *objPtr, Row **rowPtrPtr)
         if ((objPtr != NULL) && ((objPtr->flags & DELETED) == 0)) {
             ItemType type;
 
-            type = (ItemType)Blt_GetCurrentHint(viewPtr->bindTable);
+            type = (ItemType)(intptr_t)Blt_GetCurrentHint(viewPtr->bindTable);
             switch (type) {
             case ITEM_ROW_TITLE:
             case ITEM_ROW_FILTER:
@@ -2448,6 +2449,8 @@ ObjToRowColumnFlag(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
                 "\": should be both, columns, rows, or none", (char *)NULL);
         return TCL_ERROR;
     }
+    viewPtr->flags |= GEOMETRY | LAYOUT_PENDING;
+    EventuallyRedraw(viewPtr);
     return TCL_OK;
 }
 
@@ -2889,13 +2892,15 @@ ObjToSelectMode(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     c = string[0];
     if ((c == 's') && (strncmp(string, "singlerow", length) == 0)) {
         *modePtr = SELECT_SINGLE_ROW;
-    } else if ((c == 'm') && (strncmp(string, "multiplerows", length) == 0)) {
+    } else if ((c == 'm') && (strncmp(string, "rows", length) == 0)) {
         *modePtr = SELECT_MULTIPLE_ROWS;
     } else if ((c == 'c') && (strncmp(string, "cells", length) == 0)) {
-        *modePtr = SELECT_CELLS;
+        *modePtr = SELECT_MULTIPLE_CELLS;
+    } else if ((c == 's') && (strncmp(string, "singlecell", length) == 0)) {
+        *modePtr = SELECT_SINGLE_CELL;
     } else {
         Tcl_AppendResult(interp, "bad select mode \"", string,
-            "\": should be singlerow, multiplerows, or cells",(char *)NULL);
+            "\": should be singlerow, rows, singlecell or cells",(char *)NULL);
         return TCL_ERROR;
     }
     return TCL_OK;
@@ -2922,9 +2927,11 @@ SelectModeToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     case SELECT_SINGLE_ROW:
         return Tcl_NewStringObj("singlerow", 9);
     case SELECT_MULTIPLE_ROWS:
-        return Tcl_NewStringObj("multiplerows", 12);
-    case SELECT_CELLS:
+        return Tcl_NewStringObj("rows", 4);
+    case SELECT_MULTIPLE_CELLS:
         return Tcl_NewStringObj("cells", 5);
+    case SELECT_SINGLE_CELL:
+        return Tcl_NewStringObj("singlecell", 10);
     default:
         return Tcl_NewStringObj("???", 3);
     }
@@ -3803,7 +3810,7 @@ ColumnTraceProc(ClientData clientData, BLT_TABLE_TRACE_EVENT *eventPtr)
             (colIndex > viewPtr->columns.lastIndex)) {
             return TCL_OK;
         }
-        PossiblyRedraw(viewPtr);
+        EventuallyRedraw(viewPtr);
     }
     return TCL_OK;
 }
@@ -4653,7 +4660,7 @@ GetCellByIndex(Tcl_Interp *interp, TableView *viewPtr, Tcl_Obj *objPtr,
         if ((objPtr != NULL) && ((objPtr->flags & DELETED) == 0)) {
             ItemType type;
             
-            type = (ItemType)Blt_GetCurrentHint(viewPtr->bindTable);
+            type = (ItemType)(intptr_t)Blt_GetCurrentHint(viewPtr->bindTable);
             if (type == ITEM_CELL) {
                 *cellPtrPtr = (Cell *)objPtr;
             }
@@ -5466,7 +5473,7 @@ AddCellGeometry(TableView *viewPtr, Cell *cellPtr)
 static void
 AddColumnTitleGeometry(TableView *viewPtr, Column *colPtr)
 {
-    if (colPtr->flags & GEOMETRY) {
+    if (colPtr->flags & viewPtr->flags & GEOMETRY) {
         if (viewPtr->columns.flags & SHOW_TITLES) {
             ComputeColumnTitleGeometry(viewPtr, colPtr);
         } else {
@@ -5713,7 +5720,7 @@ AppendTagsProc(Blt_BindTable table, ClientData item, ClientData hint,
                Blt_Chain tags)
 {
     TableView *viewPtr;
-    ItemType type = (ItemType)hint;
+    ItemType type = (ItemType)(intptr_t)hint;
     TableObj *objPtr;
     
     objPtr = item;
@@ -5796,12 +5803,10 @@ ComputeGeometry(TableView *viewPtr)
      *         that it doesn't cost to show/hide them. */
     for (i = 0, colPtr = viewPtr->columns.firstPtr; colPtr != NULL;
          colPtr = colPtr->nextPtr, i++) {
-        if (colPtr->flags & GEOMETRY) {
-            if (viewPtr->columns.flags & SHOW_TITLES) {
-                ComputeColumnTitleGeometry(viewPtr, colPtr);
-            } else {
-                colPtr->titleWidth = colPtr->titleHeight = 0;
-            }
+        if (viewPtr->columns.flags & SHOW_TITLES) {
+            ComputeColumnTitleGeometry(viewPtr, colPtr);
+        } else {
+            colPtr->titleWidth = colPtr->titleHeight = 0;
         }
         colPtr->index = i;
         colPtr->nom = colPtr->titleWidth;
@@ -5813,12 +5818,10 @@ ComputeGeometry(TableView *viewPtr)
     }
     for (i = 0, rowPtr = viewPtr->rows.firstPtr; rowPtr != NULL;
          rowPtr = rowPtr->nextPtr, i++) {
-        if (rowPtr->flags & GEOMETRY) {
-            if (viewPtr->rows.flags & SHOW_TITLES) {
-                ComputeRowTitleGeometry(viewPtr, rowPtr);
-            } else {
-                rowPtr->titleHeight = rowPtr->titleWidth = 0;
-            }
+        if (viewPtr->rows.flags & SHOW_TITLES) {
+            ComputeRowTitleGeometry(viewPtr, rowPtr);
+        } else {
+            rowPtr->titleHeight = rowPtr->titleWidth = 0;
         }
         rowPtr->index = i;
         rowPtr->nom = rowPtr->titleHeight;
@@ -6639,7 +6642,8 @@ SelectionProc(
     writer.length = 0;
     writer.count = 0;
     switch (viewPtr->selectMode) {
-    case SELECT_CELLS:
+    case SELECT_SINGLE_CELL:
+    case SELECT_MULTIPLE_CELLS:
         {
             Row *rowPtr;
             CellKey anchor, mark;
@@ -9838,7 +9842,7 @@ ColumnNearestOp(ClientData clientData, Tcl_Interp *interp, int objc,
         int rootX, rootY;
         
         Tk_GetRootCoords(viewPtr->tkwin, &rootX, &rootY);
-        x += rootX;
+        x -= rootX;
     }
     colPtr = NearestColumn(viewPtr, x, TRUE);
     index = -1;
@@ -10066,8 +10070,10 @@ ColumnReorderOp(ClientData clientData, Tcl_Interp *interp, int objc,
         return TCL_ERROR;
     }
     if (numColumns != viewPtr->columns.length) {
-        fprintf(stderr, "numColumns=%d view->columns=%ld\n",
-                numColumns, viewPtr->columns.length);
+        Tcl_AppendResult(interp, "Can't reorder columns: "
+                         "The reorder list does not contain \"",
+                         Blt_Ltoa(viewPtr->columns.length), "\" elements.",
+                         (char *)NULL);
         return TCL_ERROR;
     }
     for (i = 0; i < numColumns; i++) {
@@ -10164,8 +10170,8 @@ ColumnSlideContinueOp(ClientData clientData, Tcl_Interp *interp, int objc,
     int offset;
     int fullRedraw;
 
-    if (Blt_GetPixelsFromObj(interp, viewPtr->tkwin, objv[4], PIXELS_ANY, &x)
-        != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, viewPtr->tkwin, objv[4],
+        PIXELS_ANY, &x) != TCL_OK) {
         return TCL_ERROR;
     }
     if ((viewPtr->columns.flags & SLIDE_ENABLED) == 0)  {
@@ -10326,8 +10332,8 @@ ColumnSlideIsAutoOp(ClientData clientData, Tcl_Interp *interp, int objc,
     int x, dx;
     int state;
     
-    if (Blt_GetPixelsFromObj(interp, viewPtr->tkwin, objv[4], PIXELS_ANY, &x)
-        != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, viewPtr->tkwin, objv[4],
+        PIXELS_ANY, &x) != TCL_OK) {
         return TCL_ERROR;
     }
     if (viewPtr->columns.slidePtr == NULL) {
@@ -10385,8 +10391,8 @@ ColumnSlideStartOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if ((colPtr == NULL) || (colPtr->column == NULL)) {
         return TCL_OK;
     }
-    if (Blt_GetPixelsFromObj(interp, viewPtr->tkwin, objv[5], PIXELS_ANY, &x)
-        != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, viewPtr->tkwin, objv[5],
+                PIXELS_ANY, &x) != TCL_OK) {
         return TCL_ERROR;
     }
     viewPtr->columns.slidePtr = colPtr;
@@ -10579,7 +10585,8 @@ CurselectionOp(TableView *viewPtr, Tcl_Interp *interp, int objc,
 
     listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
     switch (viewPtr->selectMode) {
-    case SELECT_CELLS:
+    case SELECT_SINGLE_CELL:
+    case SELECT_MULTIPLE_CELLS:
         {
             Blt_HashEntry *hPtr;
             Blt_HashSearch iter;
@@ -11744,6 +11751,7 @@ RowBindOp(ClientData clientData, Tcl_Interp *interp, int objc,
     } else if ((c == 'r') && (strncmp(string, "resize", length) == 0)) {
         type = ITEM_ROW_RESIZE;
     } else {
+        Tcl_AppendResult(interp, "unknown row type \"", string, "\": should be cell, title, or resize", (char *)NULL);
         return TCL_ERROR;
     }
     if (GetRowFromObj(NULL, viewPtr, objv[3], &rowPtr) == TCL_OK) {
@@ -12373,7 +12381,7 @@ RowNearestOp(ClientData clientData, Tcl_Interp *interp, int objc,
         int rootX, rootY;
         
         Tk_GetRootCoords(viewPtr->tkwin, &rootX, &rootY);
-        y += rootY;
+        y -= rootY;
     }
     rowPtr = NearestRow(viewPtr, y, TRUE);
     index = -1;
@@ -12383,6 +12391,69 @@ RowNearestOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Tcl_SetWideIntObj(Tcl_GetObjResult(interp), index);
     return TCL_OK;
 }
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * RowNumExposedOp --
+ *
+ *      Returns the number of exposed rows in the table widget.
+ *
+ *      pathName row numexposed
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+RowNumExposedOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+              Tcl_Obj *const *objv)
+{
+    TableView *viewPtr = clientData;
+    Row *rowPtr;
+    long count;
+
+    count = 0;
+    for (rowPtr = viewPtr->rows.firstPtr; rowPtr != NULL;
+         rowPtr = rowPtr->nextPtr) {
+        if ((rowPtr->flags & HIDDEN) == 0) {
+            count++;
+        }
+    }
+    Tcl_SetWideIntObj(Tcl_GetObjResult(interp), count);
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * RowNumHiddenOp --
+ *
+ *      Returns the number of hidden rows in the table widget.
+ *
+ *      pathName row numhidden
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+RowNumHiddenOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+              Tcl_Obj *const *objv)
+{
+    TableView *viewPtr = clientData;
+    Row *rowPtr;
+    long count;
+
+    count = 0;
+    for (rowPtr = viewPtr->rows.firstPtr; rowPtr != NULL;
+         rowPtr = rowPtr->nextPtr) {
+        if (rowPtr->flags & HIDDEN) {
+            count++;
+        }
+    }
+    Tcl_SetWideIntObj(Tcl_GetObjResult(interp), count);
+    return TCL_OK;
+}
+
 
 /*
  *---------------------------------------------------------------------------
@@ -12627,6 +12698,8 @@ static Blt_OpSpec rowOps[] =
     {"move",       1, RowMoveOp,       6, 0, "destCol firstCol lastCol ?switches?",},  
     {"names",      2, RowNamesOp,      3, 0, "?pattern ...?",},
     {"nearest",    2, RowNearestOp,    4, 0, "y ?switches ...?",},
+    {"numexposed", 4, RowNumExposedOp, 3, 0, "",},
+    {"numhidden",  4, RowNumHiddenOp,  3, 0, "",},
     {"resize",     1, RowResizeOp,     3, 0, "args",},
     {"see",        2, RowSeeOp,        4, 4, "rowName",},
     {"show",       2, RowExposeOp,     3, 0, "?rowName ...?",},
@@ -12687,9 +12760,9 @@ ScanOp(TableView *viewPtr, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
             "\": should be either \"mark\" or \"dragto\"", (char *)NULL);
         return TCL_ERROR;
     }
-    if ((Blt_GetPixelsFromObj(interp, tkwin, objv[3], PIXELS_ANY, &x) 
+    if ((Blt_GetIntegerPixelsFromObj(interp, tkwin, objv[3], PIXELS_ANY, &x) 
          != TCL_OK) ||
-        (Blt_GetPixelsFromObj(interp, tkwin, objv[4], PIXELS_ANY, &y) 
+        (Blt_GetIntegerPixelsFromObj(interp, tkwin, objv[4], PIXELS_ANY, &y) 
          != TCL_OK)) {
         return TCL_ERROR;
     }
@@ -12802,21 +12875,30 @@ SelectionAnchorOp(ClientData clientData, Tcl_Interp *interp, int objc,
         return TCL_OK;
     }
     keyPtr = GetKey(viewPtr, cellPtr);
-    if (viewPtr->selectMode == SELECT_CELLS) {
-        CellSelection *selPtr;
-
-        selPtr = &viewPtr->selectCells;
-        /* Set both the selection anchor and the mark. This indicates that a
-         * single cell is selected. */
-        selPtr->markPtr = selPtr->anchorPtr = keyPtr;
-    } else {
-        RowSelection *selectPtr;
-
-        selectPtr = &viewPtr->rows.selection;
-        /* Set both the anchor and the mark. Indicates that a single row is
-         * selected. */
-        selectPtr->anchorPtr = selectPtr->markPtr = keyPtr->rowPtr;
-        SelectRow(viewPtr, keyPtr->rowPtr);
+    switch (viewPtr->selectMode) {
+    case SELECT_SINGLE_CELL:
+    case SELECT_MULTIPLE_CELLS:
+        {
+            CellSelection *selPtr;
+            
+            selPtr = &viewPtr->selectCells;
+            /* Set both the selection anchor and the mark. This indicates
+             * that a single cell is selected. */
+            selPtr->markPtr = selPtr->anchorPtr = keyPtr;
+        }
+        break;
+    case SELECT_SINGLE_ROW:
+    case SELECT_MULTIPLE_ROWS:
+        {
+            RowSelection *selectPtr;
+            
+            selectPtr = &viewPtr->rows.selection;
+            /* Set both the anchor and the mark. Indicates that a single
+             * row is selected. */
+            selectPtr->anchorPtr = selectPtr->markPtr = keyPtr->rowPtr;
+            SelectRow(viewPtr, keyPtr->rowPtr);
+        }
+        break;
     }
     EventuallyRedraw(viewPtr);
     return TCL_OK;
@@ -12880,10 +12962,16 @@ SelectionExportOp(ClientData clientData, Tcl_Interp *interp, int objc,
     TableView *viewPtr = clientData;
     int state;
 
-    if (viewPtr->selectMode == SELECT_CELLS) {
+    state = FALSE;
+    switch (viewPtr->selectMode) {
+    case SELECT_SINGLE_CELL:
+    case SELECT_MULTIPLE_CELLS:
         state = (viewPtr->selectCells.cellTable.numEntries > 0);
-    } else {
+        break;
+    case SELECT_SINGLE_ROW:
+    case SELECT_MULTIPLE_ROWS:
         state = (Blt_Chain_GetLength(viewPtr->rows.selection.list) > 0);
+        break;
     }
     if (state) {
         Tk_OwnSelection(viewPtr->tkwin, XA_PRIMARY, LostSelection, viewPtr);
@@ -12932,7 +13020,9 @@ SelectionIncludesOp(ClientData clientData, Tcl_Interp *interp, int objc,
     keyPtr = GetKey(viewPtr, cellPtr);
     colPtr = keyPtr->colPtr;
     rowPtr = keyPtr->rowPtr;
-    if (viewPtr->selectMode == SELECT_CELLS) {
+    switch (viewPtr->selectMode) {
+    case SELECT_SINGLE_CELL:
+    case SELECT_MULTIPLE_CELLS:
         if (((rowPtr->flags|colPtr->flags) & (HIDDEN | DISABLED)) == 0) {
             Blt_HashEntry *hPtr;
 
@@ -12941,10 +13031,13 @@ SelectionIncludesOp(ClientData clientData, Tcl_Interp *interp, int objc,
                 state = TRUE;
             }
         }
-    } else {
+        break;
+    case SELECT_SINGLE_ROW:
+    case SELECT_MULTIPLE_ROWS:
         if ((rowPtr->flags & (HIDDEN | DISABLED)) == 0) {
             state = rowPtr->flags & SELECTED;
         }
+        break;
     }
     Tcl_SetBooleanObj(Tcl_GetObjResult(interp), state);
     return TCL_OK;
@@ -12984,49 +13077,59 @@ SelectionMarkOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if (cellPtr == NULL) {
         return TCL_OK;
     }
-    if (viewPtr->selectMode == SELECT_CELLS) {
-        CellSelection *selPtr = &viewPtr->selectCells;
-        
-        if (selPtr->anchorPtr == NULL) {
-            fprintf(stderr, "Attempting to set mark before anchor. Cell selection anchor must be set first\n");
-            return TCL_OK;
-        }
-        selPtr->markPtr = GetKey(viewPtr, cellPtr);
-        selPtr->flags &= ~SELECT_MASK;
-        selPtr->flags |= SELECT_SET;
-    } else {
-        CellKey *keyPtr;
-        Row *rowPtr;
-        RowSelection *selectPtr;
-        
-        selectPtr = &viewPtr->rows.selection;
-        if (selectPtr->anchorPtr == NULL) {
-            Tcl_AppendResult(interp, "row selection anchor must be set first", 
-                             (char *)NULL);
-            return TCL_ERROR;
-        }
-        keyPtr = GetKey(viewPtr, cellPtr);
-        rowPtr = keyPtr->rowPtr;
-        if (selectPtr->markPtr != rowPtr) {
-            Blt_ChainLink link, next;
-
-            /* Deselect rows from the list all the way back to the anchor. */
-            for (link = Blt_Chain_LastLink(selectPtr->list); link != NULL; 
-                link = next) {
-                Row *selRowPtr;
-
-                next = Blt_Chain_PrevLink(link);
-                selRowPtr = Blt_Chain_GetValue(link);
-                if (selRowPtr == selectPtr->anchorPtr) {
-                    break;
-                }
-                DeselectRow(viewPtr, selRowPtr);
+    switch (viewPtr->selectMode) {
+    case SELECT_SINGLE_CELL:
+    case SELECT_MULTIPLE_CELLS:
+        {
+            CellSelection *selPtr = &viewPtr->selectCells;
+            
+            selPtr->markPtr = GetKey(viewPtr, cellPtr);
+            selPtr->flags &= ~SELECT_MASK;
+            selPtr->flags |= SELECT_SET;
+            if (selPtr->anchorPtr == NULL) {
+                selPtr->anchorPtr = selPtr->markPtr;
             }
-            selectPtr->flags &= ~SELECT_MASK;
-            selectPtr->flags |= SELECT_SET;
-            SelectRows(viewPtr, selectPtr->anchorPtr, rowPtr);
-            selectPtr->markPtr = rowPtr;
         }
+        break;
+    case SELECT_SINGLE_ROW:
+    case SELECT_MULTIPLE_ROWS:
+        {
+            CellKey *keyPtr;
+            Row *rowPtr;
+            RowSelection *selectPtr;
+            
+            selectPtr = &viewPtr->rows.selection;
+            if (selectPtr->anchorPtr == NULL) {
+                Tcl_AppendResult(interp,
+                                 "row selection anchor must be set first", 
+                                 (char *)NULL);
+                return TCL_ERROR;
+            }
+            keyPtr = GetKey(viewPtr, cellPtr);
+            rowPtr = keyPtr->rowPtr;
+            if (selectPtr->markPtr != rowPtr) {
+                Blt_ChainLink link, next;
+                
+                /* Deselect rows from the list all the way back to the
+                   anchor. */
+                for (link = Blt_Chain_LastLink(selectPtr->list); link != NULL; 
+                     link = next) {
+                    Row *selRowPtr;
+                    
+                    next = Blt_Chain_PrevLink(link);
+                    selRowPtr = Blt_Chain_GetValue(link);
+                    if (selRowPtr == selectPtr->anchorPtr) {
+                        break;
+                    }
+                    DeselectRow(viewPtr, selRowPtr);
+                }
+                selectPtr->flags &= ~SELECT_MASK;
+                selectPtr->flags |= SELECT_SET;
+                SelectRows(viewPtr, selectPtr->anchorPtr, rowPtr);
+                selectPtr->markPtr = rowPtr;
+            }
+        }
+        break;
     }
     EventuallyRedraw(viewPtr);
     if (viewPtr->selectCmdObjPtr != NULL) {
@@ -13058,10 +13161,16 @@ SelectionPresentOp(ClientData clientData, Tcl_Interp *interp, int objc,
     TableView *viewPtr = clientData;
     int state;
 
-    if (viewPtr->selectMode == SELECT_CELLS) {
+    state = FALSE;
+    switch (viewPtr->selectMode) {
+    case SELECT_SINGLE_CELL:
+    case SELECT_MULTIPLE_CELLS:
         state = (viewPtr->selectCells.cellTable.numEntries > 0);
-    } else {
+        break;
+    case SELECT_SINGLE_ROW:
+    case SELECT_MULTIPLE_ROWS:
         state = (Blt_Chain_GetLength(viewPtr->rows.selection.list) > 0);
+        break;
     }
     Tcl_SetBooleanObj(Tcl_GetObjResult(interp), state);
     return TCL_OK;
@@ -13126,43 +13235,52 @@ SelectionSetOp(ClientData clientData, Tcl_Interp *interp, int objc,
         Tcl_AppendResult(interp, "can't select hidden mark", (char *)NULL);
         return TCL_ERROR;
     }
-    if (viewPtr->selectMode == SELECT_CELLS) {
-        CellSelection *selPtr = &viewPtr->selectCells;
-        const char *string;
-
-        selPtr->anchorPtr = anchorPtr;
-        selPtr->markPtr = markPtr;
-        selPtr->flags &= ~SELECT_MASK;
-        string = Tcl_GetString(objv[2]);
-        switch (string[0]) {
-        case 's':
-            selPtr->flags |= SELECT_SET;     break;
-        case 'c':
-            selPtr->flags |= SELECT_CLEAR;   break;
-        case 't':
-            selPtr->flags |= SELECT_TOGGLE;   break;
+    switch (viewPtr->selectMode) {
+    case SELECT_SINGLE_CELL:
+    case SELECT_MULTIPLE_CELLS:
+        {
+            CellSelection *selPtr = &viewPtr->selectCells;
+            const char *string;
+            
+            selPtr->anchorPtr = anchorPtr;
+            selPtr->markPtr = markPtr;
+            selPtr->flags &= ~SELECT_MASK;
+            string = Tcl_GetString(objv[2]);
+            switch (string[0]) {
+            case 's':
+                selPtr->flags |= SELECT_SET;     break;
+            case 'c':
+                selPtr->flags |= SELECT_CLEAR;   break;
+            case 't':
+                selPtr->flags |= SELECT_TOGGLE;   break;
+            }
+            if ((anchorPtr != NULL) && (markPtr != NULL)) {
+                AddSelectionRange(viewPtr);
+            }
         }
-        if ((anchorPtr != NULL) && (markPtr != NULL)) {
-            AddSelectionRange(viewPtr);
+        break;
+    case SELECT_SINGLE_ROW:
+    case SELECT_MULTIPLE_ROWS:
+        {
+            RowSelection *selectPtr = &viewPtr->rows.selection;
+            const char *string;
+            
+            selectPtr->flags &= ~SELECT_MASK;
+            string = Tcl_GetString(objv[2]);
+            switch (string[0]) {
+            case 's':
+                selectPtr->flags |= SELECT_SET;     break;
+            case 'c':
+                selectPtr->flags |= SELECT_CLEAR;   break;
+            case 't':
+                selectPtr->flags |= SELECT_TOGGLE;   break;
+            }
+            SelectRows(viewPtr, anchorPtr->rowPtr, markPtr->rowPtr);
+            selectPtr->flags &= ~SELECT_MASK;
+            selectPtr->anchorPtr = anchorPtr->rowPtr;
+            selectPtr->markPtr = markPtr->rowPtr;
         }
-    } else {
-        RowSelection *selectPtr = &viewPtr->rows.selection;
-        const char *string;
-
-        selectPtr->flags &= ~SELECT_MASK;
-        string = Tcl_GetString(objv[2]);
-        switch (string[0]) {
-        case 's':
-            selectPtr->flags |= SELECT_SET;     break;
-        case 'c':
-            selectPtr->flags |= SELECT_CLEAR;   break;
-        case 't':
-            selectPtr->flags |= SELECT_TOGGLE;   break;
-        }
-        SelectRows(viewPtr, anchorPtr->rowPtr, markPtr->rowPtr);
-        selectPtr->flags &= ~SELECT_MASK;
-        selectPtr->anchorPtr = anchorPtr->rowPtr;
-        selectPtr->markPtr = markPtr->rowPtr;
+        break;
     }
     if (viewPtr->flags & SELECT_EXPORT) {
         Tk_OwnSelection(viewPtr->tkwin, XA_PRIMARY, LostSelection, viewPtr);
@@ -13524,19 +13642,23 @@ StyleCreateOp(TableView *viewPtr, Tcl_Interp *interp, int objc,
     c = string[0];
     if ((c == 't') && (strncmp(string, "textbox", length) == 0)) {
         type = STYLE_TEXTBOX;
-    } else if ((c == 'c') && (length > 2) && 
+    } else if ((c == 'c') && (length > 1) && 
                (strncmp(string, "checkbox", length) == 0)) {
         type = STYLE_CHECKBOX;
-    } else if ((c == 'c') && (length > 2) && 
+    } else if ((c == 'c') && (length > 1) && 
                (strncmp(string, "combobox", length) == 0)) {
         type = STYLE_COMBOBOX;
     } else if ((c == 'i') && (strncmp(string, "imagebox", length) == 0)) {
         type = STYLE_IMAGEBOX;
     } else if ((c == 'p') && (strncmp(string, "pushbutton", length) == 0)) {
-        type = STYLE_PUSHBUTTON;
+       type = STYLE_PUSHBUTTON;
+#ifdef notdef
+    } else if ((c == 'r') && (strncmp(string, "radiobutton", length) == 0)) {
+        type = STYLE_RADIOBUTTON;
+#endif
     } else {
         Tcl_AppendResult(interp, "unknown style type \"", string, 
-                "\": should be textbox, checkbox, combobox, or imagebox", 
+                "\": should be textbox, checkbox, combobox, pushbutton or imagebox", 
                 (char *)NULL);
         return TCL_ERROR;
     }
@@ -14558,7 +14680,7 @@ NewTableView(Tcl_Interp *interp, Tk_Window tkwin)
     viewPtr->columns.scrollUnits = viewPtr->rows.scrollUnits = 20;
     viewPtr->selectMode = SELECT_SINGLE_ROW;
     viewPtr->rows.selection.list = Blt_Chain_Create();
-    viewPtr->reqWidth = viewPtr->reqHeight = 400;
+    viewPtr->reqWidth = viewPtr->reqHeight = 0;
     viewPtr->columns.titleBorderWidth = viewPtr->rows.titleBorderWidth = 2;
     viewPtr->filter.borderWidth = 1;
     viewPtr->filter.outerBorderWidth = 1;

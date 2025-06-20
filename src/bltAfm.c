@@ -40,9 +40,11 @@
 
 #define BUILD_BLT_TK_PROCS 1
 #include "bltInt.h"
+
 #ifdef HAVE_CTYPE_H
   #include <ctype.h>
 #endif /* HAVE_CTYPE_H */
+
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,22 +54,176 @@
 #include "bltMath.h"
 #include <bltHash.h>
 #include <bltFont.h>
-#include "bltText.h"
+#include "blt.h"
 #include "bltFont.h"
 #include "bltOp.h"
 #include "bltInitCmd.h"
 #include "bltAfm.h"
+#include "bltPs.h"
 
 #define AFM_MAXSTATES   50
 #define AFM_MAXLINE     512
 #define FM(x)           Blt_Offset(Afm, x)
 #define CM(x)           Blt_Offset(CharMetrics, x)
 #define FTOA(x)         Blt_Dtoa(interp, (double)x)
+
+#define AFM_THREAD_KEY "BLT AFM Command Interface"
     
+/*
+ * AfmCmdInterpData --
+ *
+ *      Structure containing global data, used on a interpreter by
+ *      interpreter basis.
+ *
+ *      This structure holds the hash table of instances of afm fonts
+ *      associated with a particular interpreter.
+ */
+struct _AfmCmdInterpData {
+    Blt_HashTable fontTable;
+    Tcl_Interp *interp;
+    Tcl_Interp *afmInterp;
+    double scale;
+};
+
+typedef struct _AfmCmdInterpData AfmCmdInterpData;
+
+typedef struct _Parser Parser;
+
+typedef int (ParseProc) (Parser *parserPtr, char *record, int offset);
+
+typedef struct {
+    const char *key;
+    unsigned int numArgs;
+    ParseProc *proc;
+    size_t offset;
+} ParserSpec;
+
+typedef struct {
+    float llx, lly, urx, ury;
+} CharBBox;
+
+typedef struct {
+    float x, y;
+} Point;
+
+typedef struct {
+    short int first, second;
+} LigatureKey;
+
+typedef struct {
+    const char *successor;
+    const char *ligature;
+    short int index;
+} Ligature;
+
+typedef struct {
+    CharBBox bbox;
+    int index;
+    const char name[32];
+    int hasLigature;
+    int hasKernPair;
+    Point w;
+    Point vVector;
+    unsigned int flag;
+} CharMetrics;
+
+typedef struct {
+    float x, y;
+    short int first, second;
+} KernPairs;
+
+typedef struct {
+    short int first, second;
+} KernPairsKey;
+
+typedef struct {
+    float degree;
+    float minPointSize, maxPointSize;
+    float minKern, maxKern;
+} TrackKern;
+
+typedef struct {
+    AfmCmdInterpData *dataPtr;
+    const char *afmVersion;
+    const char *familyName;
+    const char *fontName;
+    const char *fullName;
+    const char *comment;
+    const char *copyright;
+    const char *notice;
+    const char *weight;
+    float italicAngle;
+    CharBBox fontBBox;
+    float underlinePosition;
+    float underlineThickness;
+    const char *characterSet;
+    int characters;
+    const char *version;
+    const char *encodingScheme;
+    float capHeight;
+    float xHeight;
+    float ascender, descender;
+    int metricSets;
+    Point charWidth;
+    int escChar;
+    int isFixedPitch;
+    int isBaseFont;
+    int isCIDFont;
+    int isFixedV;
+    int mappingScheme;
+    int numCharMetrics;
+    int numComposites;
+    int numDirection;
+    int numKernPairs;
+    int numTrackKern;
+
+    float stdHW, stdVW;
+    Point vVector;
+    TrackKern *trackKern;
+
+    KernPairs *kernPairs;
+    CharMetrics metrics[256+1];
+    Blt_HashTable metricsTable;
+    Blt_HashTable kernPairsTable;
+    Blt_HashTable ligatureTable;
+    Blt_HashTable symbolTable;
+#ifdef notdef
+    Composites *composites;
+    Blt_HashTable compositeTable;
+#endif
+    int refCount;
+    Blt_HashEntry *hashPtr;
+    float pointSize;                    /* Current point size of font. */
+    float pixelSize;
+} Afm;
+
+struct _Parser {
+    Tcl_Channel channel;                /* Channel to AFM file. */
+    Afm *afmPtr;
+    jmp_buf jmpbuf; 
+    Tcl_DString errors;                 /* Contains error message. */
+    int numErrors;
+    int argc;                           /* # arguments (word) of last
+                                         * line.  */
+    const char **argv;                  /* Split of last line. */
+    Tcl_Obj *lastLineObjPtr;            /* Contains last line read from
+                                         * file. */
+    int lineNumber;
+    CharMetrics *cmPtr;                 /* Pointer to current fontmetrics
+                                           slot. */
+    int numEntries;
+};
+
 typedef struct {
     const char *name;
     short int code;
 } Symbol;
+
+
+typedef struct {
+    const char *alias;
+    const char *fontName;
+} FamilyMap;
 
 static Symbol isoLatin1Symbols[] = {
     { "A", 65 },
@@ -307,140 +463,152 @@ static Symbol isoLatin1Symbols[] = {
     { NULL, -1 }
 };
 
-typedef struct _Parser Parser;
-
-typedef int (ParseProc) (Parser *parserPtr, char *record, int offset);
-
-typedef struct {
-    const char *key;
-    unsigned int numArgs;
-    ParseProc *proc;
-    size_t offset;
-} ParserSpec;
-
-typedef struct {
-    float llx, lly, urx, ury;
-} CharBBox;
-
-typedef struct {
-    float x, y;
-} Point;
-
-typedef struct {
-    short int first, second;
-} LigatureKey;
-
-typedef struct {
-    const char *successor;
-    const char *ligature;
-    short int index;
-} Ligature;
-
-typedef struct {
-    CharBBox bbox;
-    int index;
-    const char *name;
-    int hasLigature;
-    int hasKernPair;
-    Point w;
-    Point vVector;
-} CharMetrics;
-
-typedef struct {
-    float x, y;
-    short int first, second;
-} KernPairs;
-
-typedef struct {
-    short int first, second;
-} KernPairsKey;
-
-typedef struct {
-    float degree;
-    float minPointSize, maxPointSize;
-    float minKern, maxKern;
-} TrackKern;
-
-typedef struct {
-    const char *afmVersion;
-    const char *familyName;
-    const char *fontName;
-    const char *fullName;
-    const char *weight;
-    const char *comment;
-    const char *copyright;
-    const char *notice;
-    float italicAngle;
-    CharBBox fontBBox;
-    float underlinePosition;
-    float underlineThickness;
-    const char *characterSet;
-    int characters;
-    const char *version;
-    const char *encodingScheme;
-    float capHeight;
-    float xHeight;
-    float ascender, descender;
-    int metricSets;
-    Point charWidth;
-    int escChar;
-    int isFixedPitch;
-    int isBaseFont;
-    int isCIDFont;
-    int isFixedV;
-    int mappingScheme;
-    int numCharMetrics;
-    int numComposites;
-    int numDirection;
-    int numKernPairs;
-    int numTrackKern;
-
-    float stdHW, stdVW;
-    Point vVector;
-    TrackKern *trackKern;
-
-    KernPairs *kernPairs;
-    CharMetrics metrics[256];
-    Blt_HashTable metricsTable;
-    Blt_HashTable kernPairsTable;
-    Blt_HashTable ligatureTable;
-    Blt_HashTable symbolTable;
-#ifdef notdef
-    Composites *composites;
-    Blt_HashTable compositeTable;
-#endif
-    int refCount;
-    Blt_HashEntry *hashPtr;
-    float pointSize;                    /* Current point size of font. */
-} Afm;
-
-struct _Parser {
-    Tcl_Channel channel;                /* Channel to AFM file. */
-    Afm *afmPtr;
-    jmp_buf jmpbuf; 
-    Tcl_DString errors;                 /* Contains error message. */
-    int numErrors;
-    int argc;                           /* # arguments (word) of last
-                                         * line.  */
-    const char **argv;                  /* Split of last line. */
-    Tcl_Obj *lastLineObjPtr;            /* Contains last line read from
-                                         * file. */
-    int lineNumber;
+static FamilyMap familyMap[] =
+{
+    { "Arial",                    "Helvetica"        },
+    { "AvantGarde",               "AvantGarde"       },
+    { "BitstreamVeraSans",        "Helvetica"        },
+    { "BitstreamVeraSansMono",    "Courier"          },
+    { "BitstreamVeraSerif",       "Times"            },
+    { "Bookman",                  "Bookman"          },
+    { "Courier",                  "Courier"          },
+    { "CourierNew",               "Courier"          },
+    { "DejaVuSans",               "Helvetica"        },
+    { "DejaVuSansMono",           "Courier"          },
+    { "DejaVuSerif",              "Times"            },
+    { "Geneva",                   "Helvetica"        },
+    { "Helvetica",                "Helvetica"        },
+    { "LiberationSans" ,          "Helvetica"        },
+    { "Mathematica1",             "Helvetica"        },
+    { "Monaco",                   "Courier"          },
+    { "Monospace",                "Courier"          },
+    { "NewCenturySchoolbook",     "NewCenturySchlbk" },
+    { "NewYork",                  "Times"            },
+    { "NimbusMonoL",              "Courier"          },
+    { "NimbusRomanNo9L",          "Times"            },
+    { "NimbusSansL",              "Helvetica"        },
+    { "NimbusSansLCondensed",     "Helvetica"        },
+    { "Palatino",                 "Palatino"         },
+    { "StandardSymbolsL",         "Symbol"           },
+    { "Swiss721",                 "Helvetica"        },
+    { "Symbol",                   "Symbol"           },
+    { "Times",                    "Times"            },
+    { "TimesNewRoman",            "Times"            },
+    { "TimesRoman",               "Times"            },
+    { "ZapfChancery",             "ZapfChancery"     },
+    { "ZapfDingbats",             "ZapfDingbats"     }
 };
 
-static Blt_HashTable fontTable;
-static int initialized;
+static int numFamilyNames = (sizeof(familyMap) / sizeof(FamilyMap));
+
+static ParseProc ParseBBox;
+static ParseProc ParseBoolean;
+static ParseProc ParseCharMetricsC;
+static ParseProc ParseCharMetricsCH;
+static ParseProc ParseCharMetricsName;
+static ParseProc ParseEndSection;
+static ParseProc ParseInt;
+static ParseProc ParseNumber;
+static ParseProc ParsePoint;
+static ParseProc ParseStartCharMetrics;
+static ParseProc ParseStartComposites;
+static ParseProc ParseStartDirection;
+static ParseProc ParseStartFontMetrics;
+static ParseProc ParseStartKernData;
+static ParseProc ParseStartKernPairs;
+static ParseProc ParseStartTrackKern;
+static ParseProc ParseString;
+static ParseProc ParseTrackKern;
+
+static ParserSpec fontMetricsSpecs[] = {
+    { "Ascender",           2, ParseNumber,           FM(ascender)           }, 
+    { "CapHeight",          2, ParseNumber,           FM(capHeight)          },
+    { "CharWidth",          3, ParsePoint,            FM(charWidth)          },
+    { "CharacterSet",       0, ParseString,           FM(characterSet)       },
+    { "Characters",         2, ParseInt,              FM(characters)         },
+    { "Comment",            0, NULL,                  FM(comment)            },
+    { "Copyright",          0, NULL,                  FM(copyright)          },
+    { "Descender",          2, ParseNumber,           FM(descender)          },
+    { "EncodingScheme",     0, ParseString,           FM(encodingScheme)     },
+    { "EndFontMetrics",     1, ParseEndSection,       0                      },
+    { "EscChar",            2, ParseInt,              FM(escChar)            },
+    { "FamilyName",         0, ParseString,           FM(familyName)         },
+    { "FontBBox",           5, ParseBBox,             FM(fontBBox)           },
+    { "FontName",           0, ParseString,           FM(fontName)           },
+    { "FullName",           0, ParseString,           FM(fullName)           },
+    { "IsBaseFont",         2, ParseBoolean,          FM(isBaseFont)         },
+    { "IsCIDFont",          2, ParseBoolean,          FM(isCIDFont)          },
+    { "IsFixedPitch",       2, ParseBoolean,          FM(isFixedPitch)       },
+    { "IsFixedV",           2, ParseBoolean,          FM(isFixedV)           },
+    { "ItalicAngle",        2, ParseNumber,           FM(italicAngle)        },
+    { "MappingScheme",      2, ParseInt,              FM(mappingScheme)      },
+    { "MetricSets",         2, ParseInt,              FM(metricSets)         },
+    { "Notice",             0, NULL,                  FM(notice)             },
+    { "StartCharMetrics",   2, ParseStartCharMetrics, FM(numCharMetrics)     },
+    { "StartComposites",    2, ParseStartComposites,  FM(numComposites)      },
+    { "StartDirection",     2, ParseStartDirection,   FM(numDirection)       },
+    { "StartKernData",      1, ParseStartKernData,    0                      },
+    { "StdHW",              2, ParseNumber,           FM(stdHW)              },
+    { "StdVW",              2, ParseNumber,           FM(stdVW)              },
+    { "UnderlinePosition",  2, ParseNumber,           FM(underlinePosition)  },
+    { "UnderlineThickness", 2, ParseNumber,           FM(underlineThickness) },
+    { "VVector",            2, ParsePoint,            FM(vVector)            },
+    { "Version",            0, ParseString,           FM(version)            },
+    { "Weight",             0, ParseString,           FM(weight)             },
+    { "XHeight",            2, ParseNumber,           FM(xHeight)            }
+};
+static int numFontMetricsSpecs = sizeof(fontMetricsSpecs) / sizeof(ParserSpec);
+
+static ParserSpec directionSpecs[] = {
+    { "CharWidth",         3, ParsePoint,      FM(charWidth)          },
+    { "EndDirection",      1, ParseEndSection, 0                      },
+    { "IsFixedPitch",      2, ParseBoolean,    FM(isFixedPitch)       },
+    { "ItalicAngle",       2, ParseNumber,     FM(italicAngle)        },
+    { "UnderlinePosition", 2, ParseNumber,     FM(underlinePosition)  },
+    { "UnderlineThickness",2, ParseNumber,     FM(underlineThickness) }
+};
+static int numDirectionSpecs = sizeof(directionSpecs) / sizeof(ParserSpec);
+
+static ParserSpec kernDataSpecs[] = {
+    { "EndKernData",     1, ParseEndSection,      0                 },
+    { "StartKernPairs",  2, ParseStartKernPairs,  FM(numKernPairs)  },
+    { "StartKernPairs0", 2, ParseStartKernPairs,  FM(numKernPairs)  },
+    { "StartKernPairs1", 2, ParseStartKernPairs,  FM(numKernPairs)  },
+    { "StartTrackKern",  2, ParseStartTrackKern,  FM(numTrackKern)  },
+};
+static int numKernDataSpecs = sizeof(kernDataSpecs) / sizeof(ParserSpec);
+
+static ParserSpec trackKernSpecs[] = {
+    { "EndTrackKern",    1, ParseEndSection, 0 },
+    { "TrackKern",       6, ParseTrackKern,  0 },
+};
+static int numTrackKernSpecs = sizeof(trackKernSpecs) / sizeof(ParserSpec);
+
+static ParserSpec afmSpecs[] = {
+    { "StartFontMetrics", 2, ParseStartFontMetrics, FM(afmVersion)  },
+};
+static int numAfmSpecs = sizeof(afmSpecs) / sizeof(ParserSpec);
+
 
 static int ParseLine(Parser *parserPtr, ParserSpec *specs, int numSpecs, 
         ClientData clientData);
 
-static Tcl_Interp *afmInterp = NULL;
+static AfmCmdInterpData *GetAfmCmdInterpData(Tcl_Interp *interp);
 
-INLINE static int 
+
+INLINE static double 
 Points(Afm *afmPtr, double x)
 {
-    return ROUND((afmPtr->pointSize * x)/1000.0);
+    return (afmPtr->pointSize * afmPtr->dataPtr->scale * x) / 1000.0;
 }
+
+#ifdef notdef
+INLINE static double 
+Pixels(Afm *afmPtr, double x)
+{
+    return (afmPtr->pixelSize * afmPtr->dataPtr->scale * x) / 1000.0;
+}
+#endif
 
 /*ARGSUSED*/
 static void
@@ -570,8 +738,7 @@ SplitLine(Parser *parserPtr, const char *line)
         char *buffer, *p;
         const char **array;
 
-        buffer = Blt_Malloc(addrSize + strSize);
-        assert(buffer);
+        buffer = Blt_AssertMalloc(addrSize + strSize);
         p = buffer + addrSize;
         strcpy(p, line);                /* Copy the string into the
                                          * buffer. */
@@ -672,12 +839,6 @@ ParseLine(Parser *parserPtr, ParserSpec *specs, int numSpecs,
     return (*specPtr->proc)(parserPtr, clientData, specPtr->offset);
 }
 
-static int 
-ParseEndSection(Parser *parserPtr, char *record, int offset)
-{
-    return TCL_CONTINUE;                /* Indicates end of section. */
-}
-
 static int
 LookupSymbol(Afm *afmPtr, const char *symbol)
 {
@@ -707,7 +868,7 @@ InitSymbolTable(Afm *afmPtr)
 }
 
 static void
-UpdateSymbol(Afm *afmPtr, int code, const char *symbol)
+UpdateSymbol(Afm *afmPtr, const char *symbol, int code)
 {
     Blt_HashEntry *hPtr;
     int isNew;
@@ -793,8 +954,7 @@ NewLigature(Parser *parserPtr, int first, int second)
 
     key.first = first;
     key.second = second;
-    ligPtr = Blt_Calloc(1, sizeof(Ligature));
-    assert(ligPtr);
+    ligPtr = Blt_AssertCalloc(1, sizeof(Ligature));
     hPtr = Blt_CreateHashEntry(&parserPtr->afmPtr->ligatureTable, 
         (char *)&key, &isNew);
     Tcl_SetHashValue(hPtr, ligPtr);
@@ -810,15 +970,14 @@ NewParser(Afm *afmPtr, const char *fileName)
 
     channel = Tcl_OpenFileChannel(NULL, fileName, "r", 0);
     if (channel == NULL) {
-        Blt_Warn("can't open %s\n", fileName);
+        Blt_Warn("can't open AFM metrics file '%s'\n", fileName);
         return NULL;
     }
     if ((Tcl_SetChannelOption(NULL, channel, "-translation","auto")!=TCL_OK)||
         (Tcl_SetChannelOption(NULL, channel, "-eofchar", "\x1a") != TCL_OK)) {
         return NULL;
     }
-    parserPtr = Blt_Calloc(1, sizeof(Parser));
-    assert(parserPtr);
+    parserPtr = Blt_AssertCalloc(1, sizeof(Parser));
     parserPtr->channel = channel;
     parserPtr->afmPtr = afmPtr;
     InitSymbolTable(afmPtr);
@@ -845,6 +1004,10 @@ DestroyParser(Parser *parserPtr)
 static void
 AfmDestroy(Afm *afmPtr)
 {
+    AfmCmdInterpData *dataPtr;
+
+    assert(afmPtr != NULL);
+    dataPtr = afmPtr->dataPtr;
     if (afmPtr->afmVersion != NULL) {
         Blt_Free((char *)afmPtr->afmVersion);
     }
@@ -879,7 +1042,7 @@ AfmDestroy(Afm *afmPtr)
         Blt_Free((char *)afmPtr->weight);
     }
     if (afmPtr->hashPtr != NULL) {
-        Blt_DeleteHashEntry(&fontTable, afmPtr->hashPtr);
+        Blt_DeleteHashEntry(&dataPtr->fontTable, afmPtr->hashPtr);
     }
     Blt_DeleteHashTable(&afmPtr->kernPairsTable);
     Blt_DeleteHashTable(&afmPtr->metricsTable);
@@ -894,6 +1057,65 @@ AfmDestroy(Afm *afmPtr)
     Blt_Free((char *)afmPtr);
 }
 
+static int 
+ParseEndSection(Parser *parserPtr, char *record, int offset)
+{
+    return TCL_CONTINUE;                /* Indicates end of section. */
+}
+
+static int
+ParseCharMetricsC(Parser *parserPtr, char *record, int offset)
+{
+    int index;
+    
+    if (Tcl_GetInt(NULL, parserPtr->argv[1], &index) != TCL_OK) {
+        ParserError(parserPtr, "can't convert \"%s\" to integer", 
+                    parserPtr->argv[1]);
+    }
+    if (index == -1) {
+        parserPtr->cmPtr = &parserPtr->afmPtr->metrics[256]; /* Dummy slot. */
+    } else if (index < 256) {
+        parserPtr->cmPtr = &parserPtr->afmPtr->metrics[index];
+    } else {
+        ParserError(parserPtr, "invalid charmetrics index 'C' of \"%s\"", 
+                    parserPtr->argv[1]);
+    }        
+    parserPtr->cmPtr->index = index;
+    parserPtr->numEntries++;
+    return TCL_OK;
+}
+
+static int
+ParseCharMetricsCH(Parser *parserPtr, char *record, int offset)
+{
+    int index;
+     
+    if (GetHexNumber(parserPtr, parserPtr->argv[1], &index) != TCL_OK) {
+        ParserError(parserPtr, "can't convert \"%s\" to integer", 
+                    parserPtr->argv[1]);
+    }
+    if (index == -1) {
+        parserPtr->cmPtr = parserPtr->afmPtr->metrics + 256; /* Dummy slot. */
+    } else {
+        parserPtr->cmPtr = parserPtr->afmPtr->metrics + index;
+    }
+    parserPtr->cmPtr->index = index;
+    parserPtr->numEntries++;
+    return TCL_OK;
+}
+
+static int
+ParseCharMetricsName(Parser *parserPtr, char *record, int offset)
+{
+    char *name = (char *)(record + offset);
+    
+    strcpy(name, parserPtr->argv[1]);
+    if (parserPtr->cmPtr->index != -1) {
+        UpdateSymbol(parserPtr->afmPtr, name, parserPtr->cmPtr->index);
+    }
+    return TCL_OK;
+}
+
 static int
 ParseInt(Parser *parserPtr, char *record, int offset)
 {
@@ -904,14 +1126,6 @@ ParseInt(Parser *parserPtr, char *record, int offset)
                     parserPtr->argv[1]);
     }
     return TCL_OK;
-}
-
-static int
-ParseHex(Parser *parserPtr, char *record, int offset)
-{
-    int *valuePtr = (int *)(record + offset);
-
-    return GetHexNumber(parserPtr, parserPtr->argv[1], valuePtr);
 }
 
 static int
@@ -965,29 +1179,21 @@ ParseBBox(Parser *parserPtr, char *record, int offset)
 static int
 ParseString(Parser *parserPtr, char *record, int offset)
 {
-    char **args = (char **)(record + offset);
+    char **stringPtr = (char **)(record + offset);
+    const char *list;
 
-    if (*args != NULL) {
-        Blt_Free(*args);
-        *args = NULL;
+    if (*stringPtr != NULL) {
+        Blt_Free(*stringPtr);
+        *stringPtr = NULL;
     }
-    *args = Tcl_Merge(parserPtr->argc - 1 , parserPtr->argv + 1);
-    if (*args == NULL) {
+    list = Tcl_Merge(parserPtr->argc - 1 , parserPtr->argv + 1);
+    if (list == NULL) {
         ParserError(parserPtr, "can't merge \"%s\" string", 
                     parserPtr->argv[0]);
     }
-    return TCL_OK;
-}
-
-static int
-ParseName(Parser *parserPtr, char *record, int offset)
-{
-    const char **valuePtr = (const char **)(record + offset);
-
-    if (*valuePtr != NULL) {
-        Blt_Free((char *)*valuePtr);
-    }
-    *valuePtr = Blt_AssertStrdup(parserPtr->argv[1]);
+    /* Copy the string from TCL memory into BLT memory. */
+    *stringPtr = (char *)Blt_AssertStrdup((char *)list);
+    Tcl_Free((char *)list);
     return TCL_OK;
 }
 
@@ -1016,17 +1222,6 @@ ParseStartComposites(Parser *parserPtr, char *record, int offset)
     /*notreached*/
     return TCL_ERROR;
 }
-
-static ParserSpec directionSpecs[] = {
-    { "CharWidth",         3, ParsePoint,      FM(charWidth)          },
-    { "EndDirection",      1, ParseEndSection, 0                      },
-    { "IsFixedPitch",      2, ParseBoolean,    FM(isFixedPitch)       },
-    { "ItalicAngle",       2, ParseNumber,     FM(italicAngle)        },
-    { "UnderlinePosition", 2, ParseNumber,     FM(underlinePosition)  },
-    { "UnderlineThickness",2, ParseNumber,     FM(underlineThickness) }
-};
-static int numDirectionSpecs = sizeof(directionSpecs) / sizeof(ParserSpec);
-
 
 static int
 ParseStartDirection(Parser *parserPtr, char *record, int offset)
@@ -1066,12 +1261,6 @@ ParseTrackKern(Parser *parserPtr, char *record, int offset)
     return TCL_OK;
 }
 
-static ParserSpec trackKernSpecs[] = {
-    { "EndTrackKern",    1, ParseEndSection, 0 },
-    { "TrackKern",       6, ParseTrackKern,  0 },
-};
-static int numTrackKernSpecs = sizeof(trackKernSpecs) / sizeof(ParserSpec);
-
 static int
 ParseStartTrackKern(Parser *parserPtr, char *record, int offset)
 {
@@ -1088,8 +1277,7 @@ ParseStartTrackKern(Parser *parserPtr, char *record, int offset)
     }
     n++;
     *valuePtr = n;
-    afmPtr->trackKern = Blt_Calloc(n, sizeof(TrackKern));
-    assert(afmPtr->trackKern);
+    afmPtr->trackKern = Blt_AssertCalloc(n, sizeof(TrackKern));
     tp = afmPtr->trackKern;
     do {
         if (SplitNextLine(parserPtr) == TCL_RETURN) {
@@ -1190,8 +1378,7 @@ ParseStartKernPairs(Parser *parserPtr, char *record, int offset)
     }
     n++;
     *valuePtr = n;
-    afmPtr->kernPairs = Blt_Calloc(n, sizeof(KernPairs));
-    assert(afmPtr->kernPairs);
+    afmPtr->kernPairs = Blt_AssertCalloc(n, sizeof(KernPairs));
     kp = afmPtr->kernPairs;
     do {
         if (SplitNextLine(parserPtr) == TCL_RETURN) {
@@ -1207,15 +1394,6 @@ ParseStartKernPairs(Parser *parserPtr, char *record, int offset)
     return TCL_ERROR;
 }
 
-
-static ParserSpec kernDataSpecs[] = {
-    { "EndKernData",     1, ParseEndSection,      0                 },
-    { "StartKernPairs",  2, ParseStartKernPairs,  FM(numKernPairs)  },
-    { "StartKernPairs0", 2, ParseStartKernPairs,  FM(numKernPairs)  },
-    { "StartKernPairs1", 2, ParseStartKernPairs,  FM(numKernPairs)  },
-    { "StartTrackKern",  2, ParseStartTrackKern,  FM(numTrackKern)  },
-};
-static int numKernDataSpecs = sizeof(kernDataSpecs) / sizeof(ParserSpec);
 
 static int
 ParseStartKernData(Parser *parserPtr, char *record, int offset)
@@ -1253,11 +1431,11 @@ ParseLigature(Parser *parserPtr, char *record, int offset)
 
 static ParserSpec charMetricsSpecs[] = {
     { "B",              5, ParseBBox,       CM(bbox)        },
-    { "C",              2, ParseInt,        CM(index)       },
-    { "CH",             2, ParseHex,        CM(index)       },
+    { "C",              2, ParseCharMetricsC,  CM(index)       },
+    { "CH",             2, ParseCharMetricsCH, CM(index)       },
     { "EndCharMetrics", 1, ParseEndSection, 0               },
     { "L",              3, ParseLigature,   CM(hasLigature) },
-    { "N",              2, ParseName,       CM(name)        },
+    { "N",              2, ParseCharMetricsName, CM(name)        },
     { "VV",             3, ParsePoint,      CM(vVector)     },
     { "W",              3, ParsePoint,      CM(w)           },
     { "W0",             3, ParsePoint,      CM(w)           },
@@ -1276,20 +1454,22 @@ ParseStartCharMetrics(Parser *parserPtr, char *record, int offset)
 {
     Afm *afmPtr = (Afm *)record;
     int *valuePtr = (int *)(record + offset);
-    int count;
-    int i;
+    int i, numEntries;
 
     assert(*valuePtr == 0);
-    if (Tcl_GetInt(NULL, parserPtr->argv[1], &i) != TCL_OK) {
+    if (Tcl_GetInt(NULL, parserPtr->argv[1], &numEntries) != TCL_OK) {
         ParserError(parserPtr, "can't convert \"%s\" to integer", 
                     parserPtr->argv[1]);
     }
-    i++;
-    *valuePtr = i;
+    *valuePtr = numEntries;
+#ifdef notdef
+    fprintf(stderr, "numEntries=%d valuePtr=%p (%d) num=(%d)\n",
+            numEntries, valuePtr, *valuePtr, afmPtr->numCharMetrics);
+#endif
     for (i = 0; i < 256; i++) {
         afmPtr->metrics[i].index = -1;
     }
-    count = 0;
+    parserPtr->numEntries = 0;
     for (;;) {
         int result;
         CharMetrics cm;
@@ -1307,67 +1487,26 @@ ParseStartCharMetrics(Parser *parserPtr, char *record, int offset)
                 continue;
             }
             result = ParseLine(parserPtr, charMetricsSpecs, numCharMetricsSpecs,
-                               &cm);
+                               parserPtr->cmPtr);
             if (result != TCL_OK) {
                 break;
             }
-        }
-        count++;
-        if (cm.index != -1) {
-            if (cm.name != NULL) {
-                UpdateSymbol(parserPtr->afmPtr, cm.index, cm.name);
-            }
-            afmPtr->metrics[cm.index] = cm;
         }
         if (result == TCL_ERROR) {
             return TCL_ERROR;
         }
         if (result == TCL_CONTINUE) {
-            assert(count == *valuePtr);
+#ifdef notdef
+            fprintf(stderr, "count=%d, numEntries=%d valuePtr=%p (%d) num=%d\n",
+                    parserPtr->numEntries, numEntries, valuePtr, *valuePtr,
+                    afmPtr->numCharMetrics);
+#endif
+            assert(parserPtr->numEntries == numEntries);
             return TCL_OK;              /* Found EndCharMetrics */
         }
     }
     return TCL_ERROR;
 }
-
-static ParserSpec fontMetricsSpecs[] = {
-    { "Ascender",           2, ParseNumber,           FM(ascender)           }, 
-    { "CapHeight",          2, ParseNumber,           FM(capHeight)          },
-    { "CharWidth",          3, ParsePoint,            FM(charWidth)          },
-    { "CharacterSet",       0, ParseString,           FM(characterSet)       },
-    { "Characters",         2, ParseInt,              FM(characters)         },
-    { "Comment",            0, NULL,                  FM(comment)            },
-    { "Copyright",          0, NULL,                  FM(copyright)          },
-    { "Descender",          2, ParseNumber,           FM(descender)          },
-    { "EncodingScheme",     0, ParseString,           FM(encodingScheme)     },
-    { "EndFontMetrics",     1, ParseEndSection,       0                      },
-    { "EscChar",            2, ParseInt,              FM(escChar)            },
-    { "FamilyName",         0, ParseString,           FM(familyName)         },
-    { "FontBBox",           5, ParseBBox,             FM(fontBBox)           },
-    { "FontName",           0, ParseString,           FM(fontName)           },
-    { "FullName",           0, ParseString,           FM(fullName)           },
-    { "IsBaseFont",         2, ParseBoolean,          FM(isBaseFont)         },
-    { "IsCIDFont",          2, ParseBoolean,          FM(isCIDFont)          },
-    { "IsFixedPitch",       2, ParseBoolean,          FM(isFixedPitch)       },
-    { "IsFixedV",           2, ParseBoolean,          FM(isFixedV)           },
-    { "ItalicAngle",        2, ParseNumber,           FM(italicAngle)        },
-    { "MappingScheme",      2, ParseInt,              FM(mappingScheme)      },
-    { "MetricSets",         2, ParseInt,              FM(metricSets)         },
-    { "Notice",             0, NULL,                  FM(notice)             },
-    { "StartCharMetrics",   2, ParseStartCharMetrics, FM(numCharMetrics)     },
-    { "StartComposites",    2, ParseStartComposites,  FM(numComposites)      },
-    { "StartDirection",     2, ParseStartDirection,   FM(numDirection)       },
-    { "StartKernData",      1, ParseStartKernData,    0                      },
-    { "StdHW",              2, ParseNumber,           FM(stdHW)              },
-    { "StdVW",              2, ParseNumber,           FM(stdVW)              },
-    { "UnderlinePosition",  2, ParseNumber,           FM(underlinePosition)  },
-    { "UnderlineThickness", 2, ParseNumber,           FM(underlineThickness) },
-    { "VVector",            2, ParsePoint,            FM(vVector)            },
-    { "Version",            0, ParseString,           FM(version)            },
-    { "Weight",             0, ParseString,           FM(weight)             },
-    { "XHeight",            2, ParseNumber,           FM(xHeight)            }
-};
-static int numFontMetricsSpecs = sizeof(fontMetricsSpecs) / sizeof(ParserSpec);
 
 static int 
 ParseStartFontMetrics(Parser *parserPtr, char *record, int offset)
@@ -1391,11 +1530,6 @@ ParseStartFontMetrics(Parser *parserPtr, char *record, int offset)
     return TCL_ERROR;
 }
 
-static ParserSpec afmSpecs[] = {
-    { "StartFontMetrics", 2, ParseStartFontMetrics, FM(afmVersion)  },
-};
-static int numAfmSpecs = sizeof(afmSpecs) / sizeof(ParserSpec);
-
 static Afm *
 AfmParseFile(Tcl_Interp *interp, const char *fileName)
 {
@@ -1403,8 +1537,8 @@ AfmParseFile(Tcl_Interp *interp, const char *fileName)
     Parser *parserPtr;
     int result;
 
-    afmPtr = Blt_Calloc(1, sizeof(Afm));
-    assert(afmPtr);
+    afmPtr = Blt_AssertCalloc(1, sizeof(Afm));
+    afmPtr->dataPtr = GetAfmCmdInterpData(interp);
     parserPtr = NewParser(afmPtr, fileName);
     if (parserPtr == NULL) {
         Blt_Free(afmPtr);
@@ -1433,76 +1567,21 @@ AfmParseFile(Tcl_Interp *interp, const char *fileName)
     return afmPtr;
 }
 
-typedef struct {
-    const char *alias;
-    const char *fontName;
-} FontMap;
-
-static FontMap fontMap[] =
+static void
+DestroyAfmObjects(AfmCmdInterpData *dataPtr)
 {
-    { "Arial",                  "Helvetica"        },
-    { "AvantGarde",             "AvantGarde"       },
-    { "Bookman",                "Bookman"          },
-    { "Courier New",            "Courier"          },
-    { "Courier",                "Courier"          },
-    { "Geneva",                 "Helvetica"        },
-    { "Helvetica",              "Helvetica"        },
-    { "Mathematica1",           "Helvetica"        },
-    { "Monaco",                 "Courier"          },
-    { "New Century Schoolbook", "NewCenturySchlbk" },
-    { "New York",               "Times"            },
-    { "Nimbus Roman No9 L"      "Times"            },
-    { "Nimbus Sans L Condensed","Helvetica"        },
-    { "Nimbus Sans L",          "Helvetica"        },
-    { "Palatino",               "Palatino"         },
-    { "Standard Symbols L",     "Symbol"           },
-    { "Symbol",                 "Symbol"           },
-    { "Times New Roman",        "Times"            },
-    { "Times Roman",            "Times"            },
-    { "Times",                  "Times"            },
-    { "ZapfChancery",           "ZapfChancery"     },
-    { "ZapfDingbats",           "ZapfDingbats"     }
-};
-static int numFonts = sizeof(fontMap) / sizeof(FontMap);
-/*
- *---------------------------------------------------------------------------
- *
- * LookupFontName --
- *
- *---------------------------------------------------------------------------
- */
-static const char *
-LookupFontName(const char *string)
-{
-    char c;
-    int high, low;
+    Blt_HashEntry *hPtr;
+    Blt_HashSearch iter;
 
-    low = 0;
-    high = numFonts - 1;
-    c = string[0];
-    while (low <= high) {
-        FontMap *mapPtr;
-        int compare;
-        int median;
-        
-        median = (low + high) >> 1;
-        mapPtr = fontMap + median;
+    for (hPtr = Blt_FirstHashEntry(&dataPtr->fontTable, &iter); hPtr != NULL;
+         hPtr = Blt_NextHashEntry(&iter)) {
+        Afm *afmPtr;
 
-        /* Test the first character */
-        compare = c - mapPtr->alias[0];
-        if (compare == 0) {
-            /* Now test the entire string */
-            compare = strcmp(string, mapPtr->alias);
-        }
-        if (compare < 0) {
-            high = median - 1;
-        } else if (compare > 0) {
-            low = median + 1;
-        } else {
-            return mapPtr->fontName;
-        }
+        afmPtr = Blt_GetHashValue(hPtr);
+        afmPtr->hashPtr = NULL;         /* Hash table and its entries will
+                                         * be destroyed later. */
+        AfmDestroy(afmPtr);
     }
-    return "Helvetica";                 /* Can't find font. */
 }
 
 static Afm *
@@ -1511,13 +1590,10 @@ AfmGetMetrics(Tcl_Interp *interp, const char *psFontName)
     Afm *afmPtr;
     Blt_HashEntry *hPtr;
     int isNew;
-
-    if (!initialized) {
-        Blt_InitHashTable(&fontTable, BLT_STRING_KEYS);
-        initialized = TRUE;
-    }
-    psFontName = LookupFontName(psFontName);
-    hPtr = Blt_CreateHashEntry(&fontTable, psFontName, &isNew);
+    AfmCmdInterpData *dataPtr;
+    
+    dataPtr = GetAfmCmdInterpData(interp);
+    hPtr = Blt_CreateHashEntry(&dataPtr->fontTable, psFontName, &isNew);
     if (isNew) {
         const char *path;
         Tcl_DString ds;
@@ -1526,7 +1602,7 @@ AfmGetMetrics(Tcl_Interp *interp, const char *psFontName)
         if (path == NULL) {
             Tcl_AppendResult(interp, "can't find \"blt_library\" variable", 
                              (char *)NULL);
-            Blt_DeleteHashEntry(&fontTable, hPtr);
+            Blt_DeleteHashEntry(&dataPtr->fontTable, hPtr);
             return NULL;
         }
         Tcl_DStringInit(&ds);
@@ -1537,7 +1613,7 @@ AfmGetMetrics(Tcl_Interp *interp, const char *psFontName)
         afmPtr = AfmParseFile(interp, Tcl_DStringValue(&ds));
         Tcl_DStringFree(&ds);
         if (afmPtr == NULL) {
-            Blt_DeleteHashEntry(&fontTable, hPtr);
+            Blt_DeleteHashEntry(&dataPtr->fontTable, hPtr);
             return NULL;
         }
         Blt_SetHashValue(hPtr, afmPtr);
@@ -1554,198 +1630,23 @@ AfmGetMetricsFromFont(Blt_Font font)
     Afm *afmPtr;
     Tcl_DString ds;
     Tcl_Interp *interp;
-    double pointSize;
+    double pointSize, pixelSize;
 
     Tcl_DStringInit(&ds);
     pointSize = Blt_Font_PostscriptName(font, &ds);
-    pointSize = Blt_Font_PixelSize(font);
+    pointSize = Blt_Font_PointSize(font);
+    pixelSize = Blt_Font_PixelSize(font);
     interp = Blt_Font_GetInterp(font);
     afmPtr = AfmGetMetrics(interp, Tcl_DStringValue(&ds));
     Tcl_DStringFree(&ds);
     if (afmPtr != NULL) {
         afmPtr->pointSize = pointSize;
+        afmPtr->pixelSize = pixelSize;
         return afmPtr;
     }
     return NULL;
 }    
 
-
-static int
-LoadOp(ClientData clientData, Tcl_Interp *interp, int objc, 
-       Tcl_Obj *const *objv)
-{
-    Afm *afmPtr;
-
-    afmPtr = AfmParseFile(interp, Tcl_GetString(objv[2]));
-    if (afmPtr == NULL) {
-        return TCL_ERROR;
-    }
-    return TCL_OK;
-}
-
-static int
-DumpOp(ClientData clientData, Tcl_Interp *interp, int objc, 
-       Tcl_Obj *const *objv)
-{
-    Afm *afmPtr;
-    const char *fileName;
-    int i;
-
-    fileName = Tcl_GetString(objv[2]);
-    afmPtr = AfmParseFile(interp, fileName);
-    if (afmPtr == NULL) {
-        return TCL_ERROR;
-    }
-    if (afmPtr->familyName != NULL) {
-        Tcl_AppendElement(interp, "familyName");
-        Tcl_AppendElement(interp, afmPtr->familyName);
-    }
-    if (afmPtr->fontName != NULL) {
-        Tcl_AppendElement(interp, "fontName");
-        Tcl_AppendElement(interp, afmPtr->fontName);
-    }
-    if (afmPtr->fullName != NULL) {
-        Tcl_AppendElement(interp, "fullName");
-        Tcl_AppendElement(interp, afmPtr->fullName);
-    }
-    if (afmPtr->version != NULL) {
-        Tcl_AppendElement(interp, "version");
-        Tcl_AppendElement(interp, afmPtr->version);
-    }
-    if (afmPtr->weight != NULL) {
-        Tcl_AppendElement(interp, "weight");
-        Tcl_AppendElement(interp, afmPtr->weight);
-    }
-    if (afmPtr->comment != NULL) {
-        Tcl_AppendElement(interp, "comment");
-        Tcl_AppendElement(interp, afmPtr->comment);
-    }
-    if (afmPtr->notice != NULL) {
-        Tcl_AppendElement(interp, "notice");
-        Tcl_AppendElement(interp, afmPtr->notice);
-    }
-    if (afmPtr->characterSet != NULL) {
-        Tcl_AppendElement(interp, "characterSet");
-        Tcl_AppendElement(interp, afmPtr->characterSet);
-    }
-    if (afmPtr->encodingScheme != NULL) {
-        Tcl_AppendElement(interp, "encodingScheme");
-        Tcl_AppendElement(interp, afmPtr->encodingScheme);
-    }
-    Tcl_AppendElement(interp, "underlinePosition");
-    Tcl_AppendElement(interp, FTOA(afmPtr->underlinePosition));
-    Tcl_AppendElement(interp, "underlineThickness");
-    Tcl_AppendElement(interp, FTOA(afmPtr->underlineThickness));
-    Tcl_AppendElement(interp, "italicAngle");
-    Tcl_AppendElement(interp, FTOA(afmPtr->italicAngle));
-    Tcl_AppendElement(interp, "capHeight");
-    Tcl_AppendElement(interp, FTOA(afmPtr->capHeight));
-    Tcl_AppendElement(interp, "xHeight");
-    Tcl_AppendElement(interp, FTOA(afmPtr->xHeight));
-    Tcl_AppendElement(interp, "ascender");
-    Tcl_AppendElement(interp, FTOA(afmPtr->ascender));
-    Tcl_AppendElement(interp, "descender");
-    Tcl_AppendElement(interp, FTOA(afmPtr->descender));
-
-    Tcl_AppendElement(interp, "isFixedPitch");
-    Tcl_AppendElement(interp, Blt_Itoa(afmPtr->isFixedPitch));
-    Tcl_AppendElement(interp, "isBaseFont");
-    Tcl_AppendElement(interp, Blt_Itoa(afmPtr->isBaseFont));
-    Tcl_AppendElement(interp, "isCIDFont");
-    Tcl_AppendElement(interp, Blt_Itoa(afmPtr->isCIDFont));
-    Tcl_AppendElement(interp, "isFixedV");
-    Tcl_AppendElement(interp, Blt_Itoa(afmPtr->isFixedV));
-    Tcl_AppendElement(interp, "numCharMetrics");
-    Tcl_AppendElement(interp, Blt_Itoa(afmPtr->numCharMetrics));
-    Tcl_AppendElement(interp, "numComposites");
-    Tcl_AppendElement(interp, Blt_Itoa(afmPtr->numComposites));
-    Tcl_AppendElement(interp, "numDirection");
-    Tcl_AppendElement(interp, Blt_Itoa(afmPtr->numDirection));
-    Tcl_AppendElement(interp, "numKernPairs");
-    Tcl_AppendElement(interp, Blt_Itoa(afmPtr->numKernPairs));
-    Tcl_AppendElement(interp, "numTrackKern");
-    Tcl_AppendElement(interp, Blt_Itoa(afmPtr->numTrackKern));
-    Tcl_AppendElement(interp, "escChar");
-    Tcl_AppendElement(interp, Blt_Itoa(afmPtr->escChar));
-    Tcl_AppendElement(interp, "vvector x");
-    Tcl_AppendElement(interp, FTOA(afmPtr->vVector.x));
-    Tcl_AppendElement(interp, "vvector y");
-    Tcl_AppendElement(interp, FTOA(afmPtr->vVector.y));
-    Tcl_AppendElement(interp, "stdHW");
-    Tcl_AppendElement(interp, FTOA(afmPtr->stdHW));
-    Tcl_AppendElement(interp, "stdVW");
-    Tcl_AppendElement(interp, FTOA(afmPtr->stdVW));
-    for (i = 0; i < 256; i++) {
-        if (afmPtr->metrics[i].index >= 0) {
-            if (afmPtr->metrics[i].hasLigature) {
-                
-            Tcl_AppendElement(interp, "index");
-            Tcl_AppendElement(interp, "x");
-            Tcl_AppendElement(interp, FTOA(afmPtr->metrics[i].w.x));
-            Tcl_AppendElement(interp, "y");
-            Tcl_AppendElement(interp, FTOA(afmPtr->metrics[i].w.y));
-            Tcl_AppendElement(interp, FTOA(afmPtr->metrics[i].index));
-            if (afmPtr->metrics[i].name != NULL) {
-#ifdef notdef
-                int code;
-                code = LookupSymbol(afmPtr, afmPtr->metrics[i].name);
-                if (code != afmPtr->metrics[i].index) {
-                    fprintf(stderr, "index=%d, code=%d, name=%s\n", 
-                        afmPtr->metrics[i].index, code, 
-                        afmPtr->metrics[i].name);
-                }
-#endif
-                Tcl_AppendElement(interp, "name");
-                Tcl_AppendElement(interp, afmPtr->metrics[i].name);
-            }
-            Tcl_AppendElement(interp, "llx");
-            Tcl_AppendElement(interp, FTOA(afmPtr->metrics[i].bbox.llx));
-            Tcl_AppendElement(interp, "lly");
-            Tcl_AppendElement(interp, FTOA(afmPtr->metrics[i].bbox.lly));
-            Tcl_AppendElement(interp, "urx");
-            Tcl_AppendElement(interp, FTOA(afmPtr->metrics[i].bbox.urx));
-            Tcl_AppendElement(interp, "ury");
-            Tcl_AppendElement(interp, FTOA(afmPtr->metrics[i].bbox.ury));
-            }
-        }
-    }
-    AfmDestroy(afmPtr);
-    return TCL_OK;
-}
-
-static Blt_OpSpec afmOps[] =
-{
-    {"dump",    1, DumpOp,  3, 3, "fileName",},
-    {"load",    1, LoadOp,  3, 3, "fileName",},
-};
-static int numAfmOps = sizeof(afmOps) / sizeof(Blt_OpSpec);
-
-
-static int
-AfmCmdProc(ClientData clientData, Tcl_Interp *interp, int objc, 
-           Tcl_Obj *const *objv)
-{
-    Tcl_ObjCmdProc *proc;
-    int result;
-
-    proc = Blt_GetOpFromObj(interp, numAfmOps, afmOps, BLT_OP_ARG1, 
-                            objc, objv, 0);
-    if (proc == NULL) {
-        return TCL_ERROR;
-    }
-    result = (*proc) (clientData, interp, objc, objv);
-    return result;
-}
-
-
-int
-Blt_AfmCmdInitProc(Tcl_Interp *interp)
-{
-    static Blt_CmdSpec cmdSpec = { 
-        "afm", AfmCmdProc, 
-    };
-    return Blt_InitCmd(interp, "::blt", &cmdSpec);
-}
 
 
 #ifdef notdef
@@ -1764,6 +1665,16 @@ AfmStringWidthOp(ClientData clientData, Tcl_Interp *interp, int objc,
 #endif
 
 int 
+Blt_Afm_SetDotsPerInch(Tcl_Interp *interp, int dpi) 
+{
+    AfmCmdInterpData *dataPtr;
+    
+    dataPtr = GetAfmCmdInterpData(interp);
+    dataPtr->scale = (double)dpi / 72.0;
+    return TCL_OK;
+}
+
+int 
 Blt_Afm_GetMetrics(Blt_Font font, Blt_FontMetrics *fmPtr) 
 {
     Afm *afmPtr;
@@ -1772,11 +1683,8 @@ Blt_Afm_GetMetrics(Blt_Font font, Blt_FontMetrics *fmPtr)
     if (afmPtr == NULL) {
         return TCL_ERROR;
     }
-#ifndef notdef
     fmPtr->ascent    = Points(afmPtr, afmPtr->ascender);
-#else
-    fmPtr->ascent    = Points(afmPtr, afmPtr->capHeight);
-#endif
+    fmPtr->capHeight = Points(afmPtr, afmPtr->capHeight);
     fmPtr->descent   = Points(afmPtr, -afmPtr->descender);
     fmPtr->linespace = Points(afmPtr, afmPtr->ascender - afmPtr->descender);
     return TCL_OK;
@@ -1788,23 +1696,28 @@ Blt_Afm_TextWidth(Blt_Font font, const char *string, int numBytes)
     Afm *afmPtr;
     const char *p, *pend;
     float width;
-
+    double w;
+    
     afmPtr = AfmGetMetricsFromFont(font);
     if (afmPtr == NULL) {
-        Blt_Warn("can't find font\n");
-        return -1;
+        Blt_Warn("can't get font metrics for font '%s'\n", 
+                 Blt_Font_Name(font));
+        return 0;
     }
     width = 0;
     for (p = string, pend = string + numBytes; p < pend; /*empty*/) {
         CharMetrics *cmPtr;
-        unsigned char c;
         Tcl_UniChar ch;
 
         p += Tcl_UtfToUniChar(p, &ch);
-        c = (unsigned char)(ch & 0xff);
-        cmPtr = afmPtr->metrics + c;
+        /* Font metrics table is only 256 entries (PostScript is 8-bit). */
+        if (ch > 255) {
+            continue;
+        }
+        cmPtr = afmPtr->metrics + ch;
         if (cmPtr->index < 0) {
-            continue;                   /* Ignore unencoded characters. */
+            continue;                   /* Ignore characters with a valid
+                                         * index. */
         }
         width += cmPtr->w.x;
     }
@@ -1830,68 +1743,54 @@ Blt_Afm_TextWidth(Blt_Font font, const char *string, int numBytes)
             c1 = c2;
         }
     }
-    return Points(afmPtr, width);
+    w = Points(afmPtr, width);
+    return ROUND(w);
 }
 
 void 
 Blt_Afm_SetPrinting(Tcl_Interp *interp, int state)
 {
-    afmInterp = ((state) && (interp != NULL)) ? interp : NULL;
+    AfmCmdInterpData *dataPtr;
+    
+    dataPtr = GetAfmCmdInterpData(interp);
+    dataPtr->afmInterp = ((state) && (interp != NULL)) ? interp : NULL;
 }
 
 int
-Blt_Afm_IsPrinting(void)
+Blt_Afm_IsPrinting(Tcl_Interp *interp)
 {
-    return (afmInterp != NULL);
+    AfmCmdInterpData *dataPtr;
+    
+    dataPtr = GetAfmCmdInterpData(interp);
+    return (dataPtr->afmInterp != NULL);
 }
-
-typedef struct {
-    const char *alias;
-    const char *fontName;
-} FamilyMap;
-
-static FamilyMap familyMap[] =
-{
-    { "Arial",                  "Helvetica"        },
-    { "AvantGarde",             "AvantGarde"       },
-    { "Bookman",                "Bookman"          },
-    { "Courier New",            "Courier"          },
-    { "Courier",                "Courier"          },
-    { "Geneva",                 "Helvetica"        },
-    { "Helvetica",              "Helvetica"        },
-    { "Mathematica1",           "Helvetica"        },
-    { "Monaco",                 "Courier"          },
-    { "New Century Schoolbook", "NewCenturySchlbk" },
-    { "New York",               "Times"            },
-    { "Nimbus Roman No9 L"      "Times"            },
-    { "Nimbus Sans L Condensed","Helvetica"        },
-    { "Nimbus Sans L",          "Helvetica"        },
-    { "Palatino",               "Palatino"         },
-    { "Standard Symbols L",     "Symbol"           },
-    { "Swiss 721",              "Helvetica"        },
-    { "Symbol",                 "Symbol"           },
-    { "Times New Roman",        "Times"            },
-    { "Times Roman",            "Times"            },
-    { "Times",                  "Times"            },
-    { "ZapfChancery",           "ZapfChancery"     },
-    { "ZapfDingbats",           "ZapfDingbats"     }
-};
-
-static int numFamilyNames = (sizeof(familyMap) / sizeof(FamilyMap));
-
 const char *
 Blt_Afm_GetPostscriptFamily(const char *family) 
 {
     FamilyMap *fp, *fend;
+    char *dp;
+    const char *sp;
+    char *familyName;
 
     if (strncasecmp(family, "itc ", 4) == 0) {
         family += 4;
     }
+    /* Make a copy of the family with the spaces removed. */
+    familyName = Blt_AssertMalloc(strlen(family) + 1);
+    for (sp = family, dp = familyName; *sp != '\0'; sp++) {
+        if (!isspace(*sp)) {
+            *dp = *sp;
+            dp++;
+        }
+    }
+    *dp = '\0';
     for (fp = familyMap, fend = fp + numFamilyNames; fp < fend; fp++) {
-        if (strcasecmp(fp->alias, family) == 0) {
+        if (strcasecmp(fp->alias, familyName) == 0) {
+            Blt_Free(familyName);
             return fp->fontName;
         }
     }
+    Blt_Free(familyName);
     return NULL;
 }
 
@@ -1997,4 +1896,574 @@ Blt_Afm_GetPostscriptName(const char *family, int flags,
             Tcl_DStringAppend(resultPtr, slantName, -1);
         }
     }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FontmapOp --
+ *
+ *      Returns the mapping of known font families to PostScript families.
+ *
+ *      blt::afm fontmap ?arrayName?
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+FontmapOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+          Tcl_Obj *const *objv)
+{
+    if (objc == 3) {
+        FamilyMap *fp, *fend;
+
+        for (fp = familyMap, fend = fp + numFamilyNames; fp < fend; fp++) {
+            Tcl_Obj *nameObjPtr,  *valueObjPtr;
+            
+            nameObjPtr = Tcl_NewStringObj(fp->alias, -1);
+            valueObjPtr = Tcl_NewStringObj(fp->fontName, -1);
+            Tcl_ObjSetVar2(interp, objv[2], nameObjPtr, valueObjPtr, 0);
+        }
+    } else {
+        Tcl_Obj *listObjPtr;
+        FamilyMap *fp, *fend;
+
+        listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
+        for (fp = familyMap, fend = fp + numFamilyNames; fp < fend; fp++) {
+            Tcl_Obj *objPtr;
+            
+            objPtr = Tcl_NewStringObj(fp->alias, -1);
+            Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+            objPtr = Tcl_NewStringObj(fp->fontName, -1);
+            Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+        }
+        Tcl_SetObjResult(interp, listObjPtr);
+    }
+    return TCL_OK;
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * MetricsOp --
+ *
+ *     Loads an AFM file.
+ *
+ *      blt::afm metrics fontName ?option?
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+MetricsOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+          Tcl_Obj *const *objv)
+{
+    Afm *afmPtr;
+    Blt_Font font;
+    Tcl_Obj *valueObjPtr, *objPtr, *listObjPtr;
+    int linespace;
+    
+    font  = Blt_GetFontFromObj(interp, Tk_MainWindow(interp), objv[2]);
+    if (font == NULL) {
+        return TCL_ERROR;
+    }
+    afmPtr = AfmGetMetricsFromFont(font);
+    if (afmPtr == NULL) {
+        goto error;
+    }
+    if (objc == 4) {
+        char c;
+        const char *string;
+        int length;
+
+        string = Tcl_GetStringFromObj(objv[3], &length);
+        c = 0;
+        if (length > 1) {
+            c = string[1];
+        }
+        if ((c == 'a') && (strcmp(string, "-ascender") == 0)) {
+            valueObjPtr = Tcl_NewDoubleObj(Points(afmPtr, afmPtr->ascender));
+        } else if ((c == 'd') && (strcmp(string, "-descender") == 0)) {
+            valueObjPtr = Tcl_NewDoubleObj(Points(afmPtr, afmPtr->descender));
+        } else if ((c == 'l') && (strcmp(string, "-linespace") == 0)) {
+            linespace = afmPtr->ascender - afmPtr->descender;
+            valueObjPtr = Tcl_NewDoubleObj(Points(afmPtr, linespace));
+        } else {
+            Tcl_AppendResult(interp, "bad option \"", string, "\""
+                             " must be -ascender, -descender, or -linespace",
+                             (char *)NULL);
+            goto error;
+        }
+        Tcl_SetObjResult(interp, valueObjPtr);
+        return TCL_OK;
+    }                             
+    listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
+    objPtr = Tcl_NewStringObj("-ascender", -1);
+    Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+    valueObjPtr = Tcl_NewDoubleObj(Points(afmPtr, afmPtr->ascender));
+    Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+
+    objPtr = Tcl_NewStringObj("-descender", -1);
+    Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+    valueObjPtr = Tcl_NewDoubleObj(Points(afmPtr, afmPtr->descender));
+    Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+
+    objPtr = Tcl_NewStringObj("-linespace", -1);
+    Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+    linespace = afmPtr->ascender - afmPtr->descender;
+    valueObjPtr = Tcl_NewDoubleObj(Points(afmPtr, linespace));
+    Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+
+    Tcl_SetObjResult(interp, listObjPtr);
+    Blt_Font_Free(font);
+    return TCL_OK;
+ error:
+    Blt_Font_Free(font);
+    return TCL_ERROR;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * LoadOp --
+ *
+ *     Loads an AFM file.
+ *
+ *      blt::afm load ?fileName ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+LoadOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+       Tcl_Obj *const *objv)
+{
+    Afm *afmPtr;
+
+    afmPtr = AfmParseFile(interp, Tcl_GetString(objv[2]));
+    if (afmPtr == NULL) {
+        return TCL_ERROR;
+    }
+    return TCL_OK;
+}
+
+static int
+InfoOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+       Tcl_Obj *const *objv)
+{
+    Afm *afmPtr;
+    const char *fileName;
+    int i;
+    Tcl_Obj *listObjPtr, *nameObjPtr, *valueObjPtr;
+
+    fileName = Tcl_GetString(objv[2]);
+    afmPtr = AfmParseFile(interp, fileName);
+    if (afmPtr == NULL) {
+        return TCL_ERROR;
+    }
+    listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
+    if (afmPtr->familyName != NULL) {
+        nameObjPtr = Tcl_NewStringObj("familyName", -1);
+        valueObjPtr = Tcl_NewStringObj(afmPtr->familyName, -1);
+        Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+    }
+    if (afmPtr->fontName != NULL) {
+        nameObjPtr = Tcl_NewStringObj("fontName", -1);
+        valueObjPtr = Tcl_NewStringObj(afmPtr->fontName, -1);
+        Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+    }
+    if (afmPtr->fullName != NULL) {
+        nameObjPtr = Tcl_NewStringObj("fullName", -1);
+        valueObjPtr = Tcl_NewStringObj(afmPtr->fullName, -1);
+        Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+    }
+    if (afmPtr->version != NULL) {
+        nameObjPtr = Tcl_NewStringObj("version", -1);
+        valueObjPtr = Tcl_NewStringObj(afmPtr->version, -1);
+        Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+    }
+    if (afmPtr->weight != NULL) {
+        nameObjPtr = Tcl_NewStringObj("weight", -1);
+        valueObjPtr = Tcl_NewStringObj(afmPtr->weight, -1);
+        Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+    }
+    if (afmPtr->comment != NULL) {
+        nameObjPtr = Tcl_NewStringObj("comment", -1);
+        valueObjPtr = Tcl_NewStringObj(afmPtr->comment, -1);
+        Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+    }
+    if (afmPtr->notice != NULL) {
+        nameObjPtr = Tcl_NewStringObj("notice", -1);
+        valueObjPtr = Tcl_NewStringObj(afmPtr->notice, -1);
+        Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+    }
+    if (afmPtr->characterSet != NULL) {
+        nameObjPtr = Tcl_NewStringObj("characterSet", -1);
+        valueObjPtr = Tcl_NewStringObj(afmPtr->characterSet, -1);
+        Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+    }
+    if (afmPtr->encodingScheme != NULL) {
+        nameObjPtr = Tcl_NewStringObj("encodingScheme", -1);
+        valueObjPtr = Tcl_NewStringObj(afmPtr->encodingScheme, -1);
+        Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+    }
+    nameObjPtr = Tcl_NewStringObj("underlinePosition", -1);
+    valueObjPtr = Tcl_NewDoubleObj(afmPtr->underlinePosition);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("underlineThickness", -1);
+    valueObjPtr = Tcl_NewDoubleObj(afmPtr->underlineThickness);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("italicAngle", -1);
+    valueObjPtr = Tcl_NewDoubleObj(afmPtr->italicAngle);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("capHeight", -1);
+    valueObjPtr = Tcl_NewDoubleObj(afmPtr->capHeight);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("xHeight", -1);
+    valueObjPtr = Tcl_NewDoubleObj(afmPtr->xHeight);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("ascender", -1);
+    valueObjPtr = Tcl_NewDoubleObj(afmPtr->ascender);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("descender", -1);
+    valueObjPtr = Tcl_NewDoubleObj(afmPtr->descender);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("isFixedPitch", -1);
+    valueObjPtr = Tcl_NewBooleanObj(afmPtr->isFixedPitch);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("isBaseFont", -1);
+    valueObjPtr = Tcl_NewBooleanObj(afmPtr->isBaseFont);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("isCIDFont", -1);
+    valueObjPtr = Tcl_NewBooleanObj(afmPtr->isCIDFont);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("isFixedV", -1);
+    valueObjPtr = Tcl_NewBooleanObj(afmPtr->isFixedV);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("numCharMetrics", -1);
+    valueObjPtr = Tcl_NewIntObj(afmPtr->numCharMetrics);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("numComposites", -1);
+    valueObjPtr = Tcl_NewIntObj(afmPtr->numComposites);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("numDirection", -1);
+    valueObjPtr = Tcl_NewIntObj(afmPtr->numDirection);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("numKernPairs", -1);
+    valueObjPtr = Tcl_NewIntObj(afmPtr->numKernPairs);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("numTrackKern", -1);
+    valueObjPtr = Tcl_NewIntObj(afmPtr->numTrackKern);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("escChar", -1);
+    valueObjPtr = Tcl_NewIntObj(afmPtr->escChar);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("vVectorX", -1);
+    valueObjPtr = Tcl_NewDoubleObj(afmPtr->vVector.x);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("vVectorY", -1);
+    valueObjPtr = Tcl_NewDoubleObj(afmPtr->vVector.y);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("stdHW", -1);
+    valueObjPtr = Tcl_NewDoubleObj(afmPtr->stdHW);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    nameObjPtr = Tcl_NewStringObj("stdVW", -1);
+    valueObjPtr = Tcl_NewDoubleObj(afmPtr->stdVW);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, valueObjPtr, 0);
+
+    listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
+    for (i = 0; i < 256; i++) {
+        CharMetrics *cmPtr;
+        Tcl_Obj *subListObjPtr, *objPtr;
+
+        cmPtr = afmPtr->metrics + i;
+        if ((cmPtr->index < 0) || (cmPtr->hasLigature)) {
+            continue;
+        }
+        objPtr = Tcl_NewIntObj(cmPtr->index);
+        Tcl_ListObjAppendElement(interp, listObjPtr, objPtr);
+        subListObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
+
+        objPtr = Tcl_NewStringObj("index", -1);
+        Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+        objPtr = Tcl_NewIntObj(cmPtr->index);
+        Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+
+        objPtr = Tcl_NewStringObj("x", -1);
+        Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+        objPtr = Tcl_NewIntObj(cmPtr->w.x);
+        Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+
+        objPtr = Tcl_NewStringObj("y", -1);
+        Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+        objPtr = Tcl_NewIntObj(cmPtr->w.y);
+        Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+
+        if (afmPtr->metrics[i].name[0] != '\0') {
+#ifdef notdef
+            int code;
+            code = LookupSymbol(afmPtr, afmPtr->metrics[i].name);
+            if (code != afmPtr->metrics[i].index) {
+                fprintf(stderr, "index=%d, code=%d, name=%s\n", 
+                        afmPtr->metrics[i].index, code, 
+                        afmPtr->metrics[i].name);
+            }
+#endif
+            objPtr = Tcl_NewStringObj("name", -1);
+            Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+            objPtr = Tcl_NewStringObj(cmPtr->name, -1);
+            Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+        }
+        objPtr = Tcl_NewStringObj("llx", -1);
+        Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+        objPtr = Tcl_NewDoubleObj(cmPtr->bbox.llx);
+        Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+
+        objPtr = Tcl_NewStringObj("lly", -1);
+        Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+        objPtr = Tcl_NewDoubleObj(cmPtr->bbox.lly);
+        Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+
+        objPtr = Tcl_NewStringObj("urx", -1);
+        Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+        objPtr = Tcl_NewDoubleObj(cmPtr->bbox.urx);
+        Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+
+        objPtr = Tcl_NewStringObj("ury", -1);
+        Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+        objPtr = Tcl_NewDoubleObj(cmPtr->bbox.ury);
+        Tcl_ListObjAppendElement(interp, subListObjPtr, objPtr);
+
+        Tcl_ListObjAppendElement(interp, listObjPtr, subListObjPtr);
+    }
+    nameObjPtr = Tcl_NewStringObj("charMetrics", -1);
+    Tcl_ObjSetVar2(interp, objv[3], nameObjPtr, listObjPtr, 0);
+    AfmDestroy(afmPtr);
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * NamesOp --
+ *
+ *      Returns the names of the AFM fonts used.
+ *
+ *      blt::afm names ?pattern ...?
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+NamesOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+         Tcl_Obj *const *objv)
+{
+    AfmCmdInterpData *dataPtr = clientData;
+    Tcl_Obj *listObjPtr;
+    
+    listObjPtr = Tcl_NewListObj(0, (Tcl_Obj **)NULL);
+    if (objc == 2) {
+        Blt_HashEntry *hPtr;
+        Blt_HashSearch iter;
+
+        for (hPtr = Blt_FirstHashEntry(&dataPtr->fontTable, &iter);
+             hPtr != NULL; hPtr = Blt_NextHashEntry(&iter)) {
+            const char *fontName;
+            
+            fontName = Blt_GetHashKey(&dataPtr->fontTable, hPtr);
+            Tcl_ListObjAppendElement(interp, listObjPtr,
+                                     Tcl_NewStringObj(fontName, -1));
+        }
+    } else {
+        Blt_HashEntry *hPtr;
+        Blt_HashSearch iter;
+
+        for (hPtr = Blt_FirstHashEntry(&dataPtr->fontTable, &iter); 
+             hPtr != NULL; hPtr = Blt_NextHashEntry(&iter)) {
+            const char *fontName;
+            int i;
+
+            for (i = 2; i < objc; i++) {
+                const char *pattern;
+
+                pattern = Tcl_GetString(objv[i]);
+                fontName = Blt_GetHashKey(&dataPtr->fontTable, hPtr);
+                if (Tcl_StringMatch(fontName, pattern)) {
+                    Tcl_ListObjAppendElement(interp, listObjPtr,
+                        Tcl_NewStringObj(fontName, -1));
+                    break;
+                }
+            }
+        }
+    }
+    Tcl_SetObjResult(interp, listObjPtr);
+    return TCL_OK;
+}
+
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * PsNameOp --
+ *
+ *      Returns the PostScript name of the font family.
+ *
+ *      blt::afm psname familyName
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+PsNameOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+         Tcl_Obj *const *objv)
+{
+    const char *familyName;
+    
+    familyName = Blt_Afm_GetPostscriptFamily(Tcl_GetString(objv[2]));
+    if (familyName != NULL) {
+        Tcl_SetStringObj(Tcl_GetObjResult(interp), familyName, -1);
+    }
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * AfmCmd --
+ *
+ *      blt::afm actual fontName
+ *      blt::afm fontmap ?arrayName?
+ *      blt::afm measure fontName string
+ *      blt::afm metrics fontName ?option?
+ *      blt::afm names pattern
+ *
+ *---------------------------------------------------------------------------
+ */
+static Blt_OpSpec afmOps[] =
+{
+#ifdef notdef
+    {"actual",      1, ActualOp,        3, 3,  "fontName",},
+    {"isprinting",  1, IsPrintingOp,    2, 3,  "?state?",},
+    {"measure",     3, MeasureOp,       4, 4,  "fontName string",},
+#endif
+    {"dump",        1, InfoOp,          4, 4, "fileName arrayName",},
+    {"fontmap",     1, FontmapOp,       2, 3,  "?arrayName?",},
+    {"load",        1, LoadOp,          3, 3, "fileName",},
+    {"metrics",     3, MetricsOp,       3, 4,  "fontName ?option?",},
+    {"names",       1, NamesOp,         2, 0,  "?pattern ...?",},
+    {"psfamily",    1, PsNameOp,        3, 3,  "familyName",},
+};
+
+static int numAfmOps = sizeof(afmOps) / sizeof(Blt_OpSpec);
+
+static int
+AfmCmd(ClientData clientData, Tcl_Interp *interp, int objc, 
+        Tcl_Obj *const *objv)
+{
+    Tcl_ObjCmdProc *proc;
+
+    proc = Blt_GetOpFromObj(interp, numAfmOps, afmOps, BLT_OP_ARG1, 
+        objc, objv, 0);
+    if (proc == NULL) {
+        return TCL_ERROR;
+    }
+    return (*proc) (clientData, interp, objc, objv);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * AfmInterpDeleteProc --
+ *
+ *      This is called when the interpreter registering the "afm" command
+ *      is deleted.
+ *
+ * Results:
+ *      None.
+ *
+ * Side Effects:
+ *      Removes the hash table managing all font names.
+ *
+ *---------------------------------------------------------------------------
+ */
+/* ARGSUSED */
+static void
+AfmInterpDeleteProc(ClientData clientData, Tcl_Interp *interp)
+{
+    AfmCmdInterpData *dataPtr = clientData;
+
+    /* All table instances should already have been destroyed when their
+     * respective TCL commands were deleted. */
+    DestroyAfmObjects(dataPtr);
+    Blt_DeleteHashTable(&dataPtr->fontTable);
+    Tcl_DeleteAssocData(interp, AFM_THREAD_KEY);
+    Blt_Free(dataPtr);
+}
+
+/*
+ *
+ * GetAfmCmdInterpData --
+ *
+ */
+static AfmCmdInterpData *
+GetAfmCmdInterpData(Tcl_Interp *interp)
+{
+    AfmCmdInterpData *dataPtr;
+    Tcl_InterpDeleteProc *proc;
+
+    dataPtr = (AfmCmdInterpData *)
+        Tcl_GetAssocData(interp, AFM_THREAD_KEY, &proc);
+    if (dataPtr == NULL) {
+        dataPtr = Blt_AssertCalloc(1, sizeof(AfmCmdInterpData));
+        dataPtr->interp = interp;
+        dataPtr->scale = PICA_TO_PS_DEVICE;
+        Tcl_SetAssocData(interp, AFM_THREAD_KEY, AfmInterpDeleteProc, 
+                dataPtr);
+        Blt_InitHashTable(&dataPtr->fontTable, BLT_STRING_KEYS);
+    }
+    return dataPtr;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_AfmCmdInitProc --
+ *
+ *      This procedure is invoked to initialize the "afm" command.
+ *
+ * Results:
+ *      None.
+ *
+ * Side Effects:
+ *      Creates the new command and adds a new entry into a global Tcl
+ *      associative array.
+ *
+ *---------------------------------------------------------------------------
+ */
+int
+Blt_AfmCmdInitProc(Tcl_Interp *interp)
+{
+    static Blt_CmdSpec cmdSpec = { "afm", AfmCmd, };
+
+    cmdSpec.clientData = GetAfmCmdInterpData(interp);
+    if (Blt_InitCmd(interp, "::blt", &cmdSpec) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    return TCL_OK;
 }

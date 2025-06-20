@@ -92,8 +92,8 @@ typedef int (Blt_PictureIsFmtProc)(Blt_DBuffer buffer);
 typedef Blt_Chain (Blt_PictureReadProc)(Tcl_Interp *interp, 
         const char *fileName, Blt_DBuffer buffer);
 
-typedef Tcl_Obj *(Blt_PictureWriteProc)(Tcl_Interp *interp,
-        Blt_Picture picture);
+typedef int (Blt_PictureWriteProc)(Tcl_Interp *interp,
+        Blt_Picture picture, Blt_DBuffer buffer, unsigned int flags);
 
 typedef Blt_Chain (Blt_PictureImportProc)(Tcl_Interp *interp, int objc, 
         Tcl_Obj *const *objv, const char **fileNamePtr);
@@ -114,6 +114,7 @@ BLT_EXTERN int Blt_SetPictureInfo(Tcl_Interp *interp, const char *fieldName,
                               Tcl_Obj *valueObjPtr);
 BLT_EXTERN int Blt_UnsetPictureInfo(Tcl_Interp *interp, const char *fieldName);
 
+
 typedef struct {
     const char *name;                   /* Name of format. */
     unsigned int flags;
@@ -127,5 +128,7 @@ typedef struct {
 
 BLT_EXTERN Blt_PictFormat *Blt_FindPictureFormat(Tcl_Interp *interp,
         const char *ext);
+BLT_EXTERN Tcl_Obj *Blt_PictureToFormat(Tcl_Interp *interp, Blt_Picture picture,
+        Blt_PictFormat *fmtPtr);
 
 #endif /* _BLT_PIC_FMTS_H */

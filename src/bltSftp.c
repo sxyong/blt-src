@@ -38,14 +38,15 @@
  *      sftp create ?name? \
  *              -host host \
  *              -user user \
- *              -password pass \
- *              -prompt cmd \
+ *              -passwordcommand cmd \
  *              -publickey file \
  *              -timeout seconds 
  *      sftp names
  *      sftp destroy stfp
  *
  *      set sftp [sftp create]
+ *
+ *      -passwordcommand command 
  *
  * TODO:
  *      -resume on put and get.
@@ -56,6 +57,7 @@
 
 #include "config.h"
 #define _TCL_VERSION _VERSION(TCL_MAJOR_VERSION, TCL_MINOR_VERSION, TCL_RELEASE_SERIAL)
+
 #ifndef NO_SFTP
 
 #ifdef HAVE_SYS_STAT_H
@@ -122,7 +124,8 @@
 #define WRITE_TRACED    (1<<1)
 #define AUTH_PASSWORD   (1<<2)
 #define AUTH_PUBLICKEY  (1<<3)
-#define AUTH_MASK       (AUTH_PASSWORD|AUTH_PUBLICKEY)
+#define AUTH_KEYBOARD   (1<<4)
+#define AUTH_MASK       (AUTH_PASSWORD|AUTH_PUBLICKEY|AUTH_KEYBOARD)
 
 #define APPEND          (1<<1)
 #define RESUME          (1<<2)
@@ -180,56 +183,60 @@ typedef struct {
     LIBSSH2_SFTP *sftp;                 /*  */
     int sock;                           /* Socket used to connected to sftp
                                          * server.  */
-    const char *cwd;                    /* Current home directory on remote. */
-    int cwdLength;
-    const char *user;                   /* User name on sftp server. */
-    const char *host;                   /* Host name of sftp server. */
-    const char *password;               
-    const char *publickey;              /* Path of public key file. Defaults
-                                        * to "~/.ssh/id_rsa.pub". */
+    Tcl_Obj *cwdObjPtr;                 /* Current home directory on
+                                         * remote. */
+    Tcl_Obj *hostObjPtr;                /* Host name of sftp server. */
+    Tcl_Obj *userObjPtr;                /* User name on sftp server. */
+    Tcl_Obj *publickeyObjPtr;           /* Path of public key
+                                        * file. Defaults to
+                                        * "~/.ssh/id_rsa.pub". */
     Tcl_Obj *cmdObjPtr;
-    Tcl_Obj *promptCmdObjPtr;           /* TCL command to request a username
-                                         * and password combination from the
-                                         * user. */
-    int idleTimeout;                    /* If non-zero, number of seconds of
-                                         * idleness (no sftp activity) before
-                                         * disconnecting remote session.  */
-    int numPasswordAttempts;            /* If promptCmdObjPtr is not NULL,
-                                         * this is the maximum number password
-                                         * attempts allowed. 0 indicates no
-                                         * limit. */
-    Tcl_TimerToken idleTimerToken;      /* Token for timer handler which sets
-                                         * an idle timeout for the current
-                                         * sftp session. If zero, there's no
-                                         * timer handler queued. */
+    Tcl_Obj *passCmdObjPtr;             /* TCL command to request a
+                                         * username and password
+                                         * combination from the user. */
+    int idleTimeout;                    /* If non-zero, number of seconds
+                                         * of idleness (no sftp activity)
+                                         * before disconnecting remote
+                                         * session.  */
+    int numPasswordAttempts;            /* If passCmdObjPtr is not NULL,
+                                         * this is the maximum number
+                                         * password attempts allowed. 0
+                                         * indicates no limit. */
+    Tcl_TimerToken idleTimerToken;      /* Token for timer handler which
+                                         * sets an idle timeout for the
+                                         * current sftp session. If zero,
+                                         * there's no timer handler
+                                         * queued. */
     Tcl_DString ds;
 } Remote;
 
 typedef struct {
-    Tcl_Interp *interp;                 /* Interpreter used to invoke progress
-                                         * commands. */
+    Tcl_Interp *interp;                 /* Interpreter used to invoke
+                                         * progress commands. */
     Remote *remotePtr;                  /* Current sftp session. */
-    LIBSSH2_SFTP_HANDLE *handle;        /* Handle of file that we are reading
-                                         * from the remote. */
-    int *donePtr;                       /* Points to variable indicating status
-                                         * of last read. */
-    FILE *f;                            /* If non-NULL, open file where remote
-                                         * file's contents are saved. */
+    LIBSSH2_SFTP_HANDLE *handle;        /* Handle of file that we are
+                                         * reading from the remote. */
+    int *donePtr;                       /* Points to variable indicating
+                                         * status of last read. */
+    FILE *f;                            /* If non-NULL, open file where
+                                         * remote file's contents are
+                                         * saved. */
     /* User-defined fields. */
     unsigned int flags;
-    const char *cancelVarName;          /* If non-NULL, name of TCL variable
-                                         * to be traced to indicate the read
-                                         * operation is canceled. */
-    Tcl_Obj *progCmdObjPtr;             /* TCL command to be invoked when new
-                                         * data has been read from the
+    const char *cancelVarName;          /* If non-NULL, name of TCL
+                                         * variable to be traced to
+                                         * indicate the read operation is
+                                         * canceled. */
+    Tcl_Obj *progCmdObjPtr;             /* TCL command to be invoked when
+                                         * new data has been read from the
                                          * server. */
-    long timeout;                       /* If non-zero, timeout reading after
-                                         * this many seconds. */
+    long timeout;                       /* If non-zero, timeout reading
+                                         * after this many seconds. */
     long startTime;                     /* # seconds, read from Tcl_GetTime */
     /* Reader-specific fields. */
-    int64_t maxSize;                    /* If non-zero, stop reading the file
-                                         * after we've retrieved this many
-                                         * bytes. */
+    int64_t maxSize;                    /* If non-zero, stop reading the
+                                         * file after we've retrieved this
+                                         * many bytes. */
     Blt_DBuffer dbuffer;                /* If non-NULL, buffer where remote
                                          * file's contents are saved. */
     int64_t size;                       /* Size in bytes of the remote
@@ -248,25 +255,27 @@ typedef struct {
 } RemoteEntry;
 
 typedef struct {
-    Tcl_Interp *interp;                 /* Interpreter used to invoke progress
-                                         * commands. */
+    Tcl_Interp *interp;                 /* Interpreter used to invoke
+                                         * progress commands. */
     Remote *remotePtr;                  /* Current sftp session. */
-    LIBSSH2_SFTP_HANDLE *handle;        /* Handle of file that we are reading
-                                         * from the remote. */
-    int *donePtr;                       /* Points to variable indicating status
-                                         * of last write. */
-    FILE *f;                            /* If non-NULL, open file where remote
-                                         * file's contents are saved. */
+    LIBSSH2_SFTP_HANDLE *handle;        /* Handle of file that we are
+                                         * reading from the remote. */
+    int *donePtr;                       /* Points to variable indicating
+                                         * status of last write. */
+    FILE *f;                            /* If non-NULL, open file where
+                                         * remote file's contents are
+                                         * saved. */
     /* User-defined fields. */
     unsigned int flags;
-    const char *cancelVarName;          /* If non-NULL, name of TCL variable
-                                         * to be traced to indicate the write
-                                         * operation is canceled. */
-    Tcl_Obj *progCmdObjPtr;             /* TCL command to be invoked when new
-                                         * data has been read from the
+    const char *cancelVarName;          /* If non-NULL, name of TCL
+                                         * variable to be traced to
+                                         * indicate the write operation is
+                                         * canceled. */
+    Tcl_Obj *progCmdObjPtr;             /* TCL command to be invoked when
+                                         * new data has been read from the
                                          * server. */
-    int timeout;                        /* If non-zero, timeout writing after
-                                         * this many seconds. */
+    int timeout;                        /* If non-zero, timeout writing
+                                         * after this many seconds. */
     long startTime;
     /* Writer-specific fields. */
     size_t mode;
@@ -286,20 +295,32 @@ typedef struct {
     Tcl_Interp *interp;
     Remote *remotePtr;
     LIBSSH2_SFTP_HANDLE *handle;
-    int *donePtr;                       /* Points to variable indicating status
-                                         * of last read. */
+    int *donePtr;                       /* Points to variable indicating
+                                         * status of last read. */
     Tcl_Obj *listObjPtr;
 
     /* User-defined fields. */
     unsigned int flags;
-    int timeout;                        /* If non-zero, timeout reading after
-                                         * this many seconds. */
+    int timeout;                        /* If non-zero, timeout reading
+                                         * after this many seconds. */
     const char *match;
     int fileCount;
     BLT_TABLE table;
     Tcl_Obj *excludeObjPtr;             /* List of excluding patterns. */
 } DirectoryReader;
 
+
+typedef struct {        
+    const char *name;
+    const char *inst;
+    const char *prompt;
+    const char *pass;
+    int nameLen;
+    int instLen;
+    int promptLen;
+    int passLen;
+    int numPrompts;
+} PromptQuery;
 
 typedef struct _ApplyData ApplyData;
 typedef int (ApplyProc)(Tcl_Interp *interp, Remote *remotePtr, const char *path,
@@ -323,18 +344,16 @@ static Blt_SwitchCustom tableSwitch = {
 
 static Blt_SwitchSpec sftpSwitches[] = 
 {
-    {BLT_SWITCH_STRING, "-user", "string",  (char *)NULL,
-        Blt_Offset(Remote, user), 0},
-    {BLT_SWITCH_STRING, "-host", "string",  (char *)NULL,
-        Blt_Offset(Remote, host), 0},
+    {BLT_SWITCH_OBJ, "-user", "string",  (char *)NULL,
+        Blt_Offset(Remote, userObjPtr), 0},
+    {BLT_SWITCH_OBJ, "-host", "string",  (char *)NULL,
+        Blt_Offset(Remote, hostObjPtr), 0},
     {BLT_SWITCH_INT_NNEG, "-numtries",  "number", (char *)NULL,
         Blt_Offset(Remote, numPasswordAttempts), 0},
-    {BLT_SWITCH_STRING, "-password", "string",  (char *)NULL,
-        Blt_Offset(Remote, password), 0},
-    {BLT_SWITCH_OBJ,    "-prompt", "command", (char *)NULL,
-        Blt_Offset(Remote, promptCmdObjPtr), 0},
-    {BLT_SWITCH_STRING, "-publickey", "fileName", (char *)NULL,
-        Blt_Offset(Remote, publickey), 0},
+    {BLT_SWITCH_OBJ,    "-passwordcommand", "command", (char *)NULL,
+        Blt_Offset(Remote, passCmdObjPtr), 0},
+    {BLT_SWITCH_OBJ, "-publickey", "fileName", (char *)NULL,
+        Blt_Offset(Remote, publickeyObjPtr), 0},
     {BLT_SWITCH_INT_NNEG, "-timeout", "seconds", (char *)NULL,
         Blt_Offset(Remote, idleTimeout), 0},
     {BLT_SWITCH_END}
@@ -574,18 +593,6 @@ static Tcl_ObjCmdProc SftpCmdInstObjCmdProc;
 
 DLLEXPORT extern Tcl_AppInitProc Blt_sftp_Init;
 
-static const char *
-SaveStringFromObj(Tcl_Obj *objPtr)
-{
-    int length;
-    char *string, *copy;
-
-    string = Tcl_GetStringFromObj(objPtr, &length);
-    copy = Blt_AssertMalloc(length + 1);
-    strcpy(copy, string);
-    copy[length] = '\0';
-    return copy;
-}
 /*
  *---------------------------------------------------------------------------
  *
@@ -978,73 +985,6 @@ FileSplit(const char *path, int length, int *argcPtr, char ***argvPtr)
     return TCL_OK;
 }
 #endif
-
-static int
-PromptUser(Tcl_Interp *interp, Remote *remotePtr)
-{
-    int i;
-    int numAttempts;
-    const char *user, *pass;
-
-    numAttempts = remotePtr->numPasswordAttempts;
-    if (numAttempts ==  0) {
-        numAttempts = 1000;
-    }
-    user = remotePtr->user;
-    pass = remotePtr->password;
-    for (i = 0; i < numAttempts; i++) {
-        Tcl_Obj **objv;
-        Tcl_Obj *cmdObjPtr;
-        Tcl_Obj *objPtr;
-        int objc;
-        int result;
-
-        cmdObjPtr = Tcl_DuplicateObj(remotePtr->promptCmdObjPtr);
-        Tcl_ListObjAppendElement(remotePtr->interp, cmdObjPtr, 
-                                 Tcl_NewStringObj(user, -1));
-        Tcl_IncrRefCount(cmdObjPtr);
-        Tcl_SetObjResult(interp, Tcl_NewStringObj("", -1));
-        result = Tcl_EvalObjEx(interp, cmdObjPtr, TCL_EVAL_GLOBAL);
-        Tcl_DecrRefCount(cmdObjPtr);
-        if (result != TCL_OK) {
-            return TCL_ERROR;           /* Error in callback routine */
-        }
-        objPtr = Tcl_GetObjResult(interp);
-        if (Tcl_ListObjGetElements(interp, objPtr, &objc, &objv) != TCL_OK) {
-            return TCL_ERROR;           /* Bad list. */
-        }
-        if (objc == 0) {
-            return TCL_BREAK;           /* User gives up. */
-        }
-        if (objc != 2) {
-            Tcl_AppendResult(interp, "wrong # of elements for prompt result: ",
-                             "should be \"user password\"", (char *)NULL);
-            return TCL_ERROR;
-        }
-        user = Tcl_GetString(objv[0]);
-        pass = Tcl_GetString(objv[1]);
-        if (libssh2_userauth_password(remotePtr->session, user, pass) == 0) {
-            if (remotePtr->user != NULL) {
-                Blt_Free(remotePtr->user);
-                remotePtr->user = NULL;
-            }
-            remotePtr->user = SaveStringFromObj(objv[0]);
-            if (remotePtr->password != NULL) {
-                Blt_Free(remotePtr->password);
-                remotePtr->password = NULL;
-            }
-            remotePtr->password = SaveStringFromObj(objv[1]);
-            Tcl_DecrRefCount(objPtr);
-            remotePtr->flags &= ~AUTH_MASK;
-            remotePtr->flags |= AUTH_PASSWORD;
-            return TCL_OK;
-        }
-    }
-    Tcl_AppendResult(interp, "password authorization to \"", 
-        remotePtr->host, "\" failed: ", RemoteSessionError(remotePtr), 
-        "\n", (char *)NULL);
-    return TCL_ERROR;
-}
 
 static const char *
 GetFileTypeFromAttributes(LIBSSH2_SFTP_ATTRIBUTES *attrsPtr)
@@ -1689,75 +1629,231 @@ CreateSocketAddress(
 }
 
 static int
+InvokePromptCommand(Remote *remotePtr, PromptQuery *queryPtr)
+{
+    Tcl_Obj *cmdObjPtr;
+    Tcl_Obj *objPtr;
+    int result;
+    
+    cmdObjPtr = Tcl_DuplicateObj(remotePtr->passCmdObjPtr);
+    objPtr = Tcl_NewStringObj("-user", 5);
+    Tcl_ListObjAppendElement(remotePtr->interp, cmdObjPtr, objPtr);
+    Tcl_ListObjAppendElement(remotePtr->interp, cmdObjPtr, 
+                             remotePtr->userObjPtr);
+    objPtr = Tcl_NewStringObj("-name", 5);
+    Tcl_ListObjAppendElement(remotePtr->interp, cmdObjPtr, objPtr);
+    objPtr = Tcl_NewStringObj(queryPtr->name, queryPtr->nameLen);
+    Tcl_ListObjAppendElement(remotePtr->interp, cmdObjPtr, objPtr);
+    objPtr = Tcl_NewStringObj("-instruction", 13);
+    Tcl_ListObjAppendElement(remotePtr->interp, cmdObjPtr, objPtr);
+    objPtr = Tcl_NewStringObj(queryPtr->inst, queryPtr->instLen);
+    Tcl_ListObjAppendElement(remotePtr->interp, cmdObjPtr, objPtr);
+    objPtr = Tcl_NewStringObj("-prompt", 7);
+    Tcl_ListObjAppendElement(remotePtr->interp, cmdObjPtr, objPtr);
+    objPtr = Tcl_NewStringObj(queryPtr->prompt, queryPtr->promptLen);
+    Tcl_ListObjAppendElement(remotePtr->interp, cmdObjPtr, objPtr);
+    Tcl_IncrRefCount(cmdObjPtr);
+
+    result = Tcl_EvalObjEx(remotePtr->interp, cmdObjPtr, TCL_EVAL_GLOBAL);
+    Tcl_DecrRefCount(cmdObjPtr);
+    if (result != TCL_OK) {
+        return TCL_ERROR;           /* Error in callback routine */
+    }
+    objPtr = Tcl_GetObjResult(remotePtr->interp);
+    queryPtr->pass = Tcl_GetStringFromObj(objPtr, &queryPtr->passLen);
+    return TCL_OK;
+}
+
+
+static void
+AuthenticateByKeyboard(const char *name, int nameLen,
+                       const char *instruction, int instructionLen,
+                       int numPrompts,
+                       const LIBSSH2_USERAUTH_KBDINT_PROMPT *prompts,
+                       LIBSSH2_USERAUTH_KBDINT_RESPONSE *responses,
+                       void **abstract)
+{
+    Remote *remotePtr = *abstract;
+
+    if (remotePtr->passCmdObjPtr != NULL) {
+        PromptQuery query;
+        int i;
+        
+        query.name = name;
+        query.nameLen = nameLen;
+        query.inst = instruction;
+        query.instLen = instructionLen;
+        query.numPrompts = numPrompts;
+        
+        for(i = 0; i < numPrompts; i++) {
+            query.prompt = (const char *)prompts[i].text;
+            query.promptLen = prompts[i].length;
+            if (InvokePromptCommand(remotePtr, &query) != TCL_OK) {
+                fprintf(stderr, "prompt command failed: %s\n",
+                        Tcl_GetString(Tcl_GetObjResult(remotePtr->interp)));
+                return;
+            }
+            responses[i].text = strdup(query.pass);
+            responses[i].length = query.passLen;
+            Tcl_ResetResult(remotePtr->interp);
+        }
+    } else {
+        int i;
+        size_t n;
+        char buf[1024];
+
+        for(i = 0; i < numPrompts; i++) {
+            fprintf(stderr, "Performing keyboard-interactive authentication.\n");
+            
+            fprintf(stderr, "Authentication name: '");
+            fwrite(name, 1, nameLen, stderr);
+            fprintf(stderr, "'\n");
+            
+            fprintf(stderr, "Authentication instruction: '");
+            fwrite(instruction, 1, instructionLen, stderr);
+            fprintf(stderr, "'\n");
+            
+            fprintf(stderr, "Number of prompts: %d\n\n", numPrompts);
+            
+            fprintf(stderr, "Prompt %d from server: '", i);
+            fwrite(prompts[i].text, 1, prompts[i].length, stderr);
+            fprintf(stderr, "'\n");
+            
+            fprintf(stderr, "Please type response: ");
+            fgets(buf, sizeof(buf), stdin);
+            n = strlen(buf);
+            while(n > 0 && strchr("\r\n", buf[n - 1]))
+                n--;
+            buf[n] = 0;
+            
+            responses[i].text = strdup(buf);
+            responses[i].length = n;
+        
+            fprintf(stderr, "Response %d from user is '", i);
+            fwrite(responses[i].text, 1, responses[i].length, stderr);
+            fprintf(stderr, "'\n\n");
+        }
+        fprintf(stderr,
+        "Done. Sending keyboard-interactive responses to server now.\n");
+    }
+}
+
+static int
 AuthenticateRemote(Tcl_Interp *interp, Remote *remotePtr)
 {
     const char *authtypes, *p, *copy;
+    const char *pass, *user;
+    int length;
+    unsigned int flags;
 
     /* Check what authentication methods are available */
-    authtypes = libssh2_userauth_list(remotePtr->session, remotePtr->user, 
-        strlen(remotePtr->user));
+    user = Tcl_GetStringFromObj(remotePtr->userObjPtr, &length);
+    authtypes = libssh2_userauth_list(remotePtr->session, user, length);
     copy = Blt_AssertStrdup(authtypes);
+    flags = 0;
     for (p = strtok((char *)copy, ","); p != NULL; p = strtok(NULL, ",")) {
-        if (strcmp(p, "password") == 0) {
-            int result;
-
-            if (remotePtr->promptCmdObjPtr != NULL) {
-                result = PromptUser(interp, remotePtr);
-            } else {
-                result = libssh2_userauth_password(remotePtr->session, 
-                        remotePtr->user, remotePtr->password);
-                if (result == 0) {
-                    result = TCL_OK;
-                }
-            }
-            if (result == TCL_OK) {
-                Blt_Free(copy);
-                remotePtr->flags &= ~AUTH_MASK;
-                remotePtr->flags |= AUTH_PASSWORD;
-                return TCL_OK;
-            }
-            Tcl_AppendResult(interp, "password authorization to \"", 
-                remotePtr->host, "\" failed: ", RemoteSessionError(remotePtr), 
-                "\n", (char *)NULL);
-        } else if (strcmp(p, "publickey") == 0) {
-            Tcl_DString ds1, ds2;
-            char *p, *publicKey, *privateKey;
-            int result, length;
-            
-            Tcl_DStringInit(&ds1);
-            publicKey = Tcl_TranslateFileName(interp, remotePtr->publickey,
-                &ds1);
-            Tcl_DStringInit(&ds2);
-            p = strrchr(publicKey, '.');
-            length = (p == NULL) ? Tcl_DStringLength(&ds1) : (p - publicKey);
-            Tcl_DStringAppend(&ds2, publicKey, length);
-            privateKey = Tcl_DStringValue(&ds2);
-            result = libssh2_userauth_publickey_fromfile(remotePtr->session, 
-                remotePtr->user, publicKey, privateKey, remotePtr->password);
-            Tcl_DStringFree(&ds1);
-            Tcl_DStringFree(&ds2);
-            if (result == 0) {
-                Blt_Free(copy);
-                remotePtr->flags &= ~AUTH_MASK;
-                remotePtr->flags |= AUTH_PUBLICKEY;
-                return TCL_OK;
-            }
-            Tcl_AppendResult(interp, "public key authorization to \"", 
-                remotePtr->host, "\" failed: ", RemoteSessionError(remotePtr), 
-                        "\n", (char *)NULL);
-        } else if (strcmp(p, "keyboard-interactive") == 0) {
-            Tcl_AppendResult(interp, "keyboard-interactive authorization to \"",
-                remotePtr->host, "\" failed: ", RemoteSessionError(remotePtr), 
-                "\n", (char *)NULL);
-            /* empty */
-        } 
+        char c;
+        
+        c = p[0];
+        if ((c == 'p') && (strcmp(p, "password") == 0)) {
+            flags |= AUTH_PASSWORD;
+        } else if ((c == 'p') && (strcmp(p, "publickey") == 0)) {
+            flags |= AUTH_PUBLICKEY;
+        } else if ((c == 'k') && strcmp(p, "keyboard-interactive") == 0) {
+            flags |= AUTH_KEYBOARD;
+        }
     }
+    remotePtr->flags &= ~AUTH_MASK;
+    remotePtr->flags |= flags;
+    Blt_Free(copy);
+    if (flags & AUTH_PASSWORD) {
+        int result;
+        
+        if (remotePtr->passCmdObjPtr != NULL) {
+            PromptQuery query;
+            
+            query.name = "";
+            query.nameLen = 0;
+            query.inst = "";
+            query.instLen = 0;
+            query.numPrompts = 1;
+            query.prompt = "";
+            query.promptLen = 0;
+            if (InvokePromptCommand(remotePtr, &query) != TCL_OK) {
+                fprintf(stderr, "prompt command failed: %s\n",
+                        Tcl_GetString(Tcl_GetObjResult(remotePtr->interp)));
+                result = TCL_ERROR;
+            } else {
+                result = libssh2_userauth_password(remotePtr->session, user,
+                                                   query.pass);
+                Tcl_ResetResult(remotePtr->interp);
+            }
+        } else {
+            size_t n;
+            char buf[1024];
+            
+            fprintf(stderr, "Password: ");
+            fgets(buf, sizeof(buf), stdin);
+            n = strlen(buf);
+            while(n > 0 && strchr("\r\n", buf[n - 1])) {
+                n--;
+            }
+            buf[n] = 0;
+            
+            pass = buf;
+            result = libssh2_userauth_password(remotePtr->session, user, pass);
+        }
+        if (result == 0) {
+            remotePtr->flags &= ~AUTH_MASK;
+            remotePtr->flags |= AUTH_PASSWORD;
+            return TCL_OK;
+        }
+        Tcl_AppendResult(interp, "password authorization to \"", 
+                         Tcl_GetString(remotePtr->hostObjPtr), "\" failed: ",
+                         RemoteSessionError(remotePtr), "\n", (char *)NULL);
+    }
+    if (flags & AUTH_KEYBOARD) {
+        int result;
+        
+        result = libssh2_userauth_keyboard_interactive(remotePtr->session, user,
+                &AuthenticateByKeyboard);
+        if (result == 0) {
+            return TCL_OK;
+        }
+    }
+    if (flags & AUTH_PUBLICKEY) {
+        Tcl_DString ds1, ds2;
+        char *p, *publicKey, *privateKey;
+        int result, length;
+
+        pass = "";
+        Tcl_DStringInit(&ds1);
+        publicKey = Tcl_TranslateFileName(interp,
+                Tcl_GetString(remotePtr->publickeyObjPtr), &ds1);
+        Tcl_DStringInit(&ds2);
+        p = strrchr(publicKey, '.');
+        length = (p == NULL) ? Tcl_DStringLength(&ds1) : (p - publicKey);
+        Tcl_DStringAppend(&ds2, publicKey, length);
+        privateKey = Tcl_DStringValue(&ds2);
+        result = libssh2_userauth_publickey_fromfile(remotePtr->session, 
+                user, publicKey, privateKey, pass);
+        Tcl_DStringFree(&ds1);
+        Tcl_DStringFree(&ds2);
+        if (result == 0) {
+            remotePtr->flags &= ~AUTH_MASK;
+            remotePtr->flags |= AUTH_PUBLICKEY;
+            return TCL_OK;
+        }
+        Tcl_AppendResult(interp, "public key authorization to \"", 
+                         Tcl_GetString(remotePtr->hostObjPtr), "\" failed: ",
+                         RemoteSessionError(remotePtr), "\n", (char *)NULL);
+    } 
     if (interp != NULL) {
-        Tcl_AppendResult(interp, "can't connect to \"", remotePtr->host, 
+        Tcl_AppendResult(interp, "can't connect to \"",
+                         Tcl_GetString(remotePtr->hostObjPtr), 
                 "\": support types \"", authtypes, "\" all failed",
                 (char *)NULL);
     }
-    Blt_Free(copy);
     return TCL_ERROR;
 }
 
@@ -1797,12 +1893,12 @@ ExecOnRemote(Tcl_Interp *interp, Remote *remotePtr, const char *command,
         }
         Tcl_AppendToObj(objPtr, bytes, numBytes);
     }
-    libssh2_channel_free(channel);
     libssh2_channel_close(channel);
+    libssh2_channel_free(channel);
     return objPtr;
  error:
-    libssh2_channel_free(channel);
     libssh2_channel_close(channel);
+    libssh2_channel_free(channel);
     Tcl_DecrRefCount(objPtr);
     return NULL;
 }
@@ -1978,14 +2074,15 @@ static int
 ConnectToRemote(Tcl_Interp *interp, Remote *remotePtr)
 {
     struct sockaddr_in sin;
-    const char *fingerprint;
+    const char *fingerprint, *host;
     int result;
 
     if (TclpHasSockets(interp) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (!CreateSocketAddress(&sin, remotePtr->host, 22)) {
-        Tcl_AppendResult(interp, "can't connect to \"", remotePtr->host, 
+    host = Tcl_GetString(remotePtr->hostObjPtr);
+    if (!CreateSocketAddress(&sin, host, 22)) {
+        Tcl_AppendResult(interp, "can't connect to \"", host, 
                          "\": unknown hostname", (char *)NULL);
         return TCL_ERROR;
     }
@@ -1993,26 +2090,28 @@ ConnectToRemote(Tcl_Interp *interp, Remote *remotePtr)
     if (connect(remotePtr->sock, (struct sockaddr*)&sin, 
                 sizeof(struct sockaddr_in)) < 0) {
         if (interp != NULL) {
-            Tcl_AppendResult(interp, "can't connect to \"", remotePtr->host, 
-                         "\": ", Tcl_PosixError(interp));
+            Tcl_AppendResult(interp, "can't connect to \"", host, 
+                             "\": ", Tcl_PosixError(interp), (char *)NULL);
         }
         return TCL_ERROR;
     }
     /* Create a session instance */
-    remotePtr->session = libssh2_session_init();
+    remotePtr->session = libssh2_session_init_ex(NULL, NULL, NULL, remotePtr);
     if (remotePtr->session == NULL) {
         if (interp != NULL) {
             Tcl_AppendResult(interp, "can't create a sftp session with \"", 
-                remotePtr->host, "\": ", Tcl_PosixError(interp));
+                host, "\": ", Tcl_PosixError(interp), (char *)NULL);
         }
         return TCL_ERROR;
     }
     /* Since we have set non-blocking, tell libssh2 we are blocking */
+        
     libssh2_session_set_blocking(remotePtr->session, TRUE);
     
     /* ... start it up. This will trade welcome banners, exchange keys,
      * and setup crypto, compression, and MAC layers
      */
+    result = 0;
     result = libssh2_session_handshake(remotePtr->session, remotePtr->sock);
     if (result != 0) {
         if (interp != NULL) {
@@ -2047,7 +2146,7 @@ ConnectToRemote(Tcl_Interp *interp, Remote *remotePtr)
     remotePtr->sftp = libssh2_sftp_init(remotePtr->session);
     if (remotePtr->sftp == NULL) {
         if (interp != NULL) {
-            Tcl_AppendResult(interp, "can't connect to \"", remotePtr->host, 
+            Tcl_AppendResult(interp, "can't connect to \"", host, 
                 "\": unable to initialize SFTP session", (char *)NULL);
         }
         return TCL_ERROR;
@@ -2084,7 +2183,11 @@ GetRemotePath(Remote *remotePtr, const char *string, int *lengthPtr)
             Tcl_DStringAppend(&remotePtr->ds, string + 1, -1);
         }
     }  else {                           /* Relative path. Append to cwd. */
-        Tcl_DStringAppend(&remotePtr->ds, remotePtr->cwd, remotePtr->cwdLength);
+        const char *cwd;
+        int len;
+
+        cwd = Tcl_GetStringFromObj(remotePtr->cwdObjPtr, &len);
+        Tcl_DStringAppend(&remotePtr->ds, cwd, len);
         Tcl_DStringAppend(&remotePtr->ds, "/", 1);
         Tcl_DStringAppend(&remotePtr->ds, string, -1);
     }
@@ -2119,7 +2222,11 @@ GetRemotePathFromObj(Remote *remotePtr, Tcl_Obj *objPtr, int *lengthPtr)
             Tcl_DStringAppend(&remotePtr->ds, string + 1, -1);
         }
     }  else {                           /* Relative path. Append to cwd. */
-        Tcl_DStringAppend(&remotePtr->ds, remotePtr->cwd, remotePtr->cwdLength);
+        const char *cwd;
+        int len;
+
+        cwd = Tcl_GetStringFromObj(remotePtr->cwdObjPtr, &len);
+        Tcl_DStringAppend(&remotePtr->ds, cwd, len);
         Tcl_DStringAppend(&remotePtr->ds, "/", 1);
         Tcl_DStringAppend(&remotePtr->ds, string, length);
     }
@@ -3133,7 +3240,6 @@ AtimeOp(ClientData clientData, Tcl_Interp *interp, int objc,
 {
     Remote *remotePtr = clientData;
     LIBSSH2_SFTP_ATTRIBUTES attrs;
-    size_t atime;
     const char *path;
     int length;
 
@@ -3143,11 +3249,6 @@ AtimeOp(ClientData clientData, Tcl_Interp *interp, int objc,
         }
     }
     path = GetRemotePathFromObj(remotePtr, objv[2], &length);
-    if (GetRemoteAttributes(remotePtr, path, length, &attrs) != TCL_OK) {
-        Tcl_AppendResult(interp, "can't stat \"", Tcl_GetString(objv[2]), 
-                "\": ", RemoteError(remotePtr), (char *)NULL);
-        return TCL_ERROR;
-    }
     if (objc == 4) {
         int64_t l;
 
@@ -3163,8 +3264,12 @@ AtimeOp(ClientData clientData, Tcl_Interp *interp, int objc,
             return TCL_ERROR;
         }
     }
-    atime = (attrs.flags & LIBSSH2_SFTP_ATTR_ACMODTIME) ? attrs.atime : 0L;
-    Blt_SetInt64Obj(Tcl_GetObjResult(interp), atime);
+    if (GetRemoteAttributes(remotePtr, path, length, &attrs) != TCL_OK) {
+        Tcl_AppendResult(interp, "can't stat \"", Tcl_GetString(objv[2]), 
+                "\": ", RemoteError(remotePtr), (char *)NULL);
+        return TCL_ERROR;
+    }
+    Blt_SetInt64Obj(Tcl_GetObjResult(interp), attrs.atime);
     return TCL_OK;
 }
 
@@ -3241,11 +3346,14 @@ ChdirOp(ClientData clientData, Tcl_Interp *interp, int objc,
             return TCL_ERROR;
         }
         if (LIBSSH2_SFTP_S_ISDIR(attrs.permissions)) {
-            if (remotePtr->cwd != NULL) {
-                Blt_Free(remotePtr->cwd);
+            Tcl_Obj *objPtr;
+            
+            objPtr = Tcl_NewStringObj(path, length);
+            Tcl_IncrRefCount(objPtr);
+            if (remotePtr->cwdObjPtr != NULL) {
+                Tcl_DecrRefCount(remotePtr->cwdObjPtr);
             }
-            remotePtr->cwdLength = length;
-            remotePtr->cwd = Blt_AssertStrdup(path);
+            remotePtr->cwdObjPtr = objPtr;
         } else {
             Tcl_AppendResult(interp, 
                 "can't change current working directory to \"", 
@@ -3254,8 +3362,7 @@ ChdirOp(ClientData clientData, Tcl_Interp *interp, int objc,
             return TCL_ERROR;
         }
     }
-    Tcl_SetStringObj(Tcl_GetObjResult(interp), remotePtr->cwd,
-                        remotePtr->cwdLength);
+    Tcl_SetObjResult(interp, remotePtr->cwdObjPtr);
     return TCL_OK;
 }
 
@@ -3734,7 +3841,6 @@ GetOp(ClientData clientData, Tcl_Interp *interp, int objc,
     }
     reader.f = Blt_OpenFile(interp, localFile, "w");
     if (reader.f == NULL) {
-        fprintf(stderr, "localFile=%s\n", localFile);
         goto error;
     }
     if (reader.flags & RESUME) {
@@ -4007,7 +4113,6 @@ MtimeOp(ClientData clientData, Tcl_Interp *interp, int objc,
 {
     Remote *remotePtr = clientData;
     LIBSSH2_SFTP_ATTRIBUTES attrs;
-    size_t mtime;
     const char *path;
     int length;
 
@@ -4017,11 +4122,6 @@ MtimeOp(ClientData clientData, Tcl_Interp *interp, int objc,
         }
     }
     path = GetRemotePathFromObj(remotePtr, objv[2], &length);
-    if (GetRemoteAttributes(remotePtr, path, length, &attrs) != TCL_OK) {
-        Tcl_AppendResult(interp, "can't stat \"", Tcl_GetString(objv[2]), 
-                "\": ", RemoteError(remotePtr), (char *)NULL);
-        return TCL_ERROR;
-    }
     if (objc == 4) {
         int64_t l;
 
@@ -4037,8 +4137,12 @@ MtimeOp(ClientData clientData, Tcl_Interp *interp, int objc,
             return TCL_ERROR;
         }
     }
-    mtime = (attrs.flags & LIBSSH2_SFTP_ATTR_ACMODTIME) ? attrs.mtime : 0L;
-    Blt_SetInt64Obj(Tcl_GetObjResult(interp), mtime);
+    if (GetRemoteAttributes(remotePtr, path, length, &attrs) != TCL_OK) {
+        Tcl_AppendResult(interp, "can't stat \"", Tcl_GetString(objv[2]), 
+                "\": ", RemoteError(remotePtr), (char *)NULL);
+        return TCL_ERROR;
+    }
+    Blt_SetInt64Obj(Tcl_GetObjResult(interp), attrs.mtime);
     return TCL_OK;
 }
 
@@ -4257,8 +4361,7 @@ PwdOp(ClientData clientData, Tcl_Interp *interp, int objc,
 {
     Remote *remotePtr = clientData;
 
-    Tcl_SetStringObj(Tcl_GetObjResult(interp), remotePtr->cwd,
-                     remotePtr->cwdLength);
+    Tcl_SetObjResult(interp, remotePtr->cwdObjPtr);
     return TCL_OK;
 }
 
@@ -4975,7 +5078,8 @@ SftpCreateOp(
     SftpCmdInterpData *dataPtr = clientData;
     Tcl_DString ds;
     int isNew;
-
+    Tcl_Obj *objPtr;
+    
     name = NULL;
     remotePtr = NULL;
     if (objc > 2) {
@@ -5032,14 +5136,17 @@ SftpCreateOp(
     if (remotePtr == NULL) {
         goto error;
     }
-    remotePtr->password = Blt_AssertStrdup("");
 #ifdef WIN32
-    remotePtr->user = Blt_AssertStrdup(getenv("USERNAME"));
+    remotePtr->userObjPtr = Tcl_NewStringObj(getenv("USERNAME"), -1);
 #else
-    remotePtr->user = Blt_AssertStrdup(getenv("USER"));
+    remotePtr->userObjPtr = Tcl_NewStringObj(getenv("USER"), -1);
 #endif /*WIN32*/
-    remotePtr->host = Blt_AssertStrdup("localhost");
-    remotePtr->publickey = Blt_AssertStrdup(KEYFILE);
+    Tcl_IncrRefCount(remotePtr->userObjPtr);
+    remotePtr->hostObjPtr = Tcl_NewStringObj("localhost", 9);
+    Tcl_IncrRefCount(remotePtr->hostObjPtr);
+    remotePtr->publickeyObjPtr = Tcl_NewStringObj(KEYFILE, -1);
+    Tcl_IncrRefCount(remotePtr->publickeyObjPtr);
+    
     /* Process switches  */
     if (Blt_ParseSwitches(interp, sftpSwitches, objc - 2, objv + 2, remotePtr,
         BLT_SWITCH_DEFAULTS) < 0) {
@@ -5049,8 +5156,8 @@ SftpCreateOp(
     if (ConnectToRemote(interp, remotePtr) != TCL_OK) {
         goto error;
     }
-    remotePtr->cwd = Blt_AssertStrdup(remotePtr->homedir);
-    remotePtr->cwdLength = strlen(remotePtr->homedir);
+    remotePtr->cwdObjPtr = Tcl_NewStringObj(remotePtr->homedir, -1);
+    Tcl_IncrRefCount(remotePtr->cwdObjPtr);
     remotePtr->cmdToken = Tcl_CreateObjCommand(interp, (char *)name, 
         SftpCmdInstObjCmdProc, remotePtr, SftpCmdInstDeleteProc);
     remotePtr->tablePtr = &dataPtr->sessionTable;
@@ -5058,7 +5165,8 @@ SftpCreateOp(
         (char *)remotePtr, &isNew);
     remotePtr->name = Blt_GetHashKey(remotePtr->tablePtr, remotePtr->hashPtr);
     Blt_SetHashValue(remotePtr->hashPtr, remotePtr);
-    Tcl_SetStringObj(Tcl_GetObjResult(interp), name, -1);
+    objPtr = Tcl_NewStringObj(name, -1);
+    Tcl_SetObjResult(interp, objPtr);
     /* Setup initial idle timeout timer. */
     if (remotePtr->idleTimeout > 0) {
         remotePtr->idleTimerToken = 
@@ -5229,7 +5337,6 @@ SftpCmdInterpDeleteProc(
     Blt_Free(dataPtr);
 }
 
-
 /*
  *---------------------------------------------------------------------------
  *
@@ -5260,7 +5367,7 @@ Blt_sftp_Init(Tcl_Interp *interp)
     };
 #endif
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
 #else
@@ -5284,4 +5391,4 @@ Blt_sftp_Init(Tcl_Interp *interp)
     return TCL_OK;
 }
 
-#endif /* NO_SFTP */
+#endif  /* NO_SFTP */

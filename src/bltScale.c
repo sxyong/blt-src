@@ -169,6 +169,7 @@ static const int numDaysYear[2] = { 365, 366 };
 #define SHOW_TICKLABELS (1<<27)
 #define SHOW_TITLE      (1<<28)
 #define SHOW_VALUE      (1<<29)
+#define SHOW_ACTIVE_BG  (1<<30)
 #define SHOW_ALL        (SHOW_COLORBAR|SHOW_MARK|SHOW_GRIP|SHOW_TICKS|\
                          SHOW_MAXARROW|SHOW_MINARROW|\
                          SHOW_TICKLABELS|SHOW_TITLE|SHOW_VALUE)
@@ -177,12 +178,6 @@ static const int numDaysYear[2] = { 365, 366 };
 
 #define DEF_ACTIVE_BG           STD_ACTIVE_BACKGROUND
 #define DEF_ACTIVE_FG           STD_ACTIVE_FOREGROUND
-#define DEF_ACTIVE_GRIP_BG      STD_ACTIVE_BACKGROUND
-#define DEF_ACTIVE_GRIP_FG      STD_ACTIVE_FOREGROUND
-#define DEF_ACTIVE_VALUE_FG     STD_ACTIVE_FOREGROUND
-#define DEF_ACTIVE_VALUE_BG     RGB_WHITE
-#define DEF_ACTIVE_MAXARROW_COLOR RGB_BLUE
-#define DEF_ACTIVE_MINARROW_COLOR RGB_RED
 #define DEF_ACTIVE_RELIEF       "flat"
 #define DEF_AXISLINE_COLOR      RGB_GREY30
 #define DEF_AXISLINE_WIDTH      "0.03i"
@@ -194,37 +189,42 @@ static const int numDaysYear[2] = { 365, 366 };
 #define DEF_DISABLED_BG         STD_DISABLED_BACKGROUND
 #define DEF_DISABLED_FG         STD_DISABLED_FOREGROUND
 #define DEF_DIVISIONS           "10"
-#define DEF_FORMAT_COMMAND      (char *)NULL
-#define DEF_GRIP_BG             STD_NORMAL_BACKGROUND
-#define DEF_GRIP_RELIEF         "raised"
-#define DEF_GRIP_BORDERWIDTH    "2"
 #define DEF_EDITOR              (char *)NULL
 #define DEF_EDIT_VALUE          "1"
+#define DEF_FORMAT_COMMAND      (char *)NULL
+#define DEF_GRIP_ACTIVE_BG      STD_ACTIVE_BACKGROUND
+#define DEF_GRIP_ACTIVE_FG      STD_ACTIVE_FOREGROUND
+#define DEF_GRIP_BG             STD_NORMAL_BACKGROUND
+#define DEF_GRIP_BORDERWIDTH    "2"
+#define DEF_GRIP_HEIGHT         "0"
+#define DEF_GRIP_NORMAL_BG      STD_NORMAL_BACKGROUND
+#define DEF_GRIP_NORMAL_FG      STD_NORMAL_FORERGOUND
+#define DEF_GRIP_RELIEF         "raised"
+#define DEF_GRIP_WIDTH          "0"
+#define DEF_HEIGHT              "0"
 #define DEF_HIDE                ""
 #define DEF_HIGHLIGHT_BACKGROUND STD_NORMAL_BACKGROUND
 #define DEF_HIGHLIGHT_COLOR     RGB_BLACK
 #define DEF_HIGHLIGHT_WIDTH     "0"
-#define DEF_HEIGHT              "0"
 #define DEF_LOOSE               "0"
 #define DEF_MARK_COLOR          "0x80808080"
 #define DEF_MARK_THICKNESS      "0.01i"
 #define DEF_MAX                 "10.0"
+#define DEF_MAXARROW_ACTIVE_COLOR "0x80FF0000"
+#define DEF_MAXARROW_NORMAL_COLOR RGB_RED3
 #define DEF_MIN                 "1.0"
-#define DEF_NORMAL_BG          STD_NORMAL_BACKGROUND
-#define DEF_NORMAL_FG          RGB_BLACK
-#define DEF_NORMAL_GRIP_BG      STD_NORMAL_BACKGROUND
-#define DEF_NORMAL_GRIP_FG      STD_NORMAL_FORERGOUND
-#define DEF_NORMAL_MAXARROW_COLOR "0xA00000FF"
-#define DEF_NORMAL_MINARROW_COLOR "0xA0FF0000"
-#define DEF_NORMAL_VALUE_COLOR  RGB_BLACK
+#define DEF_MINARROW_ACTIVE_COLOR "0x800000FF"
+#define DEF_MINARROW_NORMAL_COLOR RGB_BLUE
+#define DEF_NORMAL_BG           STD_NORMAL_BACKGROUND
+#define DEF_NORMAL_FG           RGB_BLACK
 #define DEF_ORIENT              "horizontal"
 #define DEF_PALETTE             (char *)NULL
 #define DEF_RANGE_COLOR         RGB_WHITE
 #define DEF_RELIEF              "flat"
+#define DEF_RESOLUTION          "0.0"
 #define DEF_SCALE               "linear"
 #define DEF_SHOW                "all"
 #define DEF_STATE               "normal"
-#define DEF_RESOLUTION          "0.0"
 #define DEF_STEPSIZE            "0.0"
 #define DEF_SUBDIVISIONS        "2"
 #define DEF_TAGS                "all"
@@ -242,8 +242,11 @@ static const int numDaysYear[2] = { 365, 366 };
 #define DEF_TITLE_FONT          STD_FONT_NORMAL
 #define DEF_TITLE_JUSTIFY       "c"
 #define DEF_UNITS               (char *)NULL
+#define DEF_VALUE_ACTIVE_BG     RGB_WHITE
+#define DEF_VALUE_ACTIVE_FG     STD_ACTIVE_FOREGROUND
+#define DEF_VALUE_ANGLE         "0.0"
 #define DEF_VALUE_FONT          "Math 6"
-#define DEF_VALUE_ANGLE          "0.0"
+#define DEF_VALUE_NORMAL_COLOR  RGB_BLACK
 #define DEF_WIDTH               "0"
 
 typedef enum ScaleParts {
@@ -446,6 +449,7 @@ typedef struct _Scale {
                                          * changes. */
     Tcl_Obj *cmdObjPtr;
     double min, max;                    /* The actual scale range. */
+#ifdef notdef
     double reqMin, reqMax;              /* Requested scale bounds. Consult
                                          * the scalePtr->flags field for
                                          * SCALE_CONFIG_MIN and
@@ -454,7 +458,7 @@ typedef struct _Scale {
                                          * They override the computed range
                                          * of the scale (determined by
                                          * auto-scaling). */
-
+#endif
     Blt_BindTable bindTable;            /* Scale binding information */
     Blt_Painter painter;
     Tk_Cursor cursor;                   /* X Cursor */
@@ -482,6 +486,7 @@ typedef struct _Scale {
                                          * displayed along each major
                                          * tick. */
     int reqWidth, reqHeight;
+    int reqGripWidth, reqGripHeight;
 
     int labelOffset;                    /* If non-zero, indicates that the
                                          * tick label should be offset to
@@ -687,22 +692,22 @@ static Blt_ConfigSpec configSpecs[] =
         "ActiveBackground", DEF_ACTIVE_BG, Blt_Offset(Scale, activeBg),
         0},
     {BLT_CONFIG_BACKGROUND, "-activegripbackground", "activeGripBackground",
-        "ActiveGripBackground", DEF_ACTIVE_GRIP_BG, 
+        "ActiveGripBackground", DEF_GRIP_ACTIVE_BG, 
         Blt_Offset(Scale, activeGripBg), 0},
     {BLT_CONFIG_PIX32, "-activemaxarrowcolor", "activeMaxArrowColor", 
-        "ActiveMaxArrowColor", DEF_ACTIVE_MAXARROW_COLOR,  
+        "ActiveMaxArrowColor", DEF_MAXARROW_ACTIVE_COLOR,  
         Blt_Offset(Scale, activeMaxArrowColor), 0}, 
     {BLT_CONFIG_PIX32, "-activeminarrowcolor", "activeMinArrowColor", 
-        "ActiveMinArrowColor", DEF_ACTIVE_MINARROW_COLOR,  
+        "ActiveMinArrowColor", DEF_MINARROW_ACTIVE_COLOR,  
         Blt_Offset(Scale, activeMinArrowColor), 0}, 
     {BLT_CONFIG_RELIEF, "-activerelief", "activeRelief", "Relief",
         DEF_ACTIVE_RELIEF, Blt_Offset(Scale, activeRelief),
         BLT_CONFIG_DONT_SET_DEFAULT}, 
     {BLT_CONFIG_BACKGROUND, "-activevaluebackground", "activeValueBackground", 
-        "ActiveValueBackground", DEF_ACTIVE_VALUE_BG,  
+        "ActiveValueBackground", DEF_VALUE_ACTIVE_BG,  
         Blt_Offset(Scale, activeValueBg), 0}, 
     {BLT_CONFIG_COLOR, "-activevalueforeground", "activeValueForeground", 
-        "ActiveValueForeground", DEF_ACTIVE_VALUE_FG,  
+        "ActiveValueForeground", DEF_VALUE_ACTIVE_FG,  
         Blt_Offset(Scale, activeValueFgColor), 0}, 
     {BLT_CONFIG_COLOR, "-axislinecolor", "axisLineColor", "AxisLineColor", 
         DEF_AXISLINE_COLOR,  Blt_Offset(Scale, axisLineColor), 0}, 
@@ -750,9 +755,13 @@ static Blt_ConfigSpec configSpecs[] =
     {BLT_CONFIG_PIXELS_NNEG, "-gripborderwidth", "gripBorderWidth",
         "GripBorderWidth", DEF_GRIP_BORDERWIDTH,
         Blt_Offset(Scale, gripBorderWidth), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PIXELS_NNEG, "-gripheight", "gripHeight", "GripHeight",
+        DEF_GRIP_HEIGHT, Blt_Offset(Scale, reqGripHeight), 0},
     {BLT_CONFIG_RELIEF, "-griprelief", "gripRelief", "GripRelief",
         DEF_GRIP_RELIEF, Blt_Offset(Scale, gripRelief),
         BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PIXELS_NNEG, "-gripwidth", "gripWidth", "GripWidth",
+        DEF_GRIP_WIDTH, Blt_Offset(Scale, reqGripWidth), 0},
     {BLT_CONFIG_PIXELS_NNEG, "-height", "height", "Height", DEF_WIDTH, 
         Blt_Offset(Scale, reqHeight), 0},
     {BLT_CONFIG_CUSTOM, "-hide", "hide", "Hide", DEF_HIDE, 
@@ -776,9 +785,9 @@ static Blt_ConfigSpec configSpecs[] =
         (char *)NULL, Blt_Offset(Scale, major), BLT_CONFIG_NULL_OK,
         &majorTicksOption},
     {BLT_CONFIG_PIX32, "-maxarrowcolor", "maxArrowColor", "MaxArrowColor", 
-        DEF_NORMAL_MAXARROW_COLOR,  Blt_Offset(Scale, normalMaxArrowColor), 0}, 
+        DEF_MAXARROW_NORMAL_COLOR,  Blt_Offset(Scale, normalMaxArrowColor), 0}, 
     {BLT_CONFIG_PIX32, "-minarrowcolor", "minArrowColor", "MinArrowColor", 
-        DEF_NORMAL_MINARROW_COLOR,Blt_Offset(Scale, normalMinArrowColor), 0}, 
+        DEF_MINARROW_NORMAL_COLOR,Blt_Offset(Scale, normalMinArrowColor), 0}, 
     {BLT_CONFIG_DOUBLE, "-max", "max", "Max", DEF_MAX,
         Blt_Offset(Scale, outerRight), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_DOUBLE, "-min", "min", "Min", DEF_MIN, 
@@ -788,8 +797,7 @@ static Blt_ConfigSpec configSpecs[] =
     {BLT_CONFIG_PIX32, "-markcolor", "markColor", "MarkColor", 
         DEF_MARK_COLOR,  Blt_Offset(Scale, markColor), 0}, 
     {BLT_CONFIG_PIXELS_NNEG, "-markthickness", "markThickness", "MarkThickness",
-        DEF_MARK_THICKNESS, Blt_Offset(Scale, markWidth), 
-        BLT_CONFIG_DONT_SET_DEFAULT},
+        DEF_MARK_THICKNESS, Blt_Offset(Scale, markWidth), 0},
     {BLT_CONFIG_CUSTOM, "-minorticks", "minorTicks", "MinorTicks",
         (char *)NULL, Blt_Offset(Scale, minor), 
         BLT_CONFIG_NULL_OK, &minorTicksOption},
@@ -859,7 +867,7 @@ static Blt_ConfigSpec configSpecs[] =
         DEF_VALUE_ANGLE, Blt_Offset(Scale, valueAngle), 
         BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_COLOR, "-valuecolor", "valueColor", "ValueColor", 
-        DEF_NORMAL_VALUE_COLOR,  Blt_Offset(Scale, normalValueFgColor), 0}, 
+        DEF_VALUE_NORMAL_COLOR,  Blt_Offset(Scale, normalValueFgColor), 0}, 
     {BLT_CONFIG_FONT, "-valuefont", "valueFont", "ValueFont",
         DEF_VALUE_FONT, Blt_Offset(Scale, valueFont), 0},
     {BLT_CONFIG_CUSTOM, "-variable", "variable", "Variable", (char *)NULL,
@@ -1014,6 +1022,9 @@ SetValue(Scale *scalePtr, double mark)
     } else if (mark > scalePtr->innerRight) {
         mark = scalePtr->innerRight;
     }
+    if (scalePtr->mark == mark) {
+        return TCL_OK;
+    }
     scalePtr->mark = mark;
     if (scalePtr->varNameObjPtr != NULL) {
         const char *varName;
@@ -1031,8 +1042,19 @@ SetValue(Scale *scalePtr, double mark)
                         scalePtr);
     }
     if (scalePtr->cmdObjPtr != NULL) {
-        return Tcl_EvalObjEx(scalePtr->interp, scalePtr->cmdObjPtr,
-                             TCL_EVAL_GLOBAL);
+        Tcl_Obj *cmdObjPtr, *objPtr;
+        int result;
+
+        cmdObjPtr = Tcl_DuplicateObj(scalePtr->cmdObjPtr);
+        objPtr = Tcl_NewDoubleObj(mark);
+        Tcl_ListObjAppendElement(scalePtr->interp, cmdObjPtr, objPtr);
+        Tcl_IncrRefCount(cmdObjPtr);
+        result = Tcl_EvalObjEx(scalePtr->interp, cmdObjPtr, TCL_EVAL_GLOBAL);
+        Tcl_DecrRefCount(cmdObjPtr);
+        if (result != TCL_OK) {
+            Tcl_BackgroundError(scalePtr->interp);
+        } 
+        Tcl_ResetResult(scalePtr->interp);
     }
    return TCL_OK;
 }
@@ -1584,6 +1606,9 @@ ObjToShowFlags(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
             flag = SHOW_TITLE;
         } else if ((c == 'c') && (strncmp(string, "colorbar", length) == 0)) {
             flag = SHOW_COLORBAR;
+        } else if ((c == 'a') &&
+                   (strncmp(string, "activebackground", length) == 0)) {
+            flag = SHOW_ACTIVE_BG;
         } else if ((c == 'm') && (strncmp(string, "mark", length) == 0)) {
             flag = SHOW_MARK;
         } else if ((c == 't') && (length > 4) && 
@@ -4126,7 +4151,7 @@ IdentifyHorizontalPart(Scale *scalePtr, int sx, int sy)
         }
     }
     /* Value */
-    if (scalePtr->flags & SHOW_VALUE) {
+    if ((scalePtr->flags & SHOW_VALUE) && (scalePtr->valuePtr != NULL)) {
         if ((sx >= scalePtr->valuePtr->x) && 
             (sy >= scalePtr->valuePtr->y) && 
             (sx <= (scalePtr->valuePtr->x + scalePtr->valuePtr->width)) && 
@@ -4209,7 +4234,7 @@ IdentifyVerticalPart(Scale *scalePtr, int sx, int sy)
         }
     }
     /* Value */
-    if (scalePtr->flags & SHOW_VALUE) {
+    if ((scalePtr->flags & SHOW_VALUE) && (scalePtr->valuePtr != NULL)) {
         if ((sx >= scalePtr->valuePtr->x) && 
             (sy >= scalePtr->valuePtr->y) && 
             (sx < (scalePtr->valuePtr->x + scalePtr->valuePtr->width)) && 
@@ -4333,6 +4358,7 @@ NewScale(Tcl_Interp *interp, Tk_Window tkwin)
     scalePtr->activeRelief = TK_RELIEF_FLAT;
     scalePtr->gripRelief = TK_RELIEF_RAISED;
     scalePtr->titleJustify = TK_JUSTIFY_CENTER;
+    scalePtr->max = scalePtr->min = Blt_NaN();
     scalePtr->gripBorderWidth = 2;
     scalePtr->borderWidth = 2;
     scalePtr->reqNumMinorTicks = 2;
@@ -4391,11 +4417,19 @@ ConfigureScale(
 
     Blt_Font_GetMetrics(scalePtr->tickFont, &fm);
     scalePtr->tickLength = fm.linespace * 60 / 100;
-    scalePtr->arrowHeight = fm.linespace;
-    scalePtr->arrowWidth = fm.linespace;
-    scalePtr->gripHeight = fm.linespace;
+    scalePtr->arrowHeight = fm.linespace * 80 / 100;
+    scalePtr->arrowWidth = fm.linespace * 60 / 100;
+    scalePtr->gripHeight = fm.linespace * 120 / 100;
     scalePtr->gripWidth = fm.linespace * 60 / 100;
-
+    if (scalePtr->reqGripWidth > 0) {
+        scalePtr->gripWidth = scalePtr->reqGripWidth;
+    }
+    if (scalePtr->reqGripHeight > 0) {
+        scalePtr->gripWidth = scalePtr->reqGripHeight;
+    }
+    scalePtr->gripWidth |= 0x1;
+    scalePtr->gripHeight |= 0x1;
+    scalePtr->markWidth |= 0x1;
     if (scalePtr->painter == NULL) {
         scalePtr->painter = Blt_GetPainter(scalePtr->tkwin, 1.0);
     }
@@ -5034,7 +5068,7 @@ GetMaxArrowPicture(Scale *scalePtr, int w, int h, int direction)
         Blt_BlankPicture(picture, 0x0);
         iy = (h - ih) / 2;
         ix = (w - iw) / 2;
-        Blt_PaintArrowHead(picture, ix, iy, iw, ih, 
+        Blt_PaintArrow(picture, ix, iy, iw, ih, 
                            pixel.u32, direction);
         *pictPtr = picture;
     }
@@ -5072,7 +5106,7 @@ GetMinArrowPicture(Scale *scalePtr, int w, int h, int direction)
         Blt_BlankPicture(picture, 0x0);
         iy = (h - ih) / 2;
         ix = (w - iw) / 2;
-        Blt_PaintArrowHead(picture, ix, iy, iw, ih, 
+        Blt_PaintArrow(picture, ix, iy, iw, ih, 
                            pixel.u32, direction);
         *pictPtr = picture;
     }
@@ -5099,7 +5133,7 @@ DrawScale(Scale *scalePtr, Drawable drawable)
     GC gc;
     int relief;
 
-    if (scalePtr->flags & ACTIVE) {
+    if ((scalePtr->flags & (ACTIVE|SHOW_ACTIVE_BG))==(ACTIVE|SHOW_ACTIVE_BG)) {
         bg = scalePtr->activeBg;
         titleFg = scalePtr->titleColor;
         relief = scalePtr->activeRelief;
@@ -5191,9 +5225,10 @@ DrawScale(Scale *scalePtr, Drawable drawable)
         }
     }
     /* Min arrow. */
-    if (scalePtr->flags & SHOW_MINARROW) {
+    if ((scalePtr->flags & SHOW_MINARROW) && (scalePtr->arrowWidth > 0) &&
+        (scalePtr->arrowHeight > 0)) {
         Blt_Picture picture;
-
+        
         if (HORIZONTAL(scalePtr)) {
             int x;
 
@@ -5215,19 +5250,20 @@ DrawScale(Scale *scalePtr, Drawable drawable)
         }
     } 
     /* Max arrow. */
-    if (scalePtr->flags & SHOW_MAXARROW) {
+    if ((scalePtr->flags & SHOW_MAXARROW) && (scalePtr->arrowWidth > 0) &&
+        (scalePtr->arrowHeight > 0)) {
         Blt_Picture picture;
-
+        
         if (HORIZONTAL(scalePtr)) {
             int x;
-
+            
             x = HMap(scalePtr, scalePtr->innerRight);
             picture = GetMaxArrowPicture(scalePtr, scalePtr->arrowWidth, 
-                                  scalePtr->arrowHeight, ARROW_DOWN);
+                                         scalePtr->arrowHeight, ARROW_DOWN);
             Blt_PaintPicture(scalePtr->painter, drawable, picture, 0, 0, 
-                scalePtr->arrowWidth, scalePtr->arrowHeight, 
-                x - scalePtr->arrowWidth / 2,
-                scalePtr->y1 - scalePtr->arrowHeight);
+                             scalePtr->arrowWidth, scalePtr->arrowHeight, 
+                             x - scalePtr->arrowWidth / 2,
+                             scalePtr->y1 - scalePtr->arrowHeight);
         } else {
             int y;
             
@@ -5311,7 +5347,7 @@ DrawScale(Scale *scalePtr, Drawable drawable)
             } 
         }
     }
-    if (scalePtr->flags & SHOW_VALUE) {
+    if ((scalePtr->flags & SHOW_VALUE) && (scalePtr->valuePtr != NULL)) {
         TextStyle ts;
 
         Blt_Ts_InitStyle(ts);
@@ -5517,7 +5553,8 @@ BboxOp(ClientData clientData, Tcl_Interp *interp, int objc,
     string = Tcl_GetStringFromObj(objv[2], &length);
     c = string[0];
     x1 = y1 = x2 = y2 = 0;
-    if ((c == 'v') && (strncmp(string, "value", length) == 0)) {
+    if ((c == 'v') && (strncmp(string, "value", length) == 0) &&
+        (scalePtr->valuePtr != NULL)) {
         x1 = scalePtr->valuePtr->x;
         y1 = scalePtr->valuePtr->y;
         x2 = x1 + scalePtr->valuePtr->width;
@@ -6151,7 +6188,7 @@ ScaleCmd(
         Tk_DestroyWindow(scalePtr->tkwin);
         return TCL_ERROR;
     }
-    Tcl_SetStringObj(Tcl_GetObjResult(interp), pathName, -1);
+    Tcl_SetObjResult(interp, objv[1]);
     return TCL_OK;
 }
 

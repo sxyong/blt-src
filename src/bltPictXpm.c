@@ -336,7 +336,7 @@ XpmToPicture(Tcl_Interp *interp, const char *fileName, Blt_DBuffer buffer,
                     goto bad;
                 }
                 if (*pixelPtr == maskColorIndex) {
-                    destPtr->flags |= BLT_PIC_MASK;
+                    destPtr->flags |= BLT_PIC_MASKED;
                 }
                 *dp = palette[*pixelPtr];
                 pixelPtr++;
@@ -556,25 +556,17 @@ ReadXpm(Tcl_Interp *interp, const char *fileName, Blt_DBuffer buffer)
     return XpmToPicture(interp, fileName, buffer, &switches);
 }
 
-static Tcl_Obj *
-WriteXpm(Tcl_Interp *interp, Blt_Picture picture)
+static int
+WriteXpm(Tcl_Interp *interp, Blt_Picture picture, Blt_DBuffer dbuffer,
+         unsigned int flags)
 {
-    Tcl_Obj *objPtr;
-    Blt_DBuffer buffer;
     XpmExportSwitches switches;
-    int result;
     
     /* Default export switch settings. */
     memset(&switches, 0, sizeof(switches));
-    switches.bg.u32 = 0xFFFFFFFF; /* white */
-    buffer = Blt_DBuffer_Create();
-    result = PictureToXpm(interp, picture, buffer, &switches);
-    objPtr = NULL;
-    if (result == TCL_OK) {
-        objPtr = Blt_DBuffer_StringObj(buffer);
-    }
-    Blt_DBuffer_Destroy(buffer);
-    return objPtr;
+    switches.bg.u32 = 0xFFFFFFFF;       /* white */
+    switches.flags = flags;
+    return PictureToXpm(interp, picture, dbuffer, &switches);
 }
 
 static Blt_Chain
@@ -610,7 +602,7 @@ ImportXpm(
         *fileNamePtr = NULL;
     } else if (switches.fileObjPtr != NULL) {
         string = Tcl_GetString(switches.fileObjPtr);
-        if (Blt_DBuffer_LoadFile(interp, string, buffer) != TCL_OK) {
+        if (Blt_DBuffer_ReadFile(interp, buffer, string) != TCL_OK) {
             Blt_DBuffer_Destroy(buffer);
             return NULL;
         }
@@ -666,7 +658,7 @@ ExportXpm(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
         char *fileName;
 
         fileName = Tcl_GetString(switches.fileObjPtr);
-        result = Blt_DBuffer_SaveFile(interp, fileName, buffer);
+        result = Blt_DBuffer_WriteFile(interp, buffer, fileName);
     } else if (switches.dataObjPtr != NULL) {
         Tcl_Obj *objPtr;
 
@@ -691,10 +683,10 @@ Blt_PictureXpmInit(Tcl_Interp *interp)
     };
 #endif
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
-    if (Blt_InitTkStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTkPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
 #endif    

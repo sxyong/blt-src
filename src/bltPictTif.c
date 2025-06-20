@@ -64,6 +64,7 @@ typedef struct {
     Tcl_Obj *fileObjPtr;
     int compress;
     int index;
+    unsigned int flags;                 /* For future use. */
 } TifExportSwitches;
 
 typedef struct {
@@ -703,7 +704,7 @@ PictureToTif(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
     }
     TIFFClose(tifPtr);
     if (result == -1) {
-        Blt_DBuffer_Free(dbuffer);
+        Blt_DBuffer_Destroy(dbuffer);
     }
     TIFFSetErrorHandler(oldErrorHandler);
     TIFFSetWarningHandler(oldWarningHandler);
@@ -734,22 +735,16 @@ ReadTif(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer)
     return TifToPicture(interp, fileName, dbuffer, &switches);
 }
 
-static Tcl_Obj *
-WriteTif(Tcl_Interp *interp, Blt_Picture picture)
+static int
+WriteTif(Tcl_Interp *interp, Blt_Picture picture, Blt_DBuffer dbuffer,
+         unsigned int flags)
 {
-    Tcl_Obj *objPtr;
-    Blt_DBuffer dbuffer;
     TifExportSwitches switches;
 
     /* Default export switch settings. */
     memset(&switches, 0, sizeof(switches));
-    dbuffer = Blt_DBuffer_Create();
-    objPtr = NULL;
-    if (PictureToTif(interp, picture, dbuffer, &switches) == TCL_OK) {
-        objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
-    }
-    Blt_DBuffer_Destroy(dbuffer);
-    return objPtr;
+    switches.flags = flags;
+    return PictureToTif(interp, picture, dbuffer, &switches);
 }
 
 static Blt_Chain
@@ -782,7 +777,7 @@ ImportTif(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
         bytes = Tcl_GetByteArrayFromObj(switches.dataObjPtr, &numBytes);
         string = (const char *)bytes;
         if (Blt_IsBase64(string, numBytes)) {
-            if (Blt_DBuffer_Base64Decode(interp, string, numBytes, dbuffer) 
+            if (Blt_DBuffer_DecodeBase64(interp, string, numBytes, dbuffer) 
                 != TCL_OK) {
                 goto error;
             }
@@ -794,7 +789,7 @@ ImportTif(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
     } else if (switches.fileObjPtr != NULL) {
         string = Tcl_GetString(switches.fileObjPtr);
         *fileNamePtr = string;
-        if (Blt_DBuffer_LoadFile(interp, string, dbuffer) != TCL_OK) {
+        if (Blt_DBuffer_ReadFile(interp, dbuffer, string) != TCL_OK) {
             goto error;
         }
     } else {
@@ -852,7 +847,7 @@ ExportTif(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
         char *fileName;
 
         fileName = Tcl_GetString(switches.fileObjPtr);
-        result = Blt_DBuffer_SaveFile(interp, fileName, dbuffer);
+        result = Blt_DBuffer_WriteFile(interp, dbuffer, fileName);
     } else if (switches.dataObjPtr != NULL) {
         Tcl_Obj *objPtr;
 
@@ -863,7 +858,7 @@ ExportTif(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
         Tcl_Obj *objPtr;
 
         result = TCL_ERROR;
-        objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
+        objPtr = Blt_DBuffer_EncodeBase64ToObj(dbuffer);
         if (objPtr != NULL) {
             Tcl_SetObjResult(interp, objPtr);
             result = TCL_OK;
@@ -884,10 +879,10 @@ Blt_PictureTifInit(Tcl_Interp *interp)
     };
 #endif
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
-    if (Blt_InitTkStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTkPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
 #else

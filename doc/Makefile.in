@@ -18,6 +18,8 @@ HTM =		$(patsubst $(srcdir)/%.rst,%.htm,$(SRC))
 PDF =		$(patsubst $(srcdir)/%.rst,%.pdf,$(SRC)) 
 
 SRC = 		$(srcdir)/BLT.rst \
+		$(srcdir)/README.rst \
+		$(srcdir)/afm.rst \
 		$(srcdir)/arcball.rst \
 		$(srcdir)/background.rst \
 		$(srcdir)/base64.rst \
@@ -55,6 +57,7 @@ SRC = 		$(srcdir)/BLT.rst \
 		$(srcdir)/scrollset.rst \
 		$(srcdir)/sftp.rst \
 		$(srcdir)/spline.rst \
+		$(srcdir)/styledtext.rst \
 		$(srcdir)/table.rst \
 		$(srcdir)/tabset.rst \
 		$(srcdir)/timestamp.rst \
@@ -80,7 +83,9 @@ RM =		rm -f
 MKDIR_P =	@MKDIR_P@
 VPATH =		$(srcdir)
 
-.SUFFIXES: .pdf .n .htm .rst 
+DATE =		$(shell date +%Y-%m-%d)
+
+.SUFFIXES: .pdf .n .htm  .odt .rst 
 
 
 all: $(MAN) $(HTM) $(PDF)
@@ -93,11 +98,11 @@ install: all
 
 .rst.n: 
 	echo ":Author: George A Howlett" > man.rst
-	echo ":Date:   2012-11-28" >> man.rst
+	echo ":Date:   $(DATE)" >> man.rst
 	echo ":Copyright: 2015 (c) George A. Howlett" >> man.rst
 	echo ":Version: 4.0" >> man.rst
 	echo ":Manual section: n" >> man.rst
-	echo ":Manual group: BLT Built-In Commands" >> man.rst
+	echo ":Manual group: BLT Commands" >> man.rst
 	/bin/sh $(srcdir)/rst2man.sh $< $@
 
 .rst.pdf: 
@@ -110,8 +115,18 @@ install: all
 	echo ".. contents:: Table of contents" > toc.rst
 	/bin/sh $(srcdir)/rst2html.sh $< $@
 
+.rst.odt: 
+	echo "" > man.rst
+	echo ".. contents:: Table of contents" > toc.rst
+	/bin/sh $(srcdir)/rst2odt.sh $< $@
+
+.rst.tex: 
+	echo "" > man.rst
+	echo ".. contents:: Table of contents" > toc.rst
+	/bin/sh $(srcdir)/rst2latex.sh $< $@
+
 clean:
-	$(RM) *.n *.htm *.pdf man.rst toc.rst
+	$(RM) *.n *.htm *.pdf man.rst toc.rst *.txt *.odt
 
 distclean: clean
 	$(RM) $(srcdir)/*.bak $(srcdir)/*\~ $(srcdir)/"#"* Makefile

@@ -1,3 +1,5 @@
+
+package require Tk
 package require BLT
 
 set colors {
@@ -164,15 +166,13 @@ if { [file exists ../library] } {
 set myIcon ""
 blt::comboentry .e \
     -arrowborderwidth 1 \
-    -image $image \
     -textvariable myText1 \
     -iconvariable myIcon1 \
     -textwidth 6 \
     -menu .e.m \
     -exportselection yes \
     -xscrollcommand { .s set }  \
-    -postcommand {.e.m configure -width [winfo width .e] ; update} \
-    -command "puts {button pressed}"
+    -postcommand {.e.m configure -width [winfo width .e] ; update} 
 
 
 set labels { 

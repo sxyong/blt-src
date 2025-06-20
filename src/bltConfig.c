@@ -412,6 +412,7 @@ typedef struct _TkCursor {
 
 #endif
 
+
 static Tk_Cursor
 GetCursorFromObj(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
 {
@@ -561,7 +562,7 @@ FreeCursor(Display *display, Tk_Cursor tkCursor)
  *
  * Blt_GetPixelsFromObj --
  *
- *      Like Tk_GetPixelsFromObj, but checks for negative, zero.
+ *      Like Tk_GetPixelsFromObj, but computes floating point distance.
  *
  * Results:
  *      A standard TCL result.
@@ -570,7 +571,72 @@ FreeCursor(Display *display, Tk_Cursor tkCursor)
  */
 int
 Blt_GetPixelsFromObj(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr,
-                     int check, int *valuePtr)
+                     double *valuePtr)
+{
+    char *suffix, *p;
+    char saved;
+    const char *string;
+    double distance, unitsPerInch;
+    int length, result;
+    int xdpi, ydpi;
+    
+    string = Tcl_GetStringFromObj(objPtr, &length);
+    if (length == 0) {
+        Tcl_AppendResult(interp, "can't use empty string \"",
+                Tcl_GetString(objPtr), "\" to represent distance.",
+                (char *)NULL);
+        return TCL_ERROR;
+    }
+    /* Skip trailing whitespace to find the units suffix. */
+    for (p = (char *)(string + length - 1); p > string; p--) {
+        if (!isspace(*p)) {
+            break;
+        }
+    }
+    suffix = p + 1;
+    switch (*suffix) {
+    case 'c':
+        unitsPerInch = 2.54;   /* Centimeters per inch */      break;
+    case 'm':
+        unitsPerInch = 25.4;   /* Millimeters per_inch */      break;
+    case 'i':
+        unitsPerInch = 1.0;    /* Inches per inch */           break;
+    case 'p':
+        unitsPerInch = 72.0;   /* Pica per inch */             break;
+    default:
+        if (Tcl_GetDouble(interp, string, &distance) != TCL_OK) {
+            return TCL_ERROR;
+        }
+        *valuePtr = distance;
+        return TCL_OK;
+    }
+    saved = *suffix;
+    *suffix = '\0';
+    result = Tcl_GetDouble(interp, string, &distance);
+    *suffix = saved;
+    if (result != TCL_OK) {
+        return TCL_ERROR;
+    }
+    Blt_ScreenDPI(tkwin, &xdpi, &ydpi);
+    *valuePtr = distance * (xdpi / unitsPerInch);
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_GetIntegerPixelsFromObj --
+ *
+ *      Like Tk_GetPixelsFromObj, but checks for negative, zero.
+ *
+ * Results:
+ *      A standard TCL result.
+ *
+ *---------------------------------------------------------------------------
+ */
+int
+Blt_GetIntegerPixelsFromObj(Tcl_Interp *interp, Tk_Window tkwin,
+                            Tcl_Obj *objPtr, int check, int *valuePtr)
 {
     int length;
 
@@ -593,6 +659,56 @@ Blt_GetPixelsFromObj(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr,
 
     case PIXELS_POS:
         if (length <= 0) {
+            Tcl_AppendResult(interp, "bad distance \"", Tcl_GetString(objPtr), 
+                     "\": must be positive", (char *)NULL);
+            return TCL_ERROR;
+        }
+        break;
+
+    case PIXELS_ANY:
+        break;
+    }
+    *valuePtr = length;
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_GetDoublePixelsFromObj --
+ *
+ *      Like Tk_GetDoublePixelsFromObj, but checks for negative, zero.
+ *
+ * Results:
+ *      A standard TCL result.
+ *
+ *---------------------------------------------------------------------------
+ */
+int
+Blt_GetDoublePixelsFromObj(Tcl_Interp *interp, Tk_Window tkwin,
+                            Tcl_Obj *objPtr, int check, double *valuePtr)
+{
+    double length;
+
+    if (Blt_GetPixelsFromObj(interp, tkwin, objPtr, &length) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (length >= SHRT_MAX) {
+        Tcl_AppendResult(interp, "bad distance \"", Tcl_GetString(objPtr), 
+                 "\": too big to represent", (char *)NULL);
+        return TCL_ERROR;
+    }
+    switch (check) {
+    case PIXELS_NNEG:
+        if (length < 0.0) {
+            Tcl_AppendResult(interp, "bad distance \"", Tcl_GetString(objPtr), 
+                     "\": can't be negative", (char *)NULL);
+            return TCL_ERROR;
+        }
+        break;
+
+    case PIXELS_POS:
+        if (length <= 0.0) {
             Tcl_AppendResult(interp, "bad distance \"", Tcl_GetString(objPtr), 
                      "\": must be positive", (char *)NULL);
             return TCL_ERROR;
@@ -632,13 +748,13 @@ Blt_GetPadFromObj(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr,
             (char *)NULL);
         return TCL_ERROR;
     }
-    if (Blt_GetPixelsFromObj(interp, tkwin, objv[0], PIXELS_NNEG, 
+    if (Blt_GetIntegerPixelsFromObj(interp, tkwin, objv[0], PIXELS_NNEG, 
              &side1) != TCL_OK) {
         return TCL_ERROR;
     }
     side2 = side1;
     if ((objc > 1) && 
-        (Blt_GetPixelsFromObj(interp, tkwin, objv[1], PIXELS_NNEG, 
+        (Blt_GetIntegerPixelsFromObj(interp, tkwin, objv[1], PIXELS_NNEG, 
               &side2) != TCL_OK)) {
         return TCL_ERROR;
     }
@@ -1416,7 +1532,7 @@ DoConfig(
             {
                 int value;
                 
-                if (Blt_GetPixelsFromObj(interp, tkwin, objPtr, 
+                if (Blt_GetIntegerPixelsFromObj(interp, tkwin, objPtr, 
                         PIXELS_NNEG, &value) != TCL_OK) {
                     return TCL_ERROR;
                 }
@@ -1428,8 +1544,8 @@ DoConfig(
             {
                 int value;
                 
-                if (Blt_GetPixelsFromObj(interp, tkwin, objPtr, PIXELS_ANY, 
-                        &value) != TCL_OK) {
+                if (Blt_GetIntegerPixelsFromObj(interp, tkwin, objPtr,
+                        PIXELS_ANY, &value) != TCL_OK) {
                     return TCL_ERROR;
                 }
                 *(int *)ptr = value;
@@ -1440,8 +1556,8 @@ DoConfig(
             {
                 int value;
                 
-                if (Blt_GetPixelsFromObj(interp, tkwin, objPtr, PIXELS_POS,
-                        &value) != TCL_OK) {
+                if (Blt_GetIntegerPixelsFromObj(interp, tkwin, objPtr,
+                        PIXELS_POS, &value) != TCL_OK) {
                     return TCL_ERROR;
                 }
                 *(int *)ptr = value;

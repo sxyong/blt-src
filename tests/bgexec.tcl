@@ -219,6 +219,23 @@ test bgexec.36 { stderr with collection } {
     } msg] $msg
 } {0 {This is stderr}}
 
+set errorInfo NULL
+set errorCode NULL
+set myErr NULL
+set myVar NULL
+test bgexec.36 { stderr with collection } {
+    list [catch {
+	set myErr {}
+	blt::bgexec myVar -ignoreexitcode 1 -errorvariable myErr $tclsh files/stderr.tcl 2
+	set msg $myErr
+    } msg] $msg
+} {0 {This is stderr}}
+global errorCode errorInfo
+puts 1=$myVar
+puts 1=$myErr
+puts 2=$errorCode
+puts 3=$errorInfo
+
 test bgexec.37 { stdout } {
     list [catch {
 	blt::bgexec myVar $tclsh files/stdout.tcl
@@ -2658,6 +2675,13 @@ test bgexec.343 { kill grandchildren with myVar } {
     } msg] $msg
 } {0 {}}
 
+test bgexec.344 { cleanup } {
+    list [catch {
+	blt::bgexec ::myVar -tty -outputvariable myOut \
+	    /bin/sh files/children.sh &
+    } msg] $msg
+} {0 {}}
+
 ##################
 
 test bgexec.344 { cleanup } {
@@ -2669,3 +2693,14 @@ test bgexec.344 { cleanup } {
 
 
 exit 0
+
+
+
+
+
+
+
+
+
+
+

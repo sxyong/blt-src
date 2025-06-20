@@ -1188,7 +1188,7 @@ GifCreatePictureFromData(Blt_DBuffer dbuffer, Gif *gifPtr)
             dp->u32 = colormap[v].u32;
             if (v == gifPtr->transparentColorIndex) {
                 dp->Alpha = 0x0;
-                destPtr->flags |= BLT_PIC_MASK;
+                destPtr->flags |= BLT_PIC_MASKED;
             }
             ++x;
             if (x == gifPtr->imageWidth) {
@@ -1224,7 +1224,7 @@ GifCreatePictureFromData(Blt_DBuffer dbuffer, Gif *gifPtr)
                 dp->u32 = colormap[v].u32;
                 if (v == gifPtr->transparentColorIndex) { 
                     dp->Alpha = 0x0;
-                    destPtr->flags |= BLT_PIC_MASK;
+                    destPtr->flags |= BLT_PIC_MASKED;
                 }
             }
             destRowPtr += destPtr->pixelsPerRow;
@@ -2259,25 +2259,17 @@ ReadGif(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer)
     return GifToPictures(interp, fileName, dbuffer, &switches);
 }
 
-static Tcl_Obj *
-WriteGif(Tcl_Interp *interp, Blt_Picture picture)
+static int
+WriteGif(Tcl_Interp *interp, Blt_Picture picture, Blt_DBuffer dbuffer,
+         unsigned int flags)
 {
-    Blt_DBuffer dbuffer;
     GifExportSwitches switches;
-    Tcl_Obj *objPtr;
 
     /* Default export switch settings. */
     memset(&switches, 0, sizeof(switches));
     switches.bg.u32 = 0xFFFFFFFF;
-    dbuffer = Blt_DBuffer_Create();
-    objPtr = NULL;
-    if (PictureToGif(interp, picture, dbuffer, &switches) != TCL_OK) {
-        Blt_DBuffer_Destroy(dbuffer);
-        return NULL;
-    }
-    objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
-    Blt_DBuffer_Destroy(dbuffer);
-    return objPtr;
+    switches.flags = flags;
+    return PictureToGif(interp, picture, dbuffer, &switches);
 }
 
 static Blt_Chain
@@ -2310,7 +2302,7 @@ ImportGif(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
         bytes = Tcl_GetByteArrayFromObj(reader.dataObjPtr, &numBytes);
         string = (const char *)bytes;
         if (Blt_IsBase64(string, numBytes)) {
-            if (Blt_DBuffer_Base64Decode(interp, string, numBytes, dbuffer) 
+            if (Blt_DBuffer_DecodeBase64(interp, string, numBytes, dbuffer) 
                 != TCL_OK) {
                 goto error;
             }
@@ -2322,7 +2314,7 @@ ImportGif(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
     } else if (reader.fileObjPtr != NULL) {
         string = Tcl_GetString(reader.fileObjPtr);
         *fileNamePtr = string;
-        if (Blt_DBuffer_LoadFile(interp, string, dbuffer) != TCL_OK) {
+        if (Blt_DBuffer_ReadFile(interp, dbuffer, string) != TCL_OK) {
             goto error;
         }
     } else {
@@ -2393,7 +2385,7 @@ ExportGif(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
 
         /* Write the image into the designated file. */
         fileName = Tcl_GetString(switches.fileObjPtr);
-        result = Blt_DBuffer_SaveFile(interp, fileName, dbuffer);
+        result = Blt_DBuffer_WriteFile(interp, dbuffer, fileName);
     } else if (switches.dataObjPtr != NULL) {
         Tcl_Obj *objPtr;
 
@@ -2406,7 +2398,7 @@ ExportGif(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
 
         /* Return the image as a base64 string in the interpreter result. */
         result = TCL_ERROR;
-        objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
+        objPtr = Blt_DBuffer_EncodeBase64ToObj(dbuffer);
         if (objPtr != NULL) {
             Tcl_SetObjResult(interp, objPtr);
             result = TCL_OK;
@@ -2427,10 +2419,10 @@ Blt_PictureGifInit(Tcl_Interp *interp)
     };
 #endif
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
-    if (Blt_InitTkStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTkPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
 #else

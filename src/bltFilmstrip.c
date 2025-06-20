@@ -75,6 +75,17 @@ typedef enum {
     INSERT_BEFORE                       /* Insert before named frame. */
 } InsertOrder;
 
+typedef enum FilmstripParts {
+    PICK_SPACING,
+    PICK_FRAME,
+} FilmstripPart;
+
+typedef struct _BindTag {
+    ClientData clientData;
+    int type;
+} *BindTag;
+
+
 typedef struct _Filmstrip Filmstrip;
 typedef struct _Frame Frame;
 typedef struct _Grip Grip;
@@ -84,61 +95,52 @@ typedef int (SizeProc)(Frame *framePtr);
 /*
  * Default values for widget attributes.
  */
-#define DEF_ACTIVE_GRIP_COLOR   STD_ACTIVE_BACKGROUND
-#define DEF_ACTIVE_GRIP_RELIEF  "flat"
-#define DEF_ANCHOR              "c"
-#define DEF_ANIMATE             "0"
-#define DEF_BACKGROUND          STD_NORMAL_BACKGROUND
-#define DEF_FRAME_ACTIVE_RELIEF "flat"
-#define DEF_FRAME_ANCHOR        "c"
-#define DEF_FRAME_BORDERWIDTH   "0"
-#define DEF_FRAME_BORDERWIDTH   "0"
-#define DEF_FRAME_DATA          (char *)NULL
-#define DEF_FRAME_DELETE_COMMAND (char *)NULL
-#define DEF_FRAME_FILL          "none"
-#define DEF_FRAME_HIDE          "0"
-#define DEF_FRAME_HIGHLIGHT_BACKGROUND   STD_NORMAL_BACKGROUND
-#define DEF_FRAME_HIGHLIGHT_COLOR        RGB_BLACK
-#define DEF_FRAME_PADX          "0"
-#define DEF_FRAME_PADY          "0"
-#define DEF_FRAME_RELIEF        "flat"
-#define DEF_FRAME_RESIZE        "shrink"
-#define DEF_FRAME_SHOW_GRIP     "1"
-#define DEF_FRAME_STEPS         "8"
-#define DEF_FRAME_TAGS          (char *)NULL
-#define DEF_FRAME_VARIABLE      (char *)NULL
-#define DEF_GRIP_BORDERWIDTH    "1"
-#define DEF_GRIP_COLOR          STD_NORMAL_BACKGROUND
-#define DEF_GRIP_CURSOR         (char *)NULL
-#define DEF_GRIP_HIGHLIGHT_BACKGROUND   STD_NORMAL_BACKGROUND
-#define DEF_GRIP_HIGHLIGHT_COLOR        RGB_BLACK
-#define DEF_GRIP_PAD            "0"
-#define DEF_GRIP_PAD            "0"
-#define DEF_GRIP_RELIEF         "flat"
-#define DEF_GRIP_THICKNESS      "3"
-#define DEF_HCURSOR             "sb_h_double_arrow"
-#define DEF_HEIGHT              "0"
-#define DEF_MODE                "givetake"
-#define DEF_ORIENT              "horizontal"
-#define DEF_PAD                 "0"
-#define DEF_POST_SCROLL_COMMAND (char *)NULL
-#define DEF_RELATIVE_HEIGHT     "0.0"
-#define DEF_RELATIVE_WIDTH      "0.0"
-#define DEF_SCROLL_COMMAND      (char *)NULL
-#define DEF_SCROLL_DELAY        "30"
-#define DEF_SCROLL_INCREMENT    "10"
-#define DEF_SHOW_GRIP           "1"
-#define DEF_SIDE                "right"
-#define DEF_TAKEFOCUS           "1"
-#define DEF_VCURSOR             "sb_v_double_arrow"
-#define DEF_WIDTH               "0"
+#define DEF_ANCHOR                      "c"
+#define DEF_ANIMATE_SCROLL              "0"
+#define DEF_BACKGROUND                  STD_NORMAL_BACKGROUND
+#define DEF_CURSOR                      (char *)NULL
+#define DEF_FRAME_ACTIVEBACKGROUND      RGB_BLACK
+#define DEF_FRAME_ACTIVERELIEF         "flat"
+#define DEF_FRAME_ANCHOR                "c"
+#define DEF_FRAME_BACKGROUND            STD_NORMAL_BACKGROUND
+#define DEF_FRAME_BINDTAGS              "all"
+#define DEF_FRAME_BORDERWIDTH           "4"
+#define DEF_FRAME_COMMAND               (char *)NULL
+#define DEF_FRAME_DATA                  (char *)NULL
+#define DEF_FRAME_DELETE_COMMAND        (char *)NULL
+#define DEF_FRAME_FILL                  "none"
+#define DEF_FRAME_HIDE                  "0"
+#define DEF_FRAME_RELIEF                "flat"
+#define DEF_FRAME_STEPS                 "8"
+#define DEF_FRAME_TAGS                  (char *)NULL
+#define DEF_FRAME_VARIABLE              (char *)NULL
+#define DEF_SPACING_ACTIVECOLOR           STD_ACTIVE_BACKGROUND
+#define DEF_GRIP_ACTIVECOLOR           STD_ACTIVE_BACKGROUND
+#define DEF_GRIP_BORDERWIDTH            "1"
+#define DEF_GRIP_COLOR                  STD_NORMAL_BACKGROUND
+#define DEF_GRIP_RELIEF                 "raised"
+#define DEF_GRIP_LENGTH                 "40"
+#define DEF_SPACING_THICKNESS            "0"
+#define DEF_HEIGHT                      "1i"
+#define DEF_MAX_FRAME_HEIGHT            "0"
+#define DEF_MAX_FRAME_WIDTH             "0"
+#define DEF_MODE                        "givetake"
+#define DEF_ORIENT                      "horizontal"
+#define DEF_POST_SCROLL_COMMAND         (char *)NULL
+#define DEF_RELATIVE_HEIGHT             "0.0"
+#define DEF_RELATIVE_WIDTH              "0.0"
+#define DEF_SCROLL_COMMAND              (char *)NULL
+#define DEF_SCROLL_DELAY                "30"
+#define DEF_SCROLL_INCREMENT            "10"
+#define DEF_SHOW_GRIP                   "1"
+#define DEF_TAKEFOCUS                   "1"
+#define DEF_WIDTH                       "1i"
 
 #define FRAME_DEF_ANCHOR         TK_ANCHOR_C
 #define FRAME_DEF_FILL           FILL_BOTH
 #define FRAME_DEF_IPAD           0
 #define FRAME_DEF_PAD            0
 #define FRAME_DEF_PAD            0
-#define FRAME_DEF_RESIZE         RESIZE_BOTH
 
 #define FCLAMP(x)       ((((x) < 0.0) ? 0.0 : ((x) > 1.0) ? 1.0 : (x)))
 #define VAR_FLAGS (TCL_GLOBAL_ONLY|TCL_TRACE_WRITES|TCL_TRACE_UNSETS)
@@ -156,35 +158,55 @@ struct _Filmstrip {
     const char *name;                   /* The generated name of the frame
                                          * or the pathname of the window
                                          * created. */
-    int side;                           /* Side where grip is located. */
-    int normalWidth;                    /* Normal dimensions of the
-                                         * filmstrip */
-    int normalHeight;
-    int reqWidth, reqHeight;            /* Constraints on the filmstrip's
-                                         * normal width and
-                                         * height. Overrides the requested
-                                         * width of the window. */
+    short int width, height;            /* Requested size of the filmstrip 
+                                         * widget. */
 
-    Tk_Cursor defVertCursor;            /* Default vertical cursor */
-    Tk_Cursor defHorzCursor;            /* Default horizontal cursor */
+    Blt_HashTable frameTable;           /* Table of frames.  Serves as a
+                                         * directory to look up frames from
+                                         * windows. */
+    Blt_Chain frames;                   /* List of frames.  Describes the
+                                         * order of the frames in the
+                                         * widget.  */
+    /* User configurable information. */
+    Blt_Bg bg;                          /* Background color of film strip. */
 
+    Tk_Cursor cursor;                   /* X Cursor */
     float relWidth, relHeight;          /* Relative size of frame's
                                          * width/height to widget's window
                                          * size. */
-    short int width, height;            /* Requested size of the widget. */
+    int reqWidth, reqHeight;            /* Overrides the filmstrip's normal
+                                         * width and height. */
+    Tcl_Obj *scrollCmdObjPtr;           /* Command strings to control
+                                         * scrollbar.*/
+    Tcl_Obj *postScrollCmdObjPtr;       /* Command to be executed when 
+                                         * scrolling stops. */
+    int gripRelief;
+    int gripBorderWidth;
+    int gripLength;                     /* Length of grip. */
+    int spacingThickness;               /* Thickness of the spacing between
+                                         * frames. */
+    int maxFrameWidth, maxFrameHeight;  /* Maximum width and height a frame
+                                         * is allowed to be.  */
+    Blt_Bg gripBg, activeGripBg;
+    Blt_Bg spacingBg, activeSpacingBg;
+    int scrollUnits;                    /* Smallest unit of scrolling for
+                                         * frames. */
+    int scrollIncr;                     /* Current increment. */
 
-    Blt_Bg bg;                          /* Background color of film strip. */
+    /* 
+     * Event binding information. 
+     */
+    Blt_BindTable bindTable;            /* Tab binding information */
+    Blt_HashTable bindTagTable;         /* Table of binding tags. */
+    Blt_HashTable uidTable;             /* Table of strings. */
     /*
      * Scrolling information.
      */
     int worldWidth, worldHeight;
     int scrollOffset;                   /* Offset of viewport in world
                                          * coordinates. */
-    Tcl_Obj *scrollCmdObjPtr;           /* Command strings to control
-                                         * scrollbar.*/
-    Tcl_Obj *postScrollCmdObjPtr;       /* Command to be executed when 
-                                         * scrolling stops. */
-
+    int normalWidth, normalHeight;      /* Normal dimensions of the
+                                         * filmstrip */
     /* 
      * Automated scrolling information. 
      */
@@ -194,62 +216,36 @@ struct _Filmstrip {
 #endif
     int step;                           /* Current step in animation */
 
-    int scrollUnits;                    /* Smallest unit of scrolling for
-                                         * frames. */
     int scrollDistance;                 /* Distance to scroll. */
     int scrollTarget;                   /* Target offset to scroll to. */
-    int scrollIncr;                     /* Current increment. */
     int delay;                          /* Current increment. */
     Tcl_TimerToken timerToken;          /* Token for timer to automatically
                                          * scroll the frame. */
-
-    /*
-     * Focus highlight ring 
-     */
-    XColor *gripHighlightColor;         /* Color for drawing traversal
-                                         * highlight. */
-    int gripRelief;
-    int gripActiveRelief;
-    Blt_Pad gripPad;
-    int gripBorderWidth;
-    int gripThickness;
-    int gripSize;
+    int spacingSize;
     
-    Blt_Bg gripBg;
-    Blt_Bg activeGripBg;
-    Frame *currentPtr;
     int anchor;                         /* Anchor of frames in
                                          * filmstrip. This only matters if
                                          * there is more space */
     int gripAnchor;                     /* Last known location of grip
                                          * during a move. */
-    Blt_Chain frames;                   /* List of frames.  Describes the
-                                         * order of the frames in the
-                                         * widget.  */
-
-    Blt_HashTable frameTable;           /* Table of frames.  Serves as a
-                                         * directory to look up frames from
-                                         * windows. */
-    Blt_HashTable gripTable;            /* Table of grips.  Serves as a
-                                         * directory to look up frames from
-                                         * grip windows. */
     struct _Blt_Tags tags;              /* Table of tags. */
-    Grip *activePtr;                    /* Indicates the active grip. */
-    Grip *anchorPtr;                    /* Grip of frame that is currently
-                                         * anchored */
-    size_t numVisible;                  /* # of visible frames. */
     GC gc;
-    size_t nextId;                      /* Counter to generate unique frame
+    Blt_Painter painter;                /* Used to draw picture. */
+    int numVisible;                     /* # of visible frames. */
+    int nextFrameId;                    /* Counter to generate unique frame
                                          * names. */
-    size_t nextGripId;                  /* Counter to generate unique frame
-                                         * grip names. */
+    Frame *activePtr;                   /* Pointer to active frame. */
+    Frame *currentPtr;                  /* Pointer to current frame. */
+    Frame *activeSpacingPtr;            /* Pointer to frame whose adjacent
+                                         * spacing is active. */
+    Frame *firstPtr, *lastPtr;          /* First and last visible frames. */
 };
 
 /*
  * Filmstrip flags definitions
  */
 #define REDRAW_PENDING  (1<<0)          /* A redraw request is pending. */
-#define LAYOUT_PENDING  (1<<1)          /* Get the requested sizes of the
+#define LAYOUT  (1<<1)                  /* Get the requested sizes of the
                                          * widgets before
                                          * expanding/shrinking the size of
                                          * the container.  It's necessary
@@ -267,25 +263,16 @@ struct _Filmstrip {
                                          * reconfigured, or deleted, but
                                          * not when the container is
                                          * resized. */
-#define ANIMATE         (1<<3)          /* Animate frame moves. */
-
+#define ANIMATE_SCROLL  (1<<3)          /* Animate frame moves. */
+#define DELETED         (1<<4)          /* Indicates the tab has been
+                                         * deleted and will be freed when
+                                         * the widget is no longer in
+                                         * use. */
+#define GEOMETRY        (1<<5)
+#define VISIBLE         (1<<8)
 #define FOCUS           (1<<6)
 
 #define VERTICAL        (1<<7)
-
-/*
- * Grip --
- *
- *      A grip is the thin area where the frame may be gripped.
- */
-struct _Grip {
-    Frame *framePtr;                    /* Frame to which this grip
-                                         * belongs. */
-    Tk_Window tkwin;                    /* Grip window to be managed. */
-    Blt_HashEntry *hashPtr;             /* Pointer of this grip into the
-                                         * filmstrip's hashtable of
-                                         * grips. */
-};
 
 /*
  * Frame --
@@ -308,25 +295,33 @@ struct _Grip {
  *            boundary of the frame are occluded.
  */
 struct _Frame  {
-    Tk_Window tkwin;                    /* Widget to be managed. */
-    Tk_Cursor cursor;                   /* X Cursor */
-    const char *name;                   /* Name of frame */
-    unsigned int flags;
     Filmstrip *filmPtr;                 /* Filmstrip widget managing this
                                          * frame. */
-    int extBorderWidth;                 /* The external border width of the
-                                         * widget. This is needed to check
-                                         * if
-                                         * Tk_Changes(tkwin)->border_width
-                                         * changes. */
-    int borderWidth;                    /* The width of the 3D border
-                                         * around the exterior of the
+    const char *name;                   /* Name of frame */
+    unsigned int flags;
+    Blt_ChainLink link;                 /* Pointer of this frame into the
+                                         * list of frames. */
+    Blt_HashEntry *hashPtr;             /* Pointer of this frame into
+                                         * hashtable of frames. */
+    /* 
+     * Use configurable information. 
+     */
+    Blt_Bg activeBg, normalBg;          /* Active and normal color of the
+                                         * border of this frame. */
+    int activeRelief, relief;           /* Active and normal relief of border
+                                         * surrounding the frame. */
+    Tk_Window tkwin;                    /* Widget to be managed. */
+    Tk_Image tkImage;                   /* Source image to be displayed
+                                         * instead of window. May be
+                                         * resized to fit cavity. */
+    int iPadX, iPadY;                   /* Extra padding added to the
+                                         * interior of the widget
+                                         * (i.e. adds to the requested size
+                                         * of the widget) */
+    Tk_Anchor anchor;                   /* Anchor type: indicates how the
+                                         * widget is positioned if extra
+                                         * space is available in the
                                          * frame. */
-    int relief;
-    XColor *highlightBgColor;           /* Color for drawing traversal
-                                         * highlight area when highlight is
-                                         * off. */
-    Grip grip;
     const char *takeFocus;              /* Says whether to select this
                                          * widget during tab traveral
                                          * operations.  This value isn't
@@ -334,32 +329,42 @@ struct _Frame  {
                                          * widget's TCL bindings. */
     Blt_Limits reqWidth, reqHeight;     /* Bounds for width and height
                                          * requests made by the widget. */
-    Tk_Anchor anchor;                   /* Anchor type: indicates how the
-                                         * widget is positioned if extra
-                                         * space is available in the
+    int borderWidth;                    /* The width of the 3D border
+                                         * around the exterior of the
                                          * frame. */
-    Blt_Pad padX;                       /* Extra padding placed left and
-                                         * right of the widget. */
-    Blt_Pad padY;                       /* Extra padding placed above and
-                                         * below the widget */
-    int iPadX, iPadY;                   /* Extra padding added to the
-                                         * interior of the widget
-                                         * (i.e. adds to the requested size
-                                         * of the widget) */
     int fill;                           /* Indicates how the widget should
                                          * fill the frame it occupies. */
-    int resize;                         /* Indicates if the frame should
-                                         * expand/shrink. */
-    short int width, height;            /* Size of frame, including
-                                         * grip. */
-    Blt_ChainLink link;                 /* Pointer of this frame into the
-                                         * list of frames. */
-    Blt_HashEntry *hashPtr;             /* Pointer of this frame into
-                                         * hashtable of frames. */
+    Tcl_Obj *dataObjPtr;                /* User-defined data associated
+                                         * with this frame. */
+    Tcl_Obj *deleteCmdObjPtr;           /* If non-NULL, Routine to call
+                                         * when frame is deleted. */
+    Tcl_Obj *cmdObjPtr;                 /* Command to be executed when the
+                                         * the frame is invoked. */
+    Tcl_Obj *bindTagsObjPtr;            /* List of binding tags for this
+                                         * frame. */
+
+    /* 
+     * Computed information. 
+     */
+    int worldX, worldY;
+    short int worldWidth;               /* Size of frame, including
+                                         * border. */
+    short int worldHeight;
+
+    short int width, height;            /* Size of frame content (image or
+                                         * window).  */
     int index;                          /* Index of the frame. */
     int size;                           /* Current size of the frame. This
                                          * size is bounded by min and
                                          * max. */
+
+    int extBorderWidth;                 /* The external border width of the
+                                         * widget. This is needed to check
+                                         * if
+                                         * Tk_Changes(tkwin)->border_width
+                                         * changes. */
+    Blt_Picture srcPict, dstPict;       /* Source and resampled picture. */
+
     /*
      * nom and size perform similar duties.  I need to keep track of the
      * amount of space allocated to the frame (using size).  But at the
@@ -380,18 +385,6 @@ struct _Frame  {
                                          * specified (max widget size).
                                          * This includes any extra padding
                                          * which may be specified. */
-    Tcl_TimerToken timerToken;
-    int scrollTarget;                   /* Target offset to scroll to. */
-    int scrollIncr;                     /* Current increment. */
-    Tcl_Obj *variableObjPtr;            /* Name of TCL variable.  If
-                                         * non-NULL, this variable will be
-                                         * set to the value string of the
-                                         * selected item. */
-    int worldX, worldY;
-    Tcl_Obj *dataObjPtr;                /* User-defined data associated
-                                         * with this frame. */
-    Tcl_Obj *deleteCmdObjPtr;           /* If non-NULL, Routine to call
-                                         * when frame is deleted. */
 };
 
 /* Frame/grip flags.  */
@@ -400,22 +393,10 @@ struct _Frame  {
 #define DISABLED        (1<<9)          /* Grip is disabled. */
 #define ONSCREEN        (1<<10)         /* Frame is on-screen. */
 #define GRIP_ACTIVE     (1<<11)         /* Grip is currently active. */
-#define GRIP            (1<<12)         /* The frame has a grip. */
-#define SHOW_GRIP       (1<<13)         /* Display the frame's grip. */
-
-/* Orientation. */
-#define SIDE_VERTICAL   (SIDE_TOP|SIDE_BOTTOM)
-#define SIDE_HORIZONTAL (SIDE_LEFT|SIDE_RIGHT)
-
-/* Grip positions. */
-#define GRIP_LEFT     SIDE_RIGHT
-#define GRIP_RIGHT    SIDE_LEFT
-#define GRIP_TOP      SIDE_BOTTOM
-#define GRIP_BOTTOM   SIDE_TOP
-
-#define GRIP_FARSIDE  (GRIP_RIGHT|GRIP_BOTTOM)    
-#define GRIP_NEARSIDE (GRIP_LEFT|GRIP_TOP)        
-
+#define GRIP            (1<<12)         /* Display the grip in the active
+                                         * spacing. */
+#define SPACING         (1<<13)         /* The frame has a spacing. */
+#define SHOW_GRIP       (1<<14)         /* Display the frame's grip. */
 
 static Tk_GeomRequestProc FrameGeometryProc;
 static Tk_GeomLostSlaveProc FrameCustodyProc;
@@ -435,6 +416,13 @@ static Blt_CustomOption childOption = {
     ObjToChild, ChildToObj, NULL, (ClientData)0,
 };
 
+static Blt_OptionFreeProc FreeImageProc;
+static Blt_OptionParseProc ObjToImage;
+static Blt_OptionPrintProc ImageToObj;
+static Blt_CustomOption imageOption = {
+    ObjToImage, ImageToObj, FreeImageProc, (ClientData)0,
+};
+
 extern Blt_CustomOption bltLimitsOption;
 
 static Blt_OptionParseProc ObjToOrient;
@@ -452,9 +440,23 @@ static Blt_CustomOption tagsOption = {
 
 static Blt_ConfigSpec frameSpecs[] =
 {
+    {BLT_CONFIG_BACKGROUND, "-activebackground", "activeBackground",
+        "ActiveBackground", DEF_FRAME_ACTIVEBACKGROUND,
+        Blt_Offset(Frame, activeBg), 0},
+    {BLT_CONFIG_RELIEF, "-activerelief", "activeRelief", "ActiveRelief",
+        DEF_FRAME_ACTIVERELIEF, Blt_Offset(Frame, activeRelief),
+        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_ANCHOR, "-anchor", "anchor", "Anchor", DEF_FRAME_ANCHOR,
+        Blt_Offset(Frame, anchor), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_BACKGROUND, "-background", "background", "Background",
+        DEF_FRAME_BACKGROUND, Blt_Offset(Frame, normalBg), 0},
+    {BLT_CONFIG_OBJ, "-bindtags", "bindTags", "BindTags", DEF_FRAME_BINDTAGS, 
+        Blt_Offset(Frame, bindTagsObjPtr), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_PIXELS_NNEG, "-borderwidth", "borderWidth", "BorderWidth",
         DEF_FRAME_BORDERWIDTH, Blt_Offset(Frame, borderWidth),
         BLT_CONFIG_DONT_SET_DEFAULT },
+    {BLT_CONFIG_OBJ, "-command", "command", "Command", 
+        DEF_FRAME_COMMAND, Blt_Offset(Frame, cmdObjPtr), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_OBJ, "-data", "data", "Data", DEF_FRAME_DATA, 
         Blt_Offset(Frame, dataObjPtr), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_OBJ, "-deletecommand", "deleteCommand", "DeleteCommand",
@@ -467,21 +469,14 @@ static Blt_ConfigSpec frameSpecs[] =
     {BLT_CONFIG_BITMASK, "-hide", "hide", "Hide", DEF_FRAME_HIDE, 
         Blt_Offset(Frame, flags), BLT_CONFIG_DONT_SET_DEFAULT, 
         (Blt_CustomOption *)HIDDEN },
+    {BLT_CONFIG_CUSTOM, "-image", "image", "Image", (char *)NULL, 
+        Blt_Offset(Frame, tkImage), BLT_CONFIG_NULL_OK, &imageOption },
     {BLT_CONFIG_PIXELS_NNEG, "-ipadx", "iPadX", "IPadX", (char *)NULL,
         Blt_Offset(Frame, iPadX), 0},
     {BLT_CONFIG_PIXELS_NNEG, "-ipady", "iPadY", "IPadY", (char *)NULL,
         Blt_Offset(Frame, iPadY), 0},
-    {BLT_CONFIG_PAD, "-padx", "padx", "PadX", (char *)NULL,
-        Blt_Offset(Frame, padX), 0},
-    {BLT_CONFIG_PAD, "-pady", "pady", "PadY", (char *)NULL,
-        Blt_Offset(Frame, padY), 0},
     {BLT_CONFIG_RELIEF, "-relief", "relief", "Relief", DEF_FRAME_RELIEF,
         Blt_Offset(Frame, relief), BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_RESIZE, "-resize", "resize", "Resize", DEF_FRAME_RESIZE,
-        Blt_Offset(Frame, resize), BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_BITMASK, "-showgrip", "showGrip", "showGrip", 
-        DEF_SHOW_GRIP, Blt_Offset(Frame, flags), 
-        BLT_CONFIG_DONT_SET_DEFAULT, (Blt_CustomOption *)SHOW_GRIP },
     {BLT_CONFIG_CUSTOM, "-size", "size", "Size", (char *)NULL, 
         Blt_Offset(Frame, reqSize), 0, &bltLimitsOption},
      {BLT_CONFIG_CUSTOM, "-tags", "tags", "Tags", DEF_FRAME_TAGS, 0,
@@ -498,35 +493,41 @@ static Blt_ConfigSpec frameSpecs[] =
 static Blt_ConfigSpec filmStripSpecs[] =
 {
     {BLT_CONFIG_BACKGROUND, "-activegripcolor", "activeGripColor", 
-        "GripColor", DEF_ACTIVE_GRIP_COLOR,
+        "GripColor", DEF_GRIP_ACTIVECOLOR,
         Blt_Offset(Filmstrip, activeGripBg)},
-    {BLT_CONFIG_RELIEF, "-activegriprelief", "activeGripRelief", 
-        "GripRelief", DEF_ACTIVE_GRIP_RELIEF,
-        Blt_Offset(Filmstrip, gripActiveRelief), 
-        BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_BACKGROUND, "-activespacingcolor", "activeSpacingColor", 
+        "SpacingColor", DEF_SPACING_ACTIVECOLOR,
+        Blt_Offset(Filmstrip, activeSpacingBg)},
     {BLT_CONFIG_ANCHOR, "-anchor", "anchor", "Anchor", DEF_ANCHOR,
         Blt_Offset(Filmstrip, anchor), BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_BITMASK, "-animate", "animate", "Animate", DEF_ANIMATE, 
+    {BLT_CONFIG_BITMASK, "-animatescroll", "animateScroll", "AnimateScroll",
+        DEF_ANIMATE_SCROLL, 
         Blt_Offset(Filmstrip, flags), BLT_CONFIG_DONT_SET_DEFAULT,
-        (Blt_CustomOption *)ANIMATE },
+        (Blt_CustomOption *)ANIMATE_SCROLL },
     {BLT_CONFIG_BACKGROUND, "-background", "background", "Background",
         DEF_BACKGROUND, Blt_Offset(Filmstrip, bg), 0},
     {BLT_CONFIG_SYNONYM, "-bg", "background"},
+    {BLT_CONFIG_ACTIVE_CURSOR, "-cursor", "cursor", "Cursor",
+        DEF_CURSOR, Blt_Offset(Filmstrip, cursor), BLT_CONFIG_NULL_OK},
     {BLT_CONFIG_PIXELS_NNEG, "-gripborderwidth", "gripBorderWidth", 
         "GripBorderWidth", DEF_GRIP_BORDERWIDTH, 
         Blt_Offset(Filmstrip, gripBorderWidth), BLT_CONFIG_DONT_SET_DEFAULT },
     {BLT_CONFIG_BACKGROUND, "-gripcolor", "gripColor", "GripColor",
         DEF_GRIP_COLOR, Blt_Offset(Filmstrip, gripBg), 0},
-    {BLT_CONFIG_PAD, "-grippad", "gripPad", "GripPad", DEF_GRIP_PAD, 
-        Blt_Offset(Filmstrip, gripPad), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PIXELS_NNEG, "-griplength", "gripLength", "GripLength",
+        DEF_GRIP_LENGTH, Blt_Offset(Filmstrip, spacingThickness),
+        BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_RELIEF, "-griprelief", "gripRelief", "GripRelief", 
         DEF_GRIP_RELIEF, Blt_Offset(Filmstrip, gripRelief),
         BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_PIXELS_NNEG, "-gripthickness", "gripThickness", 
-        "GripThickness", DEF_GRIP_THICKNESS,
-        Blt_Offset(Filmstrip, gripThickness), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_PIXELS_NNEG, "-height", "height", "Height", DEF_HEIGHT,
-        Blt_Offset(Filmstrip, reqHeight), BLT_CONFIG_DONT_SET_DEFAULT},
+        Blt_Offset(Filmstrip, reqHeight), 0},
+    {BLT_CONFIG_PIXELS_NNEG, "-maxframeheight", "maxFrameHeight",
+        "MaxFrameHeight", DEF_MAX_FRAME_HEIGHT,
+        Blt_Offset(Filmstrip, maxFrameHeight), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_PIXELS_NNEG, "-maxframewidth", "maxFrameWidth", "MaxFrameWidth",
+        DEF_MAX_FRAME_WIDTH, Blt_Offset(Filmstrip, maxFrameWidth),
+        BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_CUSTOM, "-orient", "orient", "Orient", DEF_ORIENT, 
         Blt_Offset(Filmstrip, flags), BLT_CONFIG_DONT_SET_DEFAULT,
         &orientOption},
@@ -547,12 +548,18 @@ static Blt_ConfigSpec filmStripSpecs[] =
     {BLT_CONFIG_PIXELS_POS, "-scrollincrement", "scrollIncrement",
         "ScrollIncrement", DEF_SCROLL_INCREMENT,
         Blt_Offset(Filmstrip,scrollUnits), BLT_CONFIG_DONT_SET_DEFAULT},
+    {BLT_CONFIG_BITMASK, "-showgrip", "showGrip", "ShowGrip", DEF_SHOW_GRIP,
+        Blt_Offset(Filmstrip, flags), BLT_CONFIG_DONT_SET_DEFAULT,
+        (Blt_CustomOption *)SHOW_GRIP},
 #ifdef notdef
     {BLT_CONFIG_INT_POS, "-steps", "steps", "Steps", DEF_FRAME_STEPS,
         Blt_Offset(Filmstrip, numSteps), BLT_CONFIG_DONT_SET_DEFAULT},
 #endif
+    {BLT_CONFIG_PIXELS_NNEG, "-spacingthickness", "spacingThickness", 
+        "SpacingThickness", DEF_SPACING_THICKNESS,
+        Blt_Offset(Filmstrip, spacingThickness), BLT_CONFIG_DONT_SET_DEFAULT},
     {BLT_CONFIG_PIXELS_NNEG, "-width", "width", "Width", DEF_WIDTH,
-        Blt_Offset(Filmstrip, reqWidth), BLT_CONFIG_DONT_SET_DEFAULT},
+        Blt_Offset(Filmstrip, reqWidth), 0},
     {BLT_CONFIG_END, NULL, NULL, NULL, NULL, 0, 0}
 };
 
@@ -610,16 +617,16 @@ static Blt_SwitchSpec bboxSwitches[] =
  */
 static Tcl_FreeProc FilmstripFreeProc;
 static Tcl_IdleProc DisplayProc;
-static Tcl_IdleProc DisplayGrip;
 static Tcl_ObjCmdProc FilmstripCmd;
 static Tcl_ObjCmdProc FilmstripCmd;
 static Tk_EventProc FilmstripEventProc;
 static Tk_EventProc ChildEventProc;
-static Tk_EventProc GripEventProc;
 static Tcl_FreeProc FrameFreeProc;
 static Tcl_ObjCmdProc FilmstripInstCmdProc;
 static Tcl_CmdDeleteProc FilmstripInstCmdDeleteProc;
 static Tcl_TimerProc MotionTimerProc;
+static Blt_BindPickProc PickFrameProc;
+static Blt_BindAppendTagsProc AppendTagsProc;
 
 static int GetFrameIterator(Tcl_Interp *interp, Filmstrip *filmPtr,
         Tcl_Obj *objPtr, FrameIterator *iterPtr);
@@ -668,7 +675,12 @@ GetReqWidth(Frame *framePtr)
 
     w = (2 * framePtr->iPadX);           /* Start with any addition padding
                                           * requested for the frame. */
-    if (framePtr->tkwin != NULL) {       /* Add in the requested width. */
+    if (framePtr->tkImage != NULL) {
+        int iw, ih;
+
+        Tk_SizeOfImage(framePtr->tkImage, &iw, &ih);
+        w += iw;
+    } else if (framePtr->tkwin != NULL) { /* Add in the requested width. */
         w += Tk_ReqWidth(framePtr->tkwin);
     }
     return BoundSize(w, &framePtr->reqWidth);
@@ -697,7 +709,12 @@ GetReqHeight(Frame *framePtr)
     int h;
 
     h = 2 * framePtr->iPadY;
-    if (framePtr->tkwin != NULL) {
+    if (framePtr->tkImage != NULL) {
+        int iw, ih;
+
+        Tk_SizeOfImage(framePtr->tkImage, &iw, &ih);
+        h += ih;
+    } else if (framePtr->tkwin != NULL) {
         h += Tk_ReqHeight(framePtr->tkwin);
     }
     h = BoundSize(h, &framePtr->reqHeight);
@@ -711,6 +728,260 @@ EventuallyRedraw(Filmstrip *filmPtr)
         filmPtr->flags |= REDRAW_PENDING;
         Tcl_DoWhenIdle(DisplayProc, filmPtr);
     }
+}
+
+static BindTag 
+MakeBindTag(Filmstrip *filmPtr, ClientData clientData, FilmstripPart id)
+{
+    Blt_HashEntry *hPtr;
+    int isNew;                          /* Not used. */
+    struct _BindTag tag;
+
+    memset(&tag, 0, sizeof(tag));
+    tag.type = id;
+    tag.clientData = clientData;
+    hPtr = Blt_CreateHashEntry(&filmPtr->bindTagTable, &tag, &isNew);
+    return Blt_GetHashKey(&filmPtr->bindTagTable, hPtr);
+}
+
+static BindTag
+MakeStringBindTag(Filmstrip *filmPtr, const char *tagName, FilmstripPart id)
+{
+    Blt_HashEntry *hPtr;
+    int isNew;                          /* Not used. */
+    const char *string;
+    
+    hPtr = Blt_CreateHashEntry(&filmPtr->uidTable, tagName, &isNew);
+    string = Blt_GetHashKey(&filmPtr->uidTable, hPtr);
+    return MakeBindTag(filmPtr, (ClientData)string, id);
+}
+
+
+static void
+AddBindTags(Filmstrip *filmPtr, Blt_Chain tags, Tcl_Obj *objPtr,
+            FilmstripPart id)
+{
+    int objc;
+    Tcl_Obj **objv;
+    
+    if (Tcl_ListObjGetElements(NULL, objPtr, &objc, &objv) == TCL_OK) {
+        int i;
+
+        for (i = 0; i < objc; i++) {
+            const char *string;
+
+            string = Tcl_GetString(objv[i]);
+            Blt_Chain_Append(tags, MakeStringBindTag(filmPtr, string, id));
+        }
+    }
+}
+
+
+static Frame *
+FirstFrame(Filmstrip *filmPtr, unsigned int hateFlags)
+{
+    Blt_ChainLink link;
+
+    for (link = Blt_Chain_FirstLink(filmPtr->frames); link != NULL;
+         link = Blt_Chain_NextLink(link)) {
+        Frame *framePtr;
+
+        framePtr = Blt_Chain_GetValue(link);
+        if ((framePtr->flags & hateFlags) == 0) {
+            return framePtr;
+        }
+    }
+    return NULL;
+}
+
+static Frame *
+LastFrame(Filmstrip *filmPtr, unsigned int hateFlags)
+{
+    Blt_ChainLink link;
+
+    for (link = Blt_Chain_LastLink(filmPtr->frames); link != NULL;
+         link = Blt_Chain_PrevLink(link)) {
+        Frame *framePtr;
+
+        framePtr = Blt_Chain_GetValue(link);
+        if ((framePtr->flags & hateFlags) == 0) {
+            return framePtr;
+        }
+    }
+    return NULL;
+}
+
+static Frame *
+NextFrame(Frame *framePtr, unsigned int hateFlags)
+{
+    if (framePtr != NULL) {
+        Blt_ChainLink link;
+
+        for (link = Blt_Chain_NextLink(framePtr->link); link != NULL; 
+             link = Blt_Chain_NextLink(link)) {
+            framePtr = Blt_Chain_GetValue(link);
+            if ((framePtr->flags & hateFlags) == 0) {
+                return framePtr;
+            }
+        }
+    }
+    return NULL;
+}
+
+static Frame *
+PrevFrame(Frame *framePtr, unsigned int hateFlags)
+{
+    if (framePtr != NULL) {
+        Blt_ChainLink link;
+        
+        for (link = Blt_Chain_PrevLink(framePtr->link); link != NULL; 
+             link = Blt_Chain_PrevLink(link)) {
+            framePtr = Blt_Chain_GetValue(link);
+            if ((framePtr->flags & hateFlags) == 0) {
+                return framePtr;
+            }
+        }
+    }
+    return NULL;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * NearestVerticalFrame --
+ *
+ *      Finds the frame closest to the given scroll offset.
+ *
+ * Results:
+ *      Returns the pointer to the closest frame. 
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static Frame *
+NearestVerticalFrame(Filmstrip *filmPtr, int y)
+{
+    Frame *framePtr;
+
+    for (framePtr = filmPtr->firstPtr; framePtr != NULL; 
+         framePtr = NextFrame(framePtr, HIDDEN)) {
+        if ((y < (framePtr->worldY + framePtr->worldHeight)) &&
+            (y >= framePtr->worldY)) {
+            return framePtr;
+        }
+        if (framePtr == filmPtr->lastPtr) {
+            break;
+        }
+    }
+    return NULL;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * NearestHorizontalFrame --
+ *
+ *      Finds the frame closest to the given scroll offset.
+ *
+ * Results:
+ *      Returns the pointer to the closest frame. 
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static Frame *
+NearestHorizontalFrame(Filmstrip *filmPtr, int x)
+{
+    Frame *framePtr;
+
+    for (framePtr = filmPtr->firstPtr; framePtr != NULL; 
+         framePtr = NextFrame(framePtr, HIDDEN)) {
+        if ((x < (framePtr->worldX + framePtr->worldWidth)) &&
+            (x >= framePtr->worldX)) {
+            return framePtr;
+        }
+        if (framePtr == filmPtr->lastPtr) {
+            break;
+        }
+    }
+    return NULL;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * NearestFrame --
+ *
+ *      Finds the frame closest to the given screen X-Y coordinates in the
+ *      viewport.
+ *
+ * Results:
+ *      Returns the pointer to the closest frame.  If no frame is visible
+ *      (frames may be hidden), NULL is returned.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static Frame *
+NearestFrame(Filmstrip *filmPtr, int x, int y)
+{
+    if (ISHORIZ(filmPtr)) {
+        return NearestHorizontalFrame(filmPtr, WORLD(filmPtr, x));
+    } else {
+        return NearestVerticalFrame(filmPtr, WORLD(filmPtr, y));
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * PickFrameProc --
+ *
+ *      Searches the frame located within the given screen X-Y coordinates
+ *      in the viewport.  
+ *
+ * Results:
+ *      Returns the pointer to the frame.  If the pointer isn't contained by
+ *      any frame, NULL is returned.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static ClientData
+PickFrameProc(ClientData clientData, int x, int y, ClientData *contextPtr)
+{
+    Filmstrip *filmPtr = clientData;
+    Frame *framePtr;
+
+    *contextPtr = (ClientData)PICK_FRAME;
+    if (ISHORIZ(filmPtr)) {
+        int spacingX;
+        
+        x = WORLD(filmPtr, x);
+        framePtr = NearestHorizontalFrame(filmPtr, x);
+        if (framePtr == NULL) {
+            return NULL;
+        }
+        spacingX = framePtr->worldX + framePtr->width +
+            2 * framePtr->borderWidth;
+        if (x >= spacingX) {
+            *contextPtr = (ClientData)PICK_SPACING;
+        }
+    } else {
+        int spacingY;
+
+        y = WORLD(filmPtr, y);
+        framePtr = NearestVerticalFrame(filmPtr,  y);
+        if (framePtr == NULL) {
+            return NULL;
+        }
+        spacingY = framePtr->worldY + framePtr->height +
+            2 * framePtr->borderWidth;
+        if (y >= spacingY) {
+            *contextPtr = (ClientData)PICK_SPACING;
+        }
+    }
+    return framePtr;
 }
 
 /*
@@ -789,17 +1060,9 @@ static void
 DestroyFrame(Frame *framePtr)
 {
     Filmstrip *filmPtr;
-    Grip *gripPtr;
     
     filmPtr = framePtr->filmPtr;
-    gripPtr = &framePtr->grip;
-    if (framePtr->timerToken != (Tcl_TimerToken)0) {
-        Tcl_DeleteTimerHandler(framePtr->timerToken);
-        framePtr->timerToken = 0;
-    }
-    if (framePtr->flags & REDRAW_PENDING) {
-        Tcl_CancelIdleCall(DisplayGrip, gripPtr);
-    }
+    Blt_DeleteBindings(filmPtr->bindTable, framePtr);
     if (framePtr->tkwin != NULL) {
         Tk_DeleteEventHandler(framePtr->tkwin, StructureNotifyMask,
                 ChildEventProc, framePtr);
@@ -814,22 +1077,8 @@ DestroyFrame(Frame *framePtr)
             Tcl_BackgroundError(filmPtr->interp);
         }
     }
-    if (gripPtr->tkwin != NULL) {
-        Tk_Window tkwin;
-
-        tkwin = gripPtr->tkwin;
-        Tk_DeleteEventHandler(gripPtr->tkwin, 
-                ExposureMask|FocusChangeMask|StructureNotifyMask, 
-                GripEventProc, framePtr);
-        Tk_ManageGeometry(tkwin, (Tk_GeomMgr *)NULL, gripPtr);
-        gripPtr->tkwin = NULL;
-        Tk_DestroyWindow(tkwin);
-    }
     Blt_Tags_ClearTagsFromItem(&filmPtr->tags, framePtr);
     Blt_FreeOptions(frameSpecs, (char *)framePtr, filmPtr->display, 0);
-    if (filmPtr->anchorPtr == gripPtr) {
-        filmPtr->anchorPtr = NULL;
-    }
     if (framePtr->hashPtr != NULL) {
         Blt_DeleteHashEntry(&filmPtr->frameTable, framePtr->hashPtr);
         framePtr->hashPtr = NULL;
@@ -838,11 +1087,8 @@ DestroyFrame(Frame *framePtr)
         Blt_Chain_DeleteLink(filmPtr->frames, framePtr->link);
         framePtr->link = NULL;
     }
-    if (gripPtr->hashPtr != NULL) {
-        Blt_DeleteHashEntry(&filmPtr->gripTable, gripPtr->hashPtr);
-        gripPtr->hashPtr = NULL;
-    }
-    Blt_Free(framePtr);
+    framePtr->flags |= DELETED;
+    Tcl_EventuallyFree(framePtr, FrameFreeProc);
 }
 
 /*
@@ -971,7 +1217,7 @@ ObjToOrient(ClientData clientData, Tcl_Interp *interp, Tk_Window parent,
             "\": must be vertical or horizontal", (char *)NULL);
         return TCL_ERROR;
     }
-    filmPtr->flags |= LAYOUT_PENDING;
+    filmPtr->flags |= LAYOUT;
     return TCL_OK;
 }
 
@@ -1081,83 +1327,120 @@ TagsToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window parent,
     return listObjPtr;
 }
 
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ImageChangedProc --
+ *
+ * Results:
+ *      None.
+ *
+ *---------------------------------------------------------------------------
+ */
+/* ARGSUSED */
 static void
-EventuallyRedrawGrip(Grip *gripPtr)
+ImageChangedProc(ClientData clientData, int x, int y, int w, int h,
+                 int imageWidth, int imageHeight)
 {
-    Frame *framePtr = gripPtr->framePtr;
+    Frame *framePtr = clientData;
 
-    if ((framePtr->flags & REDRAW_PENDING) == 0) {
-        framePtr->flags |= REDRAW_PENDING;
-        Tcl_DoWhenIdle(DisplayGrip, gripPtr);
+    /* Free the picture associated with the Tk image. */
+    if ((framePtr->srcPict != NULL) &&
+        (Blt_Picture_IsDisposable(framePtr->srcPict))) {
+        Blt_FreePicture(framePtr->srcPict);
+        framePtr->srcPict = NULL;
     }
+    if (framePtr->dstPict != NULL) {
+        Blt_FreePicture(framePtr->dstPict);
+        framePtr->dstPict = NULL;
+    }
+    if (Blt_Image_IsDeleted(framePtr->tkImage)) {
+        framePtr->tkImage = NULL;
+    }
+    EventuallyRedraw(framePtr->filmPtr);
 }
 
-static Frame *
-FirstFrame(Filmstrip *filmPtr, unsigned int hateFlags)
+/*ARGSUSED*/
+static void
+FreeImageProc(ClientData clientData, Display *display, char *widgRec,
+              int offset)
 {
-    Blt_ChainLink link;
+    Frame *framePtr = (Frame *)widgRec;
 
-    for (link = Blt_Chain_FirstLink(filmPtr->frames); link != NULL;
-         link = Blt_Chain_NextLink(link)) {
-        Frame *framePtr;
-
-        framePtr = Blt_Chain_GetValue(link);
-        if ((framePtr->flags & hateFlags) == 0) {
-            return framePtr;
-        }
+    /* Free the picture associated with the Tk image. */
+    if (Blt_Picture_IsDisposable(framePtr->srcPict)) {
+        Blt_FreePicture(framePtr->srcPict);
+        framePtr->srcPict = NULL;
     }
-    return NULL;
+    if (framePtr->dstPict != NULL) {
+        Blt_FreePicture(framePtr->dstPict);
+        framePtr->dstPict = NULL;
+    }
+    if (framePtr->tkImage != NULL) {
+        Tk_FreeImage(framePtr->tkImage);
+    }
+    framePtr->tkImage = NULL;
+    framePtr->srcPict = framePtr->dstPict = NULL;
 }
 
-static Frame *
-LastFrame(Filmstrip *filmPtr, unsigned int hateFlags)
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ObjToImageProc --
+ *
+ *      Given an image name, get the Tk image associated with it.
+ *
+ * Results:
+ *      The return value is a standard TCL result.  
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+ObjToImage(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+           Tcl_Obj *objPtr, char *widgRec, int offset, int flags)   
 {
-    Blt_ChainLink link;
+    Frame *framePtr = (Frame *)widgRec;
+    Tk_Image tkImage;
+    const char *name;
 
-    for (link = Blt_Chain_LastLink(filmPtr->frames); link != NULL;
-         link = Blt_Chain_PrevLink(link)) {
-        Frame *framePtr;
-
-        framePtr = Blt_Chain_GetValue(link);
-        if ((framePtr->flags & hateFlags) == 0) {
-            return framePtr;
-        }
+    name = Tcl_GetString(objPtr);
+    tkImage = Tk_GetImage(interp, tkwin, name, ImageChangedProc, framePtr);
+    if (tkImage == NULL) {
+        return TCL_ERROR;
     }
-    return NULL;
+    if (framePtr->tkImage != NULL) {
+        Tk_FreeImage(framePtr->tkImage);
+    }
+    framePtr->tkImage = tkImage;
+    framePtr->srcPict = Blt_GetPictureFromTkImage(interp, tkImage);
+    EventuallyRedraw(framePtr->filmPtr);
+    return TCL_OK;
 }
 
-static Frame *
-NextFrame(Frame *framePtr, unsigned int hateFlags)
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ImageToObj --
+ *
+ *      Convert the image name into a string Tcl_Obj.
+ *
+ * Results:
+ *      The string representation of the image is returned.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static Tcl_Obj *
+ImageToObj(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
+           char *widgRec, int offset, int flags)    
 {
-    if (framePtr != NULL) {
-        Blt_ChainLink link;
-
-        for (link = Blt_Chain_NextLink(framePtr->link); link != NULL; 
-             link = Blt_Chain_NextLink(link)) {
-            framePtr = Blt_Chain_GetValue(link);
-            if ((framePtr->flags & hateFlags) == 0) {
-                return framePtr;
-            }
-        }
+    Frame *framePtr = (Frame *)(widgRec);
+    
+    if (framePtr->tkImage == NULL) {
+        return Tcl_NewStringObj("", -1);
     }
-    return NULL;
-}
-
-static Frame *
-PrevFrame(Frame *framePtr, unsigned int hateFlags)
-{
-    if (framePtr != NULL) {
-        Blt_ChainLink link;
-        
-        for (link = Blt_Chain_PrevLink(framePtr->link); link != NULL; 
-             link = Blt_Chain_PrevLink(link)) {
-            framePtr = Blt_Chain_GetValue(link);
-            if ((framePtr->flags & hateFlags) == 0) {
-                return framePtr;
-            }
-        }
-    }
-    return NULL;
+    return Tcl_NewStringObj(Blt_Image_Name(framePtr->tkImage), -1);
 }
 
 /*
@@ -1208,13 +1491,7 @@ FilmstripEventProc(ClientData clientData, XEvent *eventPtr)
         }
         Tcl_EventuallyFree(filmPtr, FilmstripFreeProc);
     } else if (eventPtr->type == ConfigureNotify) {
-        Frame *framePtr;
-
-        /* Reset anchor frame. */
-        framePtr = LastFrame(filmPtr, HIDDEN); 
-        filmPtr->anchorPtr = &framePtr->grip;
-
-        filmPtr->flags |= LAYOUT_PENDING;
+        filmPtr->flags |= LAYOUT | GEOMETRY | VISIBLE;
         EventuallyRedraw(filmPtr);
     }
 }
@@ -1263,9 +1540,10 @@ ChildEventProc(
         }
     } else if (eventPtr->type == DestroyNotify) {
         if (framePtr->tkwin != NULL) {
-            Tcl_EventuallyFree(framePtr, FrameFreeProc);
+            framePtr->flags |= DELETED;
+            DestroyFrame(framePtr);
         }
-        filmPtr->flags |= LAYOUT_PENDING;
+        filmPtr->flags |= LAYOUT | GEOMETRY | VISIBLE;
         EventuallyRedraw(filmPtr);
     }
 }
@@ -1294,12 +1572,12 @@ FrameCustodyProc(ClientData clientData, Tk_Window tkwin)
 {
     Frame *framePtr = (Frame *)clientData;
     Filmstrip *filmPtr = framePtr->filmPtr;
-
+    
     if (Tk_IsMapped(framePtr->tkwin)) {
         Tk_UnmapWindow(framePtr->tkwin);
     }
     DestroyFrame(framePtr);
-    filmPtr->flags |= LAYOUT_PENDING;
+    filmPtr->flags |= LAYOUT | GEOMETRY | VISIBLE;
     EventuallyRedraw(filmPtr);
 }
 
@@ -1326,139 +1604,8 @@ FrameGeometryProc(ClientData clientData, Tk_Window tkwin)
 {
     Frame *framePtr = (Frame *)clientData;
 
-    framePtr->filmPtr->flags |= LAYOUT_PENDING;
+    framePtr->filmPtr->flags |= LAYOUT | VISIBLE;
     EventuallyRedraw(framePtr->filmPtr);
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * GripEventProc --
- *
- *      This procedure is invoked by the Tk event handler when various
- *      events occur in the frame grip subwindow maintained by this
- *      widget.
- *
- * Results:
- *      None.
- *
- *---------------------------------------------------------------------------
- */
-static void
-GripEventProc(
-    ClientData clientData,              /* Pointer to Frame structure for
-                                         * grip referred to by
-                                         * eventPtr. */
-    XEvent *eventPtr)                   /* Describes what just happened. */
-{
-    Grip *gripPtr = (Grip *)clientData;
-
-    if (eventPtr->type == Expose) {
-        if (eventPtr->xexpose.count == 0) {
-            EventuallyRedrawGrip(gripPtr);
-        }
-    } else if ((eventPtr->type == FocusIn) || (eventPtr->type == FocusOut)) {
-        if (eventPtr->xfocus.detail != NotifyInferior) {
-            if (eventPtr->type == FocusIn) {
-                gripPtr->framePtr->flags |= FOCUS;
-            } else {
-                gripPtr->framePtr->flags &= ~FOCUS;
-            }
-            EventuallyRedrawGrip(gripPtr);
-        }
-    } else if (eventPtr->type == ConfigureNotify) {
-        if (gripPtr->tkwin == NULL) {
-            return;
-        }
-        EventuallyRedrawGrip(gripPtr);
-    } else if (eventPtr->type == DestroyNotify) {
-        gripPtr->tkwin = NULL;
-    } 
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * SearchForVerticalFrame --
- *
- *      Finds the frame closest to the given scroll offset.
- *
- * Results:
- *      Returns the pointer to the closest frame. 
- *
- *---------------------------------------------------------------------------
- */
-/*ARGSUSED*/
-static Frame *
-SearchForVerticalFrame(Filmstrip *filmPtr, int offset)
-{
-    Frame *framePtr;
-
-    for (framePtr = FirstFrame(filmPtr, 0); framePtr != NULL;
-         framePtr = NextFrame(framePtr, 0)) {
-        if (offset >= (framePtr->worldY + framePtr->height)) {
-            continue;                   /* Point is after frame */
-        }
-        if (offset < (framePtr->worldY + framePtr->height)) {
-            return framePtr;
-        }
-    }
-    return NULL;
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * SearchForHorizontalFrame --
- *
- *      Finds the frame closest to the given scroll offset.
- *
- * Results:
- *      Returns the pointer to the closest frame. 
- *
- *---------------------------------------------------------------------------
- */
-/*ARGSUSED*/
-static Frame *
-SearchForHorizontalFrame(Filmstrip *filmPtr, int offset)
-{
-    Frame *framePtr;
-
-    for (framePtr = FirstFrame(filmPtr, 0); framePtr != NULL;
-         framePtr = NextFrame(framePtr, 0)) {
-        if (offset >= (framePtr->worldX + framePtr->width)) {
-            continue;                   /* Point is after frame */
-        }
-        if (offset < (framePtr->worldX + framePtr->width)) {
-            return framePtr;
-        }
-    }
-    return NULL;
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * NearestFrame --
- *
- *      Finds the frame closest to the given screen X-Y coordinates in the
- *      viewport.
- *
- * Results:
- *      Returns the pointer to the closest frame.  If no frame is visible
- *      (frames may be hidden), NULL is returned.
- *
- *---------------------------------------------------------------------------
- */
-/*ARGSUSED*/
-static Frame *
-NearestFrame(Filmstrip *filmPtr, int x, int y)
-{
-    if (ISHORIZ(filmPtr)) {
-        return SearchForHorizontalFrame(filmPtr, WORLD(filmPtr, x));
-    } else {
-        return SearchForVerticalFrame(filmPtr, WORLD(filmPtr, y));
-    }
 }
 
 /*
@@ -1632,12 +1779,13 @@ GetFrameByIndex(Tcl_Interp *interp, Filmstrip *filmPtr, const char *string,
         }
     } else if ((c == 'a') && (strcmp(string, "active") == 0)) {
         if (filmPtr->activePtr != NULL) {
-            framePtr = filmPtr->activePtr->framePtr;
+            framePtr = filmPtr->activePtr;
         }
     } else if ((c == 'c') && (strcmp(string, "current") == 0)) {
-        if (filmPtr->currentPtr != NULL) {
-            framePtr = filmPtr->currentPtr;
-        }
+        framePtr = Blt_GetCurrentItem(filmPtr->bindTable);
+        if ((framePtr != NULL) && (framePtr->flags & DELETED)) {
+            framePtr = NULL;              /* Picked tab was deleted.  */
+        } 
     } else if ((c == 'f') && (strcmp(string, "first") == 0)) {
         framePtr = FirstFrame(filmPtr, HIDDEN | DISABLED);
     } else if ((c == 'l') && (strcmp(string, "last") == 0)) {
@@ -1737,7 +1885,7 @@ GetFrameIterator(Tcl_Interp *interp, Filmstrip *filmPtr, Tcl_Obj *objPtr,
     c = string[0];
     framePtr = NULL;
     if (filmPtr->activePtr != NULL) {
-        framePtr = filmPtr->activePtr->framePtr;
+        framePtr = filmPtr->activePtr;
     } 
     iterPtr->startPtr = iterPtr->endPtr = framePtr;
     iterPtr->type = ITER_SINGLE;
@@ -1749,20 +1897,7 @@ GetFrameIterator(Tcl_Interp *interp, Filmstrip *filmPtr, Tcl_Obj *objPtr,
         iterPtr->startPtr = iterPtr->endPtr = framePtr;
         return TCL_OK;
     }
-    if (c == '.') {
-        Blt_HashEntry *hPtr;
-        
-        hPtr = Blt_FindHashEntry(&filmPtr->gripTable, string);
-        if (hPtr != NULL) {
-	    Grip *gripPtr;
-
-            gripPtr = Blt_GetHashValue(hPtr);
-            iterPtr->startPtr = iterPtr->endPtr = gripPtr->framePtr;
-            iterPtr->type = ITER_SINGLE;
-            return TCL_OK;
-        }
-        return TCL_ERROR;
-    } else if ((c == 'a') && (strcmp(iterPtr->tagName, "all") == 0)) {
+    if ((c == 'a') && (strcmp(iterPtr->tagName, "all") == 0)) {
         iterPtr->type  = ITER_ALL;
         iterPtr->link = Blt_Chain_FirstLink(filmPtr->frames);
     } else if ((c == 'i') && (length > 6) && 
@@ -1795,6 +1930,11 @@ GetFrameIterator(Tcl_Interp *interp, Filmstrip *filmPtr, Tcl_Obj *objPtr,
         iterPtr->tagName = string + 4;
         iterPtr->link = Blt_Chain_FirstLink(chain);
         iterPtr->type = ITER_TAG;
+    } else if ((c == 'c') && (strcmp(string, "current") == 0)) {
+        framePtr = Blt_GetCurrentItem(filmPtr->bindTable);
+        if ((framePtr != NULL) && (framePtr->flags & DELETED)) {
+            framePtr = NULL;              /* Picked frame was deleted.  */
+        }
     } else if ((c == 'l') && (length > 6) && 
                (strncmp(string, "label:", 6) == 0)) {
         iterPtr->link = Blt_Chain_FirstLink(filmPtr->frames);
@@ -1843,14 +1983,13 @@ NewFrame(Tcl_Interp *interp, Filmstrip *filmPtr, const char *name)
     Blt_HashEntry *hPtr;
     Frame *framePtr;
     int isNew;
-    Grip *gripPtr;
     
     if (name == NULL) {
         char string[200];
 
         /* Generate an unique frame name. */
         do {
-            sprintf(string, "frame%lu", (unsigned long)filmPtr->nextId++);
+            sprintf(string, "frame%lu", (unsigned long)filmPtr->nextFrameId++);
             hPtr = Blt_CreateHashEntry(&filmPtr->frameTable, string, &isNew);
         } while (!isNew);
     } else {
@@ -1862,57 +2001,23 @@ NewFrame(Tcl_Interp *interp, Filmstrip *filmPtr, const char *name)
         }
     }
     framePtr = Blt_AssertCalloc(1, sizeof(Frame));
-    gripPtr = &framePtr->grip;
     Blt_ResetLimits(&framePtr->reqWidth);
     Blt_ResetLimits(&framePtr->reqHeight);
     Blt_ResetLimits(&framePtr->reqSize);
+    framePtr->activeRelief = TK_RELIEF_FLAT;
     framePtr->anchor = TK_ANCHOR_CENTER;
-    framePtr->fill = FILL_BOTH;
+    framePtr->borderWidth = 4;
+    framePtr->fill = FILL_NONE;
     framePtr->filmPtr = filmPtr;
-    framePtr->relief = TK_RELIEF_FLAT;
-    gripPtr->framePtr = framePtr;
     framePtr->hashPtr = hPtr;
+    framePtr->relief = TK_RELIEF_FLAT;
     framePtr->index = Blt_Chain_GetLength(filmPtr->frames);
     framePtr->link = Blt_Chain_Append(filmPtr->frames, framePtr);
     framePtr->name = Blt_GetHashKey(&filmPtr->frameTable, hPtr);
     framePtr->nom  = LIMITS_NOM;
-    framePtr->resize = RESIZE_BOTH;
     Blt_SetHashValue(hPtr, framePtr);
-
-    /* Generate an unique subwindow name. It will be in the form "grip0",
-     * "grip1", etc. which hopefully will not collide with any existing
-     * child window names for this widget. */
-    {
-        char string[200];
-        char *path;
-
-        path = Blt_AssertMalloc(strlen(Tk_PathName(filmPtr->tkwin)) + 200);
-        do {
-            sprintf(string, "grip%lu", (unsigned long)filmPtr->nextGripId++);
-            sprintf(path, "%s.%s", Tk_PathName(filmPtr->tkwin), string);
-        } while (Tk_NameToWindow(NULL, path, filmPtr->tkwin) != NULL);
-        Blt_Free(path);
-        gripPtr->tkwin = Tk_CreateWindow(interp, filmPtr->tkwin, string,
-                (char *)NULL);
-        if (gripPtr->tkwin == NULL) {
-            DestroyFrame(framePtr);
-            return NULL;
-        }
-    } 
-    Tk_SetClass(gripPtr->tkwin, "BltFilmstripGrip");
-    Tk_CreateEventHandler(gripPtr->tkwin,
-                ExposureMask|FocusChangeMask|StructureNotifyMask, 
-                GripEventProc, gripPtr);
-
-    /* Also add frame to grips table */
-    hPtr = Blt_CreateHashEntry(&filmPtr->gripTable, Tk_PathName(gripPtr->tkwin),
-                &isNew);
-    assert(isNew);
-    gripPtr->hashPtr = hPtr;
-    Blt_SetHashValue(hPtr, gripPtr);
     return framePtr;
 }
-
 
 /*
  *---------------------------------------------------------------------------
@@ -1934,11 +2039,8 @@ static void
 FrameFreeProc(DestroyData dataPtr)
 {
     Frame *framePtr = (Frame *)dataPtr;
-    Filmstrip *filmPtr = framePtr->filmPtr;
 
-    DestroyFrame(framePtr);
-    filmPtr->flags |= LAYOUT_PENDING;
-    EventuallyRedraw(filmPtr);
+    Blt_Free(framePtr);
 }
 
 static int
@@ -1995,7 +2097,28 @@ MoveFrame(Filmstrip *filmPtr, Frame *framePtr, InsertOrder order, Frame *relPtr)
         break;
     }
     RenumberFrames(filmPtr);
-    filmPtr->flags |= LAYOUT_PENDING;
+    filmPtr->flags |= LAYOUT;
+}
+
+
+/*ARGSUSED*/
+static void
+AppendTagsProc(Blt_BindTable table, ClientData object, ClientData context, 
+               Blt_Chain tags)
+{
+    Frame *framePtr = (Frame *)object;
+    Filmstrip *filmPtr;
+    FilmstripPart id;
+
+    if (framePtr->flags & DELETED) {
+        return;                         /* Tab has been deleted. */
+    }
+    id = (FilmstripPart)(intptr_t)context;
+    filmPtr = table->clientData;
+    Blt_Chain_Append(tags, MakeBindTag(filmPtr, framePtr, id));
+    if (framePtr->bindTagsObjPtr != NULL) {
+        AddBindTags(filmPtr, tags, framePtr->bindTagsObjPtr, id);
+    }
 }
 
 /*
@@ -2031,33 +2154,37 @@ NewFilmstrip(Tcl_Interp *interp, Tcl_Obj *objPtr)
     }
     filmPtr = Blt_AssertCalloc(1, sizeof(Filmstrip));
     Tk_SetClass(tkwin, "BltFilmstrip");
-    filmPtr->gripActiveRelief = TK_RELIEF_RAISED;
     filmPtr->anchor = TK_ANCHOR_CENTER;
-    filmPtr->display = Tk_Display(tkwin);
-    filmPtr->flags = LAYOUT_PENDING;
-    filmPtr->gripBorderWidth = 1;
-    filmPtr->gripPad.side1 = filmPtr->gripPad.side2 = 2;
-    filmPtr->gripThickness = 3;
-    filmPtr->interp = interp;
     filmPtr->delay = 30;
-    filmPtr->gripRelief = TK_RELIEF_FLAT;
+    filmPtr->display = Tk_Display(tkwin);
+    filmPtr->flags = GEOMETRY | LAYOUT | VISIBLE;
+    filmPtr->gripBorderWidth = 2;
+    filmPtr->gripRelief = TK_RELIEF_RAISED;
+    filmPtr->interp = interp;
     filmPtr->scrollUnits = 10;
+    filmPtr->spacingThickness = 0;
+    filmPtr->gripLength = 40;
     filmPtr->tkwin = tkwin;
-    filmPtr->side = GRIP_FARSIDE;
     Blt_SetWindowInstanceData(tkwin, filmPtr);
+    filmPtr->bindTable = Blt_CreateBindingTable(interp, tkwin, filmPtr, 
+        PickFrameProc, AppendTagsProc);
+    Blt_InitHashTable(&filmPtr->bindTagTable,
+                      sizeof(struct _BindTag)/sizeof(int));
+    Blt_InitHashTable(&filmPtr->uidTable, BLT_STRING_KEYS);
     Blt_InitHashTable(&filmPtr->frameTable, BLT_STRING_KEYS);
-    Blt_InitHashTable(&filmPtr->gripTable, BLT_STRING_KEYS);
     Blt_Tags_Init(&filmPtr->tags);
     Tk_CreateEventHandler(tkwin, ExposureMask|StructureNotifyMask, 
                           FilmstripEventProc, filmPtr);
     filmPtr->frames = Blt_Chain_Create();
     filmPtr->cmdToken = Tcl_CreateObjCommand(interp, Tk_PathName(tkwin), 
         FilmstripInstCmdProc, filmPtr, FilmstripInstCmdDeleteProc);
-    filmPtr->defVertCursor = Tk_GetCursor(interp, tkwin, DEF_VCURSOR);
-    filmPtr->defHorzCursor = Tk_GetCursor(interp, tkwin, DEF_HCURSOR);
+    if (Tcl_VarEval(interp, "::blt::Filmstrip::Init ", 
+                Tk_PathName(filmPtr->tkwin), (char *)NULL) != TCL_OK) {
+        Tk_DestroyWindow(filmPtr->tkwin);
+        return NULL;
+    }
     return filmPtr;
 }
-
 
 /*
  *---------------------------------------------------------------------------
@@ -2094,9 +2221,8 @@ DestroyFilmstrip(Filmstrip *filmPtr)         /* Filmstrip structure */
         framePtr->hashPtr = NULL;
         DestroyFrame(framePtr);
     }
-    Tk_FreeCursor(filmPtr->display, filmPtr->defHorzCursor);
-    Tk_FreeCursor(filmPtr->display, filmPtr->defVertCursor);
     Blt_Tags_Reset(&filmPtr->tags);
+    Blt_DestroyBindingTable(filmPtr->bindTable);
     Blt_Chain_Destroy(filmPtr->frames);
     Blt_DeleteHashTable(&filmPtr->frameTable);
     Blt_Free(filmPtr);
@@ -2129,93 +2255,11 @@ FilmstripFreeProc(DestroyData dataPtr)    /* Filmstrip structure */
 }
 
 
-#ifdef notdef
-/*
- *---------------------------------------------------------------------------
- *
- * TranslateAnchor --
- *
- *      Translate the coordinates of a given bounding box based upon the
- *      anchor specified.  The anchor indicates where the given xy position
- *      is in relation to the bounding box.
- *
- *              nw --- n --- ne
- *              |            |     x,y ---+
- *              w   center   e      |     |
- *              |            |      +-----+
- *              sw --- s --- se
- *
- * Results:
- *      The translated coordinates of the bounding box are returned.
- *
- *---------------------------------------------------------------------------
- */
 static void
-TranslateAnchor(
-    int dx, int dy,                     /* Difference between outer and
-                                         * inner regions. */
-    Tk_Anchor anchor,                   /* Direction of the anchor */
-    int *xPtr, int *yPtr)
+UnmapFrame(Frame *framePtr)
 {
-    int x, y;
-
-    x = y = 0;
-    switch (anchor) {
-    case TK_ANCHOR_NW:                  /* Upper left corner */
-        break;
-    case TK_ANCHOR_W:                   /* Left center */
-        y = (dy / 2);
-        break;
-    case TK_ANCHOR_SW:                  /* Lower left corner */
-        y = dy;
-        break;
-    case TK_ANCHOR_N:                   /* Top center */
-        x = (dx / 2);
-        break;
-    case TK_ANCHOR_CENTER:              /* Centered */
-        x = (dx / 2);
-        y = (dy / 2);
-        break;
-    case TK_ANCHOR_S:                   /* Bottom center */
-        x = (dx / 2);
-        y = dy;
-        break;
-    case TK_ANCHOR_NE:                  /* Upper right corner */
-        x = dx;
-        break;
-    case TK_ANCHOR_E:                   /* Right center */
-        x = dx;
-        y = (dy / 2);
-        break;
-    case TK_ANCHOR_SE:                  /* Lower right corner */
-        x = dx;
-        y = dy;
-        break;
-    }
-    *xPtr = (*xPtr) + x;
-    *yPtr = (*yPtr) + y;
-}
-#endif
-
-static void
-UnmapFrameAndGrip(Frame *framePtr)
-{
-    Grip *gripPtr;
-    Filmstrip *filmPtr;
-    
-    gripPtr = &framePtr->grip;
-    filmPtr = framePtr->filmPtr;
-    if (Tk_IsMapped(framePtr->tkwin)) {
+    if ((framePtr->tkwin != NULL) && (Tk_IsMapped(framePtr->tkwin))) {
         Tk_UnmapWindow(framePtr->tkwin);
-    }
-    if (Tk_IsMapped(gripPtr->tkwin)) {
-        if (filmPtr->anchorPtr == gripPtr) {
-            /* Can't unmap a grip window that's being used. Just move it
-             * off-screen. */
-            Tk_MoveWindow(gripPtr->tkwin, -1000, -1000);
-        } else {
-            Tk_UnmapWindow(gripPtr->tkwin);
-        }
     }
 }
 
@@ -2253,13 +2297,9 @@ ResetFrames(Filmstrip *filmPtr)
          * requested size of its associated widget (if one exists).
          */
         size = BoundSize(0, &framePtr->reqSize);
-        if (filmPtr->flags & VERTICAL) {
-            extra = PADDING(framePtr->padY);
-        } else {
-            extra = PADDING(framePtr->padX);
-        }
-        if (framePtr->flags & GRIP) {
-            extra += filmPtr->gripSize;
+        extra = 0;
+        if (framePtr->flags & SPACING) {
+            extra += filmPtr->spacingSize;
         }
         if (framePtr->reqSize.flags & LIMITS_NOM_SET) {
             /*
@@ -2316,13 +2356,8 @@ SetNominalSizes(Filmstrip *filmPtr)
         int extra;
 
         framePtr = Blt_Chain_GetValue(link);
-        if (filmPtr->flags & VERTICAL) {
-            extra = PADDING(framePtr->padY);
-        } else {
-            extra = PADDING(framePtr->padX);
-        }
-        if (framePtr->flags & GRIP) {
-            extra += filmPtr->gripSize;
+        if (framePtr->flags & SPACING) {
+            extra += filmPtr->spacingSize;
         }
         /*
          * Restore the real bounds after temporarily setting nominal size.
@@ -2354,69 +2389,125 @@ SetNominalSizes(Filmstrip *filmPtr)
 }
 #endif
 
+
 static void
-GetHorizontalFrameGeometry(Filmstrip *filmPtr, Frame *framePtr)
+GetRequestedSizeForImage(Filmstrip *filmPtr, Frame *framePtr)
+{
+    int w, h;
+    double xs, ys, s;
+    int cw, ch, iw, ih;
+    
+#ifdef notdef
+    fprintf(stderr, "GetFrameGeometryForImage(%s)\n", framePtr->name);
+#endif
+    Tk_SizeOfImage(framePtr->tkImage, &iw, &ih);
+    /* 
+     * Size of cavity is width/height of film strip.
+     *
+     *  -width no -height no.   Size of frame is image width/height.
+     *  -width no -height yes.  Height of frame is reqHeight, width is scaled.
+     *  -width yes -height no.  Width of frame is reqWidth, height is scaled.
+     *  -width yes -height yes. Width is reqWidth height is reqHeight (maxpect).
+     *  -maxframewidth overrides computed width.
+     *  -maxframeheight overrides computed height.
+     */
+    cw = Tk_Width(filmPtr->tkwin);
+    if (cw < 2) {
+        cw = Tk_ReqWidth(filmPtr->tkwin);
+    }
+    if ((filmPtr->maxFrameWidth > 0) && (cw > filmPtr->maxFrameWidth)) {
+        cw = filmPtr->maxFrameWidth;
+    }
+    ch = Tk_Height(filmPtr->tkwin);
+    if (ch < 2) {
+        ch = Tk_ReqHeight(filmPtr->tkwin);
+    }
+    if ((filmPtr->maxFrameHeight > 0) && (ch > filmPtr->maxFrameHeight)) {
+        ch = filmPtr->maxFrameHeight;
+    }
+
+    cw -= 2 * framePtr->borderWidth;
+    ch -= 2 * framePtr->borderWidth;
+    xs = cw / (double)iw;
+    ys = ch / (double)ih;
+    s = MIN(xs, ys);
+    w = iw * s;
+    h = ih * s;
+    framePtr->width = w;
+    framePtr->height = h;
+}
+
+
+static void
+GetRequestedSizeForWindow(Filmstrip *filmPtr, Frame *framePtr)
 {
     int w, h;
 
-#if TRACE
-    fprintf(stderr, "GetHorizontalFrameGeometry(%s)\n", framePtr->name);
-#endif
-    if (filmPtr->relHeight > 0.0) {
-        h = (int)(Tk_Height(filmPtr->tkwin) * filmPtr->relHeight);
-    } else {
-        h = GetReqHeight(framePtr) + PADDING(framePtr->padY) +
-            2 * framePtr->borderWidth;
-    }
-    if (filmPtr->relWidth > 0.0) {
-        w = (int)(Tk_Width(filmPtr->tkwin) * filmPtr->relWidth);
-    } else {
-        w = GetReqWidth(framePtr) + PADDING(framePtr->padX) +
-            2 * framePtr->borderWidth;
-        if (framePtr->flags & SHOW_GRIP) {
-            w += filmPtr->gripSize;     /* Add the size of the grip from
-                                         * the maximum window size. */
+    
+    w = GetReqWidth(framePtr);
+    h = GetReqHeight(framePtr);
+
+    if ((Tk_Height(filmPtr->tkwin) > 1) && (Tk_Width(filmPtr->tkwin) > 1)) {
+        double s;
+
+        if (ISHORIZ(filmPtr)) {
+            h = Tk_Height(filmPtr->tkwin)  - 2 * framePtr->borderWidth;
+            s = h / (double)Tk_ReqHeight(framePtr->tkwin);
+            w = w * s;
+        } else {
+            w = Tk_Width(filmPtr->tkwin)  - 2 * framePtr->borderWidth;
+            s = w / (double)Tk_ReqWidth(framePtr->tkwin);
+            h = h * s;
         }
+        if (filmPtr->relHeight > 0.0) {
+            h = (int)(Tk_Height(filmPtr->tkwin) * filmPtr->relHeight) -
+                2 * framePtr->borderWidth;
+        }
+        if (filmPtr->relWidth > 0.0) {
+            w = (int)(Tk_Width(filmPtr->tkwin) * filmPtr->relWidth) -
+                2 * framePtr->borderWidth;
+        }
+                
     }
+    framePtr->width = w;
     framePtr->height = h;
-    framePtr->width  = w;
 #if TRACE
-    fprintf(stderr, "GetHorizontalFrameGeometry: w=%d h=%d\n",
+    fprintf(stderr, "GetFrameGeometryForWindow: tkw=%d tkh=%d fw=%d fh=%d\n",
+            Tk_Width(filmPtr->tkwin), Tk_Height(filmPtr->tkwin),
             framePtr->width, framePtr->height);
 #endif
 }
 
 static void
-GetVerticalFrameGeometry(Filmstrip *filmPtr, Frame *framePtr)
+ResizeImage(Filmstrip *filmPtr, Frame *framePtr)
 {
-    int w, h;
+    int w, h, iw, ih, dw, dh;
 
-#if TRACE
-    fprintf(stderr, "GetVerticalFrameGeometry(%s)\n", framePtr->name);
-#endif
-    if (filmPtr->relWidth > 0.0) {
-        w = (int)(Tk_Width(filmPtr->tkwin) * filmPtr->relWidth);
+    w = framePtr->width;
+    h = framePtr->height;
+    iw = Blt_Picture_Width(framePtr->srcPict);
+    ih = Blt_Picture_Height(framePtr->srcPict);
+    if (framePtr->dstPict != NULL) {
+        dw = Blt_Picture_Width(framePtr->dstPict);
+        dh = Blt_Picture_Height(framePtr->dstPict);
     } else {
-        w = GetReqWidth(framePtr) + PADDING(framePtr->padX) +
-            2 * framePtr->borderWidth;
+        dw = dh = 0;
     }
-    if (filmPtr->relHeight > 0.0) {
-        h = (int)(Tk_Height(filmPtr->tkwin) * filmPtr->relHeight);
-    } else {
-        h = GetReqHeight(framePtr)  + PADDING(framePtr->padY) +
-            2 * framePtr->borderWidth;
-        if (framePtr->flags & SHOW_GRIP) {
-            h += filmPtr->gripSize;     /* Add the size of the grip from
-                                         * the maximum window size. */
+    if ((w != dw) || (h != dh)) {
+        Blt_ResampleFilter vFilter, hFilter;
+        Blt_Picture dstPict;
+
+        hFilter = (w > iw) ? bltMitchellFilter : bltBoxFilter;
+        vFilter = (h > ih) ? bltMitchellFilter : bltBoxFilter;
+        dstPict = Blt_CreatePicture(w, h);
+        Blt_ResamplePicture(dstPict, framePtr->srcPict, hFilter, vFilter);
+        if (framePtr->dstPict != NULL) {
+            Blt_FreePicture(framePtr->dstPict);
         }
+        framePtr->dstPict = dstPict;
     }
-    framePtr->width  = w;
-    framePtr->height = h;
-#if TRACE
-    fprintf(stderr, "GetVerticalFrameGeometry: w=%d h=%d\n",
-            framePtr->width, framePtr->height);
-#endif
 }
+
 
 static void
 ComputeVerticalScroll(Filmstrip *filmPtr, Frame *framePtr)
@@ -2442,37 +2533,25 @@ ComputeVerticalScroll(Filmstrip *filmPtr, Frame *framePtr)
         }
     }
 }
+
 static void
 ComputeHorizontalScroll(Filmstrip *filmPtr, Frame *framePtr)
 {
-    int x1, x2, w, margin;
+    int viewWidth;
     
-    w = VPORTWIDTH(filmPtr);
-    x1 = filmPtr->scrollOffset;
-    x2 = filmPtr->scrollOffset + w;
-    margin = 20;
-    
-    /* If the frame is partially obscured, scroll so that it's entirely in
-     * view. */
-    if (framePtr->worldX < x1) {
-        filmPtr->scrollTarget = framePtr->worldX - (w - framePtr->width)/2;
-        if ((framePtr->width + margin) < w) {
-            filmPtr->scrollTarget -= margin;
-        }
-    } else if ((framePtr->worldX + framePtr->width) >= x2) {
-        filmPtr->scrollTarget = framePtr->worldX - (w - framePtr->width)/2;
-        if ((framePtr->width + margin) < w) {
-            filmPtr->scrollTarget += margin;
-        }
-    }
+    viewWidth = Tk_Width(filmPtr->tkwin);
+    /* Put the frame in the middle of the widget. */
+    filmPtr->scrollTarget = framePtr->worldX -
+            (viewWidth - framePtr->worldWidth) / 2;
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * LayoutHorizontalFrames --
+ * ComputeGeometry --
  *
- *      Calculates the normal space requirements for frames.  
+ *      Calculates the space requirements for frames and the filmstrip.  
+ *      Sets requested geometry for filmstrip.
  *
  * Results:
  *      None.
@@ -2484,469 +2563,67 @@ ComputeHorizontalScroll(Filmstrip *filmPtr, Frame *framePtr)
  *---------------------------------------------------------------------------
  */
 static void
-LayoutHorizontalFrames(Filmstrip *filmPtr)
+ComputeGeometry(Filmstrip *filmPtr)
 {
-    int maxWidth, maxHeight, worldWidth;
-    Frame *framePtr;
-    int x;
-
-    maxWidth = maxHeight = 0;
-    worldWidth = 0;
-    ResetFrames(filmPtr);
-    for (framePtr = FirstFrame(filmPtr, 0); framePtr != NULL;
-         framePtr = NextFrame(framePtr, 0)) {
-        GetHorizontalFrameGeometry(filmPtr, framePtr);
-        framePtr->flags &= ~GRIP;
-        if (framePtr->flags & HIDDEN) {
-            UnmapFrameAndGrip(framePtr);
-            continue;
-        }
-        if ((NextFrame(framePtr, 0) != NULL) && (framePtr->flags & SHOW_GRIP)) {
-            worldWidth += filmPtr->gripSize;
-        }
-        if (maxHeight < framePtr->height) {
-            maxHeight = framePtr->height;
-        }
-        if (maxWidth < framePtr->width) {
-            maxWidth = framePtr->width;
-        }
-        worldWidth += framePtr->width;
-    }
-    x = 0;
-    for (framePtr = FirstFrame(filmPtr, HIDDEN); framePtr != NULL;
-         framePtr = NextFrame(framePtr, HIDDEN)) {
-        framePtr->worldX = x;
-        framePtr->worldY = 0;
-        x += framePtr->width;
-        if ((NextFrame(framePtr, 0) != NULL) && (framePtr->flags & SHOW_GRIP)) {
-            x += filmPtr->gripSize;
-        }
-    }
-    if ((filmPtr->relWidth > 0.0) && (filmPtr->currentPtr != NULL)) {
-        ComputeHorizontalScroll(filmPtr, filmPtr->currentPtr);
-        filmPtr->scrollOffset = filmPtr->scrollTarget;
-    }
-    filmPtr->worldHeight = maxHeight;
-    filmPtr->worldWidth = worldWidth;
-    filmPtr->normalWidth = worldWidth;
-    filmPtr->normalHeight = maxHeight;
-    filmPtr->flags &= ~LAYOUT_PENDING;
-    filmPtr->flags |= SCROLL_PENDING;
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * LayoutVerticalFrames --
- *
- *      Calculates the normal space requirements for frames.  
- *
- * Results:
- *      None.
- *
- * Side Effects:
- *      The sum of normal sizes set here will be used as the normal size
- *      for the container widget.
- *
- *---------------------------------------------------------------------------
- */
-static void
-LayoutVerticalFrames(Filmstrip *filmPtr)
-{
-    int maxWidth, maxHeight, worldHeight;
-    Frame *framePtr;
-    int y;
-
-#if TRACE
-    fprintf(stderr, "LayoutVerticalFrames\n");
-#endif
-    maxHeight = maxWidth = 0;
-    worldHeight = 0;
-    ResetFrames(filmPtr);
-    for (framePtr = FirstFrame(filmPtr, 0); framePtr != NULL;
-         framePtr = NextFrame(framePtr, 0)) {
-        GetVerticalFrameGeometry(filmPtr, framePtr);
-        framePtr->flags &= ~GRIP;
-        if (framePtr->flags & HIDDEN) {
-            UnmapFrameAndGrip(framePtr);
-            continue;
-        }
-        if ((NextFrame(framePtr, 0) != NULL) && (framePtr->flags & SHOW_GRIP)) {
-            framePtr->flags |= GRIP;
-        }
-        if (maxHeight < framePtr->height) {
-            maxHeight = framePtr->height;
-        }
-        if (maxWidth < framePtr->width) {
-            maxWidth = framePtr->width;
-        }
-        worldHeight += framePtr->height;
-    }
-    y = 0;
-    for (framePtr = FirstFrame(filmPtr, HIDDEN); framePtr != NULL;
-         framePtr = NextFrame(framePtr, HIDDEN)) {
-        framePtr->worldX = 0;
-        framePtr->worldY = y;
-        y += framePtr->height;
-        if ((NextFrame(framePtr, 0) != NULL) && (framePtr->flags & SHOW_GRIP)) {
-            y += filmPtr->gripSize;
-        }
-    }
-    if ((filmPtr->relHeight > 0.0) && (filmPtr->currentPtr != NULL)) {
-        ComputeVerticalScroll(filmPtr, filmPtr->currentPtr);
-        filmPtr->scrollOffset = filmPtr->scrollTarget;
-    }
-    filmPtr->normalHeight = filmPtr->worldHeight = worldHeight;
-    filmPtr->normalWidth  = filmPtr->worldWidth = maxWidth;
-    filmPtr->flags &= ~LAYOUT_PENDING;
-    filmPtr->flags |= SCROLL_PENDING;
-}
-
-static void
-DrawHorizontalFrame(Filmstrip *filmPtr, Frame *framePtr, Drawable drawable) 
-{
-    int reqWidth;
-    int cavityHeight;
-    int x, y, w, h;
-    Grip *gripPtr;
+    int maxWidth, maxHeight, worldWidth, worldHeight;
+    Frame *framePtr, *nextPtr;
     
-    if (framePtr->tkwin == NULL) {
-        return;
-    }
-    if ((framePtr->width == 0) || (framePtr->height == 0)) {
-        return;
-    }
-    x = SCREEN(filmPtr, framePtr->worldX);
-    y = 0;
-    /* Unmap any widget that isn't viewable in the the widget. */
-    if (((x > Tk_Width(filmPtr->tkwin)) || ((x + framePtr->width + filmPtr->gripSize) < 0))) {
-        UnmapFrameAndGrip(framePtr);
-        return;
-    }
-    if ((framePtr->relief != TK_RELIEF_FLAT) && (framePtr->borderWidth > 0)) {
-        Blt_Bg_DrawRectangle(filmPtr->tkwin, drawable, filmPtr->bg, 
-                             x, y, framePtr->width, framePtr->height,
-                             framePtr->borderWidth, framePtr->relief);
-    }
-    x += framePtr->padX.side1 + framePtr->borderWidth;
-    y = framePtr->padY.side1 + framePtr->borderWidth;
-
-    /* If the frame height is taller that the filmstrip widget or if -fill
-     * y is set, resize the height of the child to be the height of the
-     * filmstrip. */
-    cavityHeight = Tk_Height(filmPtr->tkwin);
-    if ((framePtr->height > cavityHeight) || (framePtr->fill & FILL_Y)) {
-        h = cavityHeight;
-    } else {
-        h = framePtr->height;
-    }
-    h -= PADDING(framePtr->padY) + 2 * framePtr->borderWidth;
-    cavityHeight -= PADDING(framePtr->padY) + 2 * framePtr->borderWidth;
-    
-    reqWidth = Tk_ReqWidth(framePtr->tkwin);
-    if ((reqWidth < framePtr->width) && ((framePtr->fill & FILL_X) == 0)) {
-        w = reqWidth;
-    } else {
-        w = framePtr->width;
-    }
-    w -= PADDING(framePtr->padX) + 2 * framePtr->borderWidth;
-
-    /* If the filmstrip area is bigger than the set of frames inside of it,
-     * adjust the starting x position according to the global anchor for
-     * the widget. */
-    if (Tk_Width(filmPtr->tkwin) > filmPtr->worldWidth) {
-        switch (filmPtr->anchor) {
-        case TK_ANCHOR_NW:
-        case TK_ANCHOR_SW:
-        case TK_ANCHOR_W: 
-            break;
-        case TK_ANCHOR_N: 
-        case TK_ANCHOR_CENTER:
-        case TK_ANCHOR_S: 
-            x += (Tk_Width(filmPtr->tkwin) - filmPtr->worldWidth) / 2;
-            break;
-        case TK_ANCHOR_E:
-        case TK_ANCHOR_SE:
-        case TK_ANCHOR_NE:
-            x += Tk_Width(filmPtr->tkwin) - filmPtr->worldWidth;
-            break;                      
-        }
-    }
-
-    /* If the widget is bigger than the frame, adjust the position of the
-     * child widget according to the anchor specified. The default is
-     * center.  */
-#ifdef notdef
-    cavityHeight = Tk_Height(filmPtr->tkwin) - PADDING(framePtr->padY) -
-        2 * framePtr->borderWidth;
-#endif
-    if (cavityHeight > h) {
-        switch (framePtr->anchor) {
-        case TK_ANCHOR_N:
-        case TK_ANCHOR_NE:
-        case TK_ANCHOR_NW:
-            break;
-        case TK_ANCHOR_W: 
-        case TK_ANCHOR_CENTER:
-        case TK_ANCHOR_E:     
-            y += (cavityHeight - h) / 2;
-            break;
-        case TK_ANCHOR_S:     
-        case TK_ANCHOR_SE:    
-        case TK_ANCHOR_SW:    
-            y += cavityHeight - h;
-            break;                      
-        }
-    }
-    /*
-     * Resize and/or move the widget as necessary.
-     */
-    if ((x != Tk_X(framePtr->tkwin)) || 
-        (y != Tk_Y(framePtr->tkwin)) ||
-        (w != Tk_Width(framePtr->tkwin)) || 
-        (h != Tk_Height(framePtr->tkwin))) {
-        assert(w > 0 && h > 0);
-        Tk_MoveResizeWindow(framePtr->tkwin, x, y, w, h);
-    }
-    if (!Tk_IsMapped(framePtr->tkwin)) {
-        Tk_MapWindow(framePtr->tkwin);
-    }
-    gripPtr = &framePtr->grip;
-    if (framePtr->flags & SHOW_GRIP) {
-        y = 0;
-        x += w + framePtr->borderWidth + framePtr->padX.side1;
-        h = Tk_Height(filmPtr->tkwin);
-        w = filmPtr->gripSize; 
-        if ((x != Tk_X(gripPtr->tkwin)) || (y != Tk_Y(gripPtr->tkwin)) ||
-            (w != Tk_Width(gripPtr->tkwin)) ||
-            (h != Tk_Height(gripPtr->tkwin))) {
-            assert(w > 0 && h > 0);
-            Tk_MoveResizeWindow(gripPtr->tkwin, x, y, w, h);
-        }
-        if (!Tk_IsMapped(gripPtr->tkwin)) {
-            Tk_MapWindow(gripPtr->tkwin);
-        }
-        XRaiseWindow(filmPtr->display, Tk_WindowId(gripPtr->tkwin));
-    } else if (Tk_IsMapped(gripPtr->tkwin)) {
-        Tk_UnmapWindow(gripPtr->tkwin);
-    }
-}
-
-static void
-DrawVerticalFrame(Filmstrip *filmPtr, Frame *framePtr, Drawable drawable) 
-{
-    int reqHeight;
-    int cavityWidth;
-    int x, y, w, h;
-    Grip *gripPtr;
-
-    if (framePtr->tkwin == NULL) {
-        return;
-    }
-    if ((framePtr->width == 0) || (framePtr->height == 0)) {
-        return;
-    }
-    x = 0;
-    y = SCREEN(filmPtr, framePtr->worldY);
-
-    /* Unmap any widget that isn't viewable in the the widget. */
-    if (((y > Tk_Height(filmPtr->tkwin)) || ((y + framePtr->height + filmPtr->gripSize) < 0))) {
-        UnmapFrameAndGrip(framePtr);
-        return;
-    }
-    if ((framePtr->relief != TK_RELIEF_FLAT) && (framePtr->borderWidth > 0)) {
-        Blt_Bg_DrawRectangle(filmPtr->tkwin, drawable, filmPtr->bg, 
-                x, y, framePtr->width, framePtr->height,
-                framePtr->borderWidth, framePtr->relief);
-    }
-    x = framePtr->padX.side1 + framePtr->borderWidth;
-    y += framePtr->padY.side1 + framePtr->borderWidth;
-
-    /* If the frame width is wider that the filmstrip widget or if -fill
-     * x is set, resize the width of the child to be the width of the
-     * filmstrip. */
-    cavityWidth = Tk_Width(filmPtr->tkwin);
-    if ((framePtr->width > cavityWidth) || (framePtr->fill & FILL_X)) {
-        w = cavityWidth;
-    } else {
-        w = framePtr->width;
-    }
-    w -= PADDING(framePtr->padX) + 2 * framePtr->borderWidth;
-    cavityWidth -= PADDING(framePtr->padX) + 2 * framePtr->borderWidth;
-
-    reqHeight = Tk_ReqHeight(framePtr->tkwin);
-    if ((reqHeight < framePtr->height) && ((framePtr->fill & FILL_Y) == 0)) {
-        h = reqHeight;
-    } else {
-        h = framePtr->height;
-    }
-    h -= PADDING(framePtr->padY) + 2 * framePtr->borderWidth;
-
-    /* If the filmstrip area is taller than the set of frames inside of it,
-     * adjust the starting y position according to the global anchor for
-     * the widget. */
-    fprintf(stderr, "h=%d wh=%d fh=%d\n",
-            Tk_Height(filmPtr->tkwin), filmPtr->worldHeight, framePtr->height);
-    if (Tk_Height(filmPtr->tkwin) > filmPtr->worldHeight) {
-        switch (filmPtr->anchor) {
-        case TK_ANCHOR_NW:              /* Upper left corner */
-        case TK_ANCHOR_SW:              /* Lower left corner */
-        case TK_ANCHOR_W:               /* Left center */
-            break;
-        case TK_ANCHOR_N:               /* Top center */
-        case TK_ANCHOR_CENTER:          /* Centered */
-        case TK_ANCHOR_S:               /* Bottom center */
-            y += (Tk_Height(filmPtr->tkwin) - filmPtr->worldHeight) / 2;
-            break;
-        case TK_ANCHOR_E:               /* Right center */
-        case TK_ANCHOR_SE:              /* Lower right corner */
-        case TK_ANCHOR_NE:              /* Upper right corner */
-            y += Tk_Height(filmPtr->tkwin) - filmPtr->worldHeight;
-            break;                      
-        }
-    }
-
-    /* If the widget is bigger than the frame, adjust the position of the
-     * child widget according to the anchor specified. The default is
-     * center.  */
-    cavityWidth = Tk_Width(filmPtr->tkwin) - PADDING(framePtr->padX) -
-        2 * framePtr->borderWidth;
-    if (cavityWidth > w) {
-        switch (framePtr->anchor) {
-        case TK_ANCHOR_N:
-        case TK_ANCHOR_NE:
-        case TK_ANCHOR_NW:
-            break;
-        case TK_ANCHOR_W: 
-        case TK_ANCHOR_CENTER:
-        case TK_ANCHOR_E:     
-            x += (cavityWidth - w) / 2;
-            break;
-        case TK_ANCHOR_S:     
-        case TK_ANCHOR_SE:    
-        case TK_ANCHOR_SW:    
-            x += cavityWidth - w;
-            break;                      
-        }
-    }
-    /*
-     * Resize and/or move the widget as necessary.
-     */
-    if ((x != Tk_X(framePtr->tkwin)) || 
-        (y != Tk_Y(framePtr->tkwin)) ||
-        (w != Tk_Width(framePtr->tkwin)) || 
-        (h != Tk_Height(framePtr->tkwin))) {
-        assert(w > 0 && h > 0);
-        Tk_MoveResizeWindow(framePtr->tkwin, x, y, w, h);
-    }
-    if (!Tk_IsMapped(framePtr->tkwin)) {
-        Tk_MapWindow(framePtr->tkwin);
-    }
-    gripPtr = &framePtr->grip;
-    if (framePtr->flags & SHOW_GRIP) {
-        x = 0;
-        y += h + framePtr->borderWidth + framePtr->padY.side1;
-        w = Tk_Width(filmPtr->tkwin);
-        h = filmPtr->gripSize; 
-        if ((x != Tk_X(gripPtr->tkwin)) || (y != Tk_Y(gripPtr->tkwin)) ||
-            (w != Tk_Width(gripPtr->tkwin)) ||
-            (h != Tk_Height(gripPtr->tkwin))) {
-            assert(w > 0 && h > 0);
-            Tk_MoveResizeWindow(gripPtr->tkwin, x, y, w, h);
-        }
-        if (!Tk_IsMapped(gripPtr->tkwin)) {
-            Tk_MapWindow(gripPtr->tkwin);
-        }
-        XRaiseWindow(filmPtr->display, Tk_WindowId(gripPtr->tkwin));
-    } else if (Tk_IsMapped(gripPtr->tkwin)) {
-        Tk_UnmapWindow(gripPtr->tkwin);
-    }
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * DisplayVerticalFrames --
- *
- *
- * Results:
- *      None.
- *
- * Side Effects:
- *      The widgets in the filmstrip are possibly resized and redrawn.
- *
- *---------------------------------------------------------------------------
- */
-static void
-DisplayVerticalFrames(Filmstrip *filmPtr, Drawable drawable)
-{
-    Frame *framePtr;
-
-    /*
-     * If the filmstrip has no children anymore, then don't do anything at
-     * all: just leave the container widget's size as-is.
-     */
-    if (filmPtr->anchorPtr == NULL) {
-        framePtr = FirstFrame(filmPtr, HIDDEN);
-        filmPtr->anchorPtr = &framePtr->grip;
-    }
-    if (filmPtr->flags & LAYOUT_PENDING) {
-        LayoutVerticalFrames(filmPtr);
-    }
-    for (framePtr = FirstFrame(filmPtr, HIDDEN); framePtr != NULL; 
-         framePtr = NextFrame(framePtr, HIDDEN)) {
-        DrawVerticalFrame(filmPtr, framePtr, drawable);
-    }
-}
-
-/*
- *---------------------------------------------------------------------------
- *
- * DisplayHorizontalFrames --
- *
- *
- * Results:
- *      None.
- *
- * Side Effects:
- *      The widgets in the filmstrip are possibly resized and redrawn.
- *
- *---------------------------------------------------------------------------
- */
-static void
-DisplayHorizontalFrames(Filmstrip *filmPtr, Drawable drawable)
-{
-    Frame *framePtr;
-
-    /*
-     * If the filmstrip has no children anymore, then don't do anything at
-     * all: just leave the container widget's size as-is.
-     */
-    if (filmPtr->anchorPtr == NULL) {
-        framePtr = FirstFrame(filmPtr, HIDDEN);
-        filmPtr->anchorPtr = &framePtr->grip;
-    }
-    if (filmPtr->flags & LAYOUT_PENDING) {
-        LayoutHorizontalFrames(filmPtr);
-    }
-    for (framePtr = FirstFrame(filmPtr, HIDDEN); framePtr != NULL; 
-         framePtr = NextFrame(framePtr, HIDDEN)) {
-        DrawHorizontalFrame(filmPtr, framePtr, drawable);
-    }
-}
-
-static void
-ComputeGeometry(Filmstrip *filmPtr) 
-{
 #if TRACE
     fprintf(stderr, "ComputeGeometry\n");
 #endif
-    if (filmPtr->flags & VERTICAL) {
-        LayoutVerticalFrames(filmPtr);
-    } else {
-        LayoutHorizontalFrames(filmPtr);
+    filmPtr->flags &= ~GEOMETRY;
+    ResetFrames(filmPtr);
+
+    maxWidth = maxHeight = 0;
+    worldHeight = worldWidth = 0;
+    for (framePtr = FirstFrame(filmPtr, 0); framePtr != NULL;
+         framePtr = nextPtr) {
+        int w, h;
+        int xPad, yPad;
+
+        nextPtr = NextFrame(framePtr, 0);
+        xPad = 2 * framePtr->borderWidth;
+        yPad = 2 * framePtr->borderWidth;
+        if (framePtr->tkImage != NULL) {
+            GetRequestedSizeForImage(filmPtr, framePtr);
+        } else if (framePtr->tkwin != NULL) {
+            GetRequestedSizeForWindow(filmPtr, framePtr);
+        }            
+        if (framePtr->flags & HIDDEN) {
+            UnmapFrame(framePtr);
+            continue;
+        }
+        w = framePtr->width + xPad;
+        h = framePtr->height + yPad;
+        framePtr->flags &= ~SPACING;
+        if ((nextPtr != NULL) && (filmPtr->flags & SHOW_GRIP)) {
+            framePtr->flags |= SPACING;
+            if (ISHORIZ(filmPtr)) {
+                w += filmPtr->spacingSize;
+            }  else {
+                h += filmPtr->spacingSize;
+            }
+        }
+        if (maxHeight < h) {
+            maxHeight = h;
+        }
+        if (maxWidth < w) {
+            maxWidth = w;
+        }
+        if (ISHORIZ(filmPtr)) {
+            worldWidth += w;
+        } else {
+            worldHeight += h;
+        }            
     }
-    filmPtr->flags &= ~LAYOUT_PENDING;
+    if (ISHORIZ(filmPtr)) {
+        filmPtr->normalHeight = filmPtr->worldHeight = maxHeight;
+        filmPtr->normalWidth = filmPtr->worldWidth = worldWidth;
+    } else {
+        filmPtr->normalHeight = filmPtr->worldHeight = worldHeight;
+        filmPtr->worldWidth = filmPtr->normalWidth = maxWidth;
+    }
+
     /* Override computed layout with requested width/height */
     if (filmPtr->reqWidth > 0) {
         filmPtr->normalWidth = filmPtr->reqWidth;
@@ -2954,16 +2631,444 @@ ComputeGeometry(Filmstrip *filmPtr)
     if (filmPtr->reqHeight > 0) {
         filmPtr->normalHeight = filmPtr->reqHeight;
     }
+
 #if TRACE
-    fprintf(stderr, "ComputeGeometry: rw=%d rh=%d urw=%d urh=%d nw=%d nh=%d\n",
+    fprintf(stderr, "ComputeGeometry: tkreqw=%d tkreqh=%d rw=%d rh=%d nw=%d nh=%d tkw=%d tkh=%d\n",
             Tk_ReqWidth(filmPtr->tkwin), Tk_ReqHeight(filmPtr->tkwin),
             filmPtr->reqWidth, filmPtr->reqHeight,
-            filmPtr->normalWidth, filmPtr->normalHeight);
+            filmPtr->normalWidth, filmPtr->normalHeight,
+            Tk_Width(filmPtr->tkwin), Tk_Height(filmPtr->tkwin));
 #endif
+
+    filmPtr->flags |= LAYOUT | VISIBLE;
     if ((filmPtr->normalWidth != Tk_ReqWidth(filmPtr->tkwin)) ||
         (filmPtr->normalHeight != Tk_ReqHeight(filmPtr->tkwin))) {
         Tk_GeometryRequest(filmPtr->tkwin, filmPtr->normalWidth,
                            filmPtr->normalHeight);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * LayoutFrames --
+ *
+ *      Calculates the normal space requirements for frames.  
+ *
+ * Results:
+ *      None.
+ *
+ * Side Effects:
+ *      The sum of normal sizes set here will be used as the normal size
+ *      for the container widget.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+LayoutFrames(Filmstrip *filmPtr)
+{
+    Frame *framePtr, *nextPtr;
+    int x, y;
+
+    filmPtr->flags &= ~LAYOUT;
+    x = y = 0;
+    for (framePtr = FirstFrame(filmPtr, 0); framePtr != NULL;
+         framePtr = nextPtr) {
+        int ch, cw;
+        int w, h;
+        int xPad, yPad;
+        
+        nextPtr = NextFrame(framePtr, 0);
+        if (framePtr->flags & HIDDEN) {
+            UnmapFrame(framePtr);
+            continue;
+        }
+        framePtr->worldWidth = framePtr->width + 2 * framePtr->borderWidth;
+        framePtr->worldHeight = framePtr->height + 2 * framePtr->borderWidth;
+        if ((nextPtr != NULL) && (filmPtr->flags & SHOW_GRIP)) {
+            if (ISHORIZ(filmPtr)) {
+                framePtr->worldWidth += filmPtr->spacingSize;
+            } else {
+                framePtr->worldHeight += filmPtr->spacingSize;
+            }
+        }
+        xPad = 2 * framePtr->borderWidth;
+        yPad = 2 * framePtr->borderWidth;
+        if (ISHORIZ(filmPtr)) {
+            framePtr->worldX = x;
+            framePtr->worldY = 0;
+            x += framePtr->worldWidth;
+            ch = Tk_Height(filmPtr->tkwin) - yPad;
+            if (ch > framePtr->height) {
+                switch (framePtr->anchor) {
+                case TK_ANCHOR_N:
+                case TK_ANCHOR_NE:
+                case TK_ANCHOR_NW:
+                    framePtr->worldY = 0;
+                    break;
+                case TK_ANCHOR_W: 
+                case TK_ANCHOR_CENTER:
+                case TK_ANCHOR_E:     
+                    h = framePtr->worldHeight;
+                    framePtr->worldY = (Tk_Height(filmPtr->tkwin) - h) / 2;
+                    break;
+                case TK_ANCHOR_S:     
+                case TK_ANCHOR_SE:    
+                case TK_ANCHOR_SW:    
+                    framePtr->worldY = Tk_Height(filmPtr->tkwin) -
+                        framePtr->worldHeight;
+                    break;                      
+                }
+            }
+        }  else {
+            framePtr->worldX = 0;
+            framePtr->worldY = y;
+            y += framePtr->worldHeight;
+            cw = Tk_Width(filmPtr->tkwin) - xPad;
+            if (cw > framePtr->width) {
+                switch (framePtr->anchor) {
+                case TK_ANCHOR_N:
+                case TK_ANCHOR_NE:
+                case TK_ANCHOR_NW:
+                    framePtr->worldX = 0;
+                    break;
+                case TK_ANCHOR_W: 
+                case TK_ANCHOR_CENTER:
+                case TK_ANCHOR_E:     
+                    w = framePtr->worldWidth;
+                    framePtr->worldX = (Tk_Width(filmPtr->tkwin) - w) / 2;
+                    break;
+                case TK_ANCHOR_S:     
+                case TK_ANCHOR_SE:    
+                case TK_ANCHOR_SW:    
+                    framePtr->worldX = Tk_Width(filmPtr->tkwin) -
+                        framePtr->worldWidth;
+                    break;                      
+                }
+            }
+        }
+#if TRACE
+        fprintf(stderr, "setworld: frame=%s %d,%d %dx%d\n",
+                framePtr->name, framePtr->worldX, framePtr->worldY,
+                framePtr->width + xPad, framePtr->height + yPad);
+#endif
+    }
+    if (ISHORIZ(filmPtr)) {
+        if ((filmPtr->relWidth > 0.0) && (filmPtr->currentPtr != NULL)) {
+            ComputeHorizontalScroll(filmPtr, filmPtr->currentPtr);
+            filmPtr->scrollOffset = filmPtr->scrollTarget;
+        }
+    } else {
+        if ((filmPtr->relHeight > 0.0) && (filmPtr->currentPtr != NULL)) {
+            ComputeVerticalScroll(filmPtr, filmPtr->currentPtr);
+            filmPtr->scrollOffset = filmPtr->scrollTarget;
+        }
+    }
+    filmPtr->flags &= ~LAYOUT;
+    filmPtr->flags |= SCROLL_PENDING | VISIBLE;
+}
+
+/*
+ * DrawSpacing --
+ *
+ *              |spacingThickness|
+ *                         x     
+ * spacingThickness is odd.
+ */
+static void
+DrawSpacing(Filmstrip *filmPtr, Frame *framePtr, Tk_Window tkwin,
+           Drawable drawable,  int x, int y, int w, int h)
+{
+    Blt_Bg bg;
+
+#ifdef notdef
+    fprintf(stderr, "DrawSpacing %s x=%d y=%d w=%d h=%d\n",
+            framePtr->name, x, y, w, h);
+#endif
+    framePtr->flags &= ~REDRAW_PENDING;
+    if (filmPtr->activeSpacingPtr == framePtr) {
+        bg = filmPtr->activeSpacingBg;
+    } else {
+        bg = filmPtr->bg;
+    }
+    if ((w > 0) && (h > 0)) {
+        Blt_Bg_FillRectangle(tkwin, drawable, filmPtr->bg, x, y, w, h, 0,
+                             TK_RELIEF_FLAT);
+    }
+    if (filmPtr->activeSpacingPtr == framePtr) {
+        if (filmPtr->flags & GRIP_ACTIVE) {
+            bg = filmPtr->activeGripBg;
+        } else {
+            bg =  filmPtr->gripBg;
+        }
+        if (ISHORIZ(filmPtr)) {
+            y += (h - filmPtr->gripLength) / 2;
+            h = filmPtr->gripLength;
+        } else {
+            x += (w - filmPtr->gripLength) / 2;
+            w = filmPtr->gripLength;
+        }
+        if ((w > 0) && (h > 0)) {
+            Blt_Bg_FillRectangle(tkwin, drawable, bg, x, y, w, h,
+                filmPtr->gripBorderWidth, filmPtr->gripRelief);
+        }
+    }
+}
+
+static void
+DrawHorizontalFrame(Filmstrip *filmPtr, Frame *framePtr, Drawable drawable) 
+{
+    int x, y, w, h;
+    
+    if ((framePtr->tkImage == NULL) && (framePtr->tkwin == NULL)) {
+        return;
+    }
+    if ((framePtr->worldWidth <= 0) || (framePtr->worldHeight <= 0)) {
+        return;
+    }
+    y = framePtr->worldY;
+    x = SCREEN(filmPtr, framePtr->worldX);
+    if (((x > Tk_Width(filmPtr->tkwin)) || ((x + framePtr->worldWidth) < 0))) {
+        UnmapFrame(framePtr);
+#if TRACE
+        fprintf(stderr, "not on screen x=%d wx=%d so=%d\n", x, framePtr->worldX,
+               filmPtr->scrollOffset);
+#endif
+        return;
+    }
+    {
+        int by, bw, bh;
+        Blt_Bg bg;
+        int relief;
+        
+        bh = framePtr->height + 2 * framePtr->borderWidth;
+        bw = framePtr->width + 2 * framePtr->borderWidth;
+        if (filmPtr->activePtr == framePtr) {
+            bg = framePtr->activeBg;
+            relief = framePtr->activeRelief;
+        } else {
+            bg = framePtr->normalBg;
+            relief = framePtr->relief;
+        }
+        if (framePtr->fill & FILL_Y) {
+            bh = Tk_Height(filmPtr->tkwin);
+            by = 0;
+        } else {
+            by = y;                     /* screen location of frame. */
+        }
+        Blt_Bg_FillRectangle(filmPtr->tkwin, drawable, bg, x, by, bw, bh,
+                             framePtr->borderWidth, relief);
+    }
+
+    if (framePtr->tkwin != NULL) {
+        int cavityHeight;
+        
+        cavityHeight = Tk_Height(filmPtr->tkwin) - 2 * framePtr->borderWidth;
+        /* Never fill x on horizontal width is always frame width. */
+        if ((cavityHeight < framePtr->height) || (framePtr->fill & FILL_Y)) {
+            h = cavityHeight;
+            y = 0;
+        } else {
+            h = framePtr->height;
+        }
+        w = framePtr->width;
+        /* If the filmstrip area is bigger than the set of frames inside of
+         * it, adjust the starting x position according to the global
+         * anchor for the widget. */
+        if (Tk_Width(filmPtr->tkwin) > filmPtr->worldWidth) {
+            switch (filmPtr->anchor) {
+            case TK_ANCHOR_NW:
+            case TK_ANCHOR_SW:
+            case TK_ANCHOR_W: 
+                break;
+            case TK_ANCHOR_N: 
+            case TK_ANCHOR_CENTER:
+            case TK_ANCHOR_S: 
+                x += (Tk_Width(filmPtr->tkwin) - filmPtr->worldWidth) / 2;
+                break;
+            case TK_ANCHOR_E:
+            case TK_ANCHOR_SE:
+            case TK_ANCHOR_NE:
+                x += Tk_Width(filmPtr->tkwin) - filmPtr->worldWidth;
+                break;                      
+            }
+        }
+    }
+    /*
+     * Resize and/or move the widget as necessary.
+     */
+    if (framePtr->tkImage != NULL) {
+        Blt_PaintPicture(filmPtr->painter, drawable, framePtr->dstPict,
+                         0, 0, Blt_Picture_Width(framePtr->dstPict),
+                         Blt_Picture_Height(framePtr->dstPict),
+                         x + framePtr->borderWidth, y + framePtr->borderWidth);
+    } else if (framePtr->tkwin != NULL) {
+        /*
+         * Resize and/or move the widget as necessary.
+         */
+        if (((x + framePtr->borderWidth) != Tk_X(framePtr->tkwin)) || 
+            ((y + framePtr->borderWidth) != Tk_Y(framePtr->tkwin)) ||
+            (w != Tk_Width(framePtr->tkwin)) || 
+            (h != Tk_Height(framePtr->tkwin))) {
+            assert(w > 0 && h > 0);
+            Tk_MoveResizeWindow(framePtr->tkwin, x + framePtr->borderWidth,
+                                y + framePtr->borderWidth, w, h);
+        }
+        if (!Tk_IsMapped(framePtr->tkwin)) {
+            Tk_MapWindow(framePtr->tkwin);
+        }
+    }
+    if (framePtr->flags & SPACING) {
+        w = filmPtr->spacingSize;
+        h = Tk_Height(filmPtr->tkwin);
+        x += framePtr->worldWidth - filmPtr->spacingSize;
+        DrawSpacing(filmPtr, framePtr, filmPtr->tkwin, drawable, x, 0, w, h);
+    } 
+}
+
+static void
+DrawVerticalFrame(Filmstrip *filmPtr, Frame *framePtr, Drawable drawable) 
+{
+    int x, y, w, h;
+    
+    if ((framePtr->tkImage == NULL) && (framePtr->tkwin == NULL)) {
+        return;
+    }
+    if ((framePtr->worldWidth <= 0) || (framePtr->worldHeight <= 0)) {
+        return;
+    }
+    x = framePtr->worldX;
+    y = SCREEN(filmPtr, framePtr->worldY);
+    if (((y > Tk_Height(filmPtr->tkwin)) || ((y+framePtr->worldHeight) < 0))) {
+        UnmapFrame(framePtr);
+#if TRACE
+        fprintf(stderr, "not on screen y=%d wy=%d so=%d\n", y, framePtr->worldY,
+                filmPtr->scrollOffset);
+#endif
+        return;
+    }
+    {
+        int bx, bw, bh;
+        Blt_Bg bg;
+        int relief;
+        
+        bh = framePtr->height + 2 * framePtr->borderWidth;
+        bw = framePtr->width + 2 * framePtr->borderWidth;
+        if (filmPtr->activePtr == framePtr) {
+            bg = framePtr->activeBg;
+            relief = framePtr->activeRelief;
+        } else {
+            bg = framePtr->normalBg;
+            relief = framePtr->relief;
+        }
+        if (framePtr->fill & FILL_X) {
+            bw = Tk_Width(filmPtr->tkwin);
+            bx = 0;
+        } else {
+            bx = x;                     /* screen location of frame. */
+        }
+        Blt_Bg_FillRectangle(filmPtr->tkwin, drawable, bg, bx, y, bw, bh,
+                             framePtr->borderWidth, relief);
+    }
+    if (framePtr->tkwin != NULL) {
+        int cavityWidth;
+        
+        cavityWidth = Tk_Width(filmPtr->tkwin) - 2 * framePtr->borderWidth;
+        /* Never fill x on horizontal width is always frame width. */
+        if ((cavityWidth < framePtr->width) || (framePtr->fill & FILL_Y)) {
+            w = cavityWidth;
+            x = 0;
+        } else {
+            w = framePtr->width;
+        }
+        h = framePtr->height;
+        /* If the filmstrip area is bigger than the set of frames inside of
+         * it, adjust the starting x position according to the global
+         * anchor for the widget. */
+        if (Tk_Height(filmPtr->tkwin) > filmPtr->worldHeight) {
+            switch (filmPtr->anchor) {
+            case TK_ANCHOR_NW:
+            case TK_ANCHOR_SW:
+            case TK_ANCHOR_W: 
+                break;
+            case TK_ANCHOR_N: 
+            case TK_ANCHOR_CENTER:
+            case TK_ANCHOR_S: 
+                y += (Tk_Height(filmPtr->tkwin) - filmPtr->worldHeight) / 2;
+                break;
+            case TK_ANCHOR_E:
+            case TK_ANCHOR_SE:
+            case TK_ANCHOR_NE:
+                y += Tk_Height(filmPtr->tkwin) - filmPtr->worldHeight;
+                break;                      
+            }
+        }
+    }
+    /*
+     * Resize and/or move the widget as necessary.
+     */
+    if (framePtr->tkImage != NULL) {
+        Blt_PaintPicture(filmPtr->painter, drawable, framePtr->dstPict,
+                         0, 0, Blt_Picture_Width(framePtr->dstPict),
+                         Blt_Picture_Height(framePtr->dstPict),
+                         x + framePtr->borderWidth, y + framePtr->borderWidth);
+    } else if (framePtr->tkwin != NULL) {
+        /*
+         * Resize and/or move the widget as necessary.
+         */
+        if (((x + framePtr->borderWidth) != Tk_X(framePtr->tkwin)) || 
+            ((y + framePtr->borderWidth) != Tk_Y(framePtr->tkwin)) ||
+            (w != Tk_Width(framePtr->tkwin)) ||
+            (h != Tk_Height(framePtr->tkwin))) {
+            assert(w > 0 && h > 0);
+            Tk_MoveResizeWindow(framePtr->tkwin, x + framePtr->borderWidth,
+                                y + framePtr->borderWidth, w, h);
+        }
+        if (!Tk_IsMapped(framePtr->tkwin)) {
+            Tk_MapWindow(framePtr->tkwin);
+        }
+    }
+    if (framePtr->flags & SPACING) {
+        h = filmPtr->spacingSize;
+        w = Tk_Width(filmPtr->tkwin);
+        y += framePtr->worldHeight - filmPtr->spacingSize;
+        DrawSpacing(filmPtr, framePtr, filmPtr->tkwin, drawable, 0, y, w, h);
+    } 
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * DrawFrames --
+ *
+ *
+ * Results:
+ *      None.
+ *
+ * Side Effects:
+ *      The widgets in the filmstrip are possibly resized and redrawn.
+ *
+ *---------------------------------------------------------------------------
+ */
+static void
+DrawFrames(Filmstrip *filmPtr, Drawable drawable)
+{
+    Frame *framePtr;
+
+    /*
+     * If the filmstrip has no children anymore, then don't do anything at
+     * all: just leave the container widget's size as-is.
+     */
+    for (framePtr = filmPtr->firstPtr; framePtr != NULL; 
+         framePtr = NextFrame(framePtr, HIDDEN)) {
+        if (ISHORIZ(filmPtr)) {
+            DrawHorizontalFrame(filmPtr, framePtr, drawable);
+        } else {
+            DrawVerticalFrame(filmPtr, framePtr, drawable);
+        }                
+        if (framePtr == filmPtr->lastPtr) {
+            break;
+        }
     }
 }
 
@@ -2974,7 +3079,9 @@ ConfigureFilmstrip(Filmstrip *filmPtr)
     XGCValues gcValues;
     unsigned long gcMask;
 
-    filmPtr->gripSize = filmPtr->gripThickness + PADDING(filmPtr->gripPad);
+    filmPtr->painter = Blt_GetPainter(filmPtr->tkwin, 1.0);
+    filmPtr->spacingSize = filmPtr->spacingThickness +
+        2 * filmPtr->gripBorderWidth;
     gcMask = 0;
     newGC = Tk_GetGC(filmPtr->tkwin, gcMask, &gcValues);
     if (filmPtr->gc != NULL) {
@@ -2991,6 +3098,40 @@ AdjustGrip(Filmstrip *filmPtr, int delta)
     EventuallyRedraw(filmPtr);
 }
 
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * ActivateOp --
+ *
+ *      Selects the tab to appear active.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+ActivateOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+           Tcl_Obj *const *objv)
+{
+    Frame *framePtr;
+    Filmstrip *filmPtr = clientData; 
+    const char *string;
+
+    string = Tcl_GetString(objv[2]);
+    if (string[0] == '\0') {
+        framePtr = NULL;
+    } else if (GetFrameFromObj(interp, filmPtr, objv[2], &framePtr) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if ((framePtr != NULL) && (framePtr->flags & (HIDDEN|DISABLED))) {
+        framePtr = NULL;
+    }
+    if (framePtr != filmPtr->activePtr) {
+        filmPtr->activePtr = framePtr;
+        EventuallyRedraw(filmPtr);
+    }
+    return TCL_OK;
+}
 
 /*
  *---------------------------------------------------------------------------
@@ -3014,7 +3155,6 @@ AddOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
     Filmstrip *filmPtr = clientData;
     Frame *framePtr;
     const char *name;
-    Grip *gripPtr;
 
     name = NULL;
     if (objc > 2) {
@@ -3035,16 +3175,50 @@ AddOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
     if (framePtr == NULL) {
         return TCL_ERROR;
     }
-    gripPtr = &framePtr->grip;
-    if (Blt_ConfigureWidgetFromObj(interp, gripPtr->tkwin, frameSpecs,
-                objc - 2, objv + 2, (char *)framePtr, 0) != TCL_OK) {
+    if (Blt_ConfigureComponentFromObj(interp, filmPtr->tkwin, "frame", 
+        "Frame", frameSpecs, objc-2, objv+2, (char *)framePtr, 0) != TCL_OK) {
         DestroyFrame(framePtr);
         return TCL_ERROR;
     }
-    filmPtr->flags |= LAYOUT_PENDING;
+    filmPtr->flags |= LAYOUT | VISIBLE | GEOMETRY;
     EventuallyRedraw(filmPtr);
     Tcl_SetStringObj(Tcl_GetObjResult(interp), framePtr->name, -1);
     return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * BindOp --
+ *
+ *        pathName bind tabName sequence command
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+BindOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+       Tcl_Obj *const *objv)
+{
+    FilmstripPart id;
+    Frame *framePtr;
+    Filmstrip *filmPtr = clientData; 
+    BindTag tag;
+
+    id = PICK_FRAME;                    /* Defaults to frame. */
+    /*
+     * Tabs are selected by name only.  All other strings are interpreted as
+     * a binding tag.
+     */
+    if ((GetFrameFromObj(NULL, filmPtr, objv[2], &framePtr) == TCL_OK) &&
+        (framePtr != NULL)) {
+        tag = MakeBindTag(filmPtr, framePtr, id);
+    } else {
+        /* Assume that this is a binding tag. */
+        tag = MakeStringBindTag(filmPtr, Tcl_GetString(objv[2]), id);
+    } 
+    return Blt_ConfigureBindingsFromObj(interp, filmPtr->bindTable, tag, 
+         objc - 3, objv + 3);
 }
 
 /*
@@ -3174,8 +3348,34 @@ ConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
     }
     ConfigureFilmstrip(filmPtr);
     /* Arrange for the layout to be computed at the next idle point. */
-    filmPtr->flags |= LAYOUT_PENDING;
+    filmPtr->flags |= LAYOUT | GEOMETRY | VISIBLE;
     EventuallyRedraw(filmPtr);
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * DectivateOp --
+ *
+ *      Makes all frames appear normal again.
+ *
+ *      pathName deactivate 
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+DeactivateOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+             Tcl_Obj *const *objv)
+{
+    Filmstrip *filmPtr = clientData; 
+
+    if (filmPtr->activePtr != NULL) {
+        filmPtr->activePtr = NULL;
+        EventuallyRedraw(filmPtr);
+    }
+    Blt_SetCurrentItem(filmPtr->bindTable, NULL, NULL);
     return TCL_OK;
 }
 
@@ -3201,15 +3401,18 @@ DeleteOp(ClientData clientData, Tcl_Interp *interp, int objc,
 {
     Filmstrip *filmPtr = clientData;
     FrameIterator iter;
-    Frame *framePtr;
+    Frame *framePtr, *nextPtr;
 
     if (GetFrameIterator(interp, filmPtr, objv[2], &iter) != TCL_OK) {
         return TCL_ERROR;
     }
     for (framePtr = FirstTaggedFrame(&iter); framePtr != NULL; 
-         framePtr = NextTaggedFrame(&iter)) {
-        Tcl_EventuallyFree(framePtr, FrameFreeProc);
+         framePtr = nextPtr) {
+        nextPtr = NextTaggedFrame(&iter);
+        DestroyFrame(framePtr);
     }
+    filmPtr->flags |= LAYOUT | VISIBLE | GEOMETRY;
+    EventuallyRedraw(filmPtr);
     return TCL_OK;
 }
 
@@ -3252,10 +3455,9 @@ ExistsOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  * GripActivateOp --
  *
- *      Changes the cursor and schedules to redraw the grip in its
- *      activate state (different relief, colors, etc).
+ *      Marks the grip as active and schedules to redraw the widget.
  *
- *      pathName grip activate frameName 
+ *      pathName grip activate 
  *
  *---------------------------------------------------------------------------
  */
@@ -3264,35 +3466,11 @@ static int
 GripActivateOp(ClientData clientData, Tcl_Interp *interp, int objc, 
                  Tcl_Obj *const *objv)
 {
-    Frame *framePtr;
     Filmstrip *filmPtr = clientData;
-    Grip *gripPtr;
     
-    if (GetFrameFromObj(interp, filmPtr, objv[3], &framePtr) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    if (framePtr->flags & (DISABLED|HIDDEN)) {
-        return TCL_OK;
-    }
-    gripPtr = &framePtr->grip;
-    if (gripPtr != filmPtr->activePtr) {
-        Tk_Cursor cursor;
-
-        if (filmPtr->activePtr != NULL) {
-            EventuallyRedrawGrip(filmPtr->activePtr);
-        }
-        if (framePtr != NULL) {
-            EventuallyRedrawGrip(gripPtr);
-        }
-        filmPtr->activePtr = gripPtr;
-        if (framePtr->cursor != None) {
-            cursor = framePtr->cursor;
-        } else if (filmPtr->flags & VERTICAL) {
-            cursor = filmPtr->defVertCursor;
-        } else {
-            cursor = filmPtr->defHorzCursor;
-        }
-        Tk_DefineCursor(gripPtr->tkwin, cursor);
+    if (filmPtr->activePtr != NULL) {
+        filmPtr->flags |= GRIP_ACTIVE;
+        EventuallyRedraw(filmPtr);
     }
     return TCL_OK;
 }
@@ -3306,7 +3484,7 @@ GripActivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *      and y coordinates are used depending upon the orientation of the
  *      frame.
  *
- *      pathName grip anchor frameName x y
+ *      pathName grip anchor x y
  *
  *---------------------------------------------------------------------------
  */
@@ -3315,22 +3493,13 @@ static int
 GripAnchorOp(ClientData clientData, Tcl_Interp *interp, int objc, 
                Tcl_Obj *const *objv)
 {
-    Frame *framePtr;
     Filmstrip *filmPtr = clientData;
     int x, y;
 
-    if (GetFrameFromObj(interp, filmPtr, objv[3], &framePtr) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    if (framePtr->flags & (DISABLED|HIDDEN)) {
-        return TCL_OK;
-    }
-    if ((Tcl_GetIntFromObj(interp, objv[4], &x) != TCL_OK) ||
-        (Tcl_GetIntFromObj(interp, objv[5], &y) != TCL_OK)) {
+    if ((Tcl_GetIntFromObj(interp, objv[3], &x) != TCL_OK) ||
+        (Tcl_GetIntFromObj(interp, objv[4], &y) != TCL_OK)) {
         return TCL_ERROR;
     } 
-    filmPtr = framePtr->filmPtr;
-    filmPtr->anchorPtr = filmPtr->activePtr = &framePtr->grip;
     filmPtr->flags |= GRIP_ACTIVE;
     if (filmPtr->flags & VERTICAL) {
         filmPtr->gripAnchor = y;
@@ -3346,8 +3515,8 @@ GripAnchorOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *
  * GripDeactivateOp --
  *
- *      Changes the cursor and schedules to redraw the grip in its
- *      inactivate state (different relief, colors, etc).
+ *      Schedules to redraw the grip in its inactivate state (different 
+ *      relief, colors, etc).
  *
  *      pathName grip deactivate 
  *
@@ -3356,13 +3525,13 @@ GripAnchorOp(ClientData clientData, Tcl_Interp *interp, int objc,
 /*ARGSUSED*/
 static int
 GripDeactivateOp(ClientData clientData, Tcl_Interp *interp, int objc, 
-                   Tcl_Obj *const *objv)
+                 Tcl_Obj *const *objv)
 {
     Filmstrip *filmPtr = clientData;
 
     if (filmPtr->activePtr != NULL) {
-        EventuallyRedrawGrip(filmPtr->activePtr);
-        filmPtr->activePtr = NULL;
+        filmPtr->flags &= ~GRIP;
+        EventuallyRedraw(filmPtr);
     }
     return TCL_OK;
 }
@@ -3376,7 +3545,7 @@ GripDeactivateOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *      the mark and the anchor is the amount to move the grip from its
  *      previous location.
  *
- *      pathName grip mark frameName x y
+ *      pathName grip mark x y
  *
  *---------------------------------------------------------------------------
  */
@@ -3385,24 +3554,15 @@ static int
 GripMarkOp(ClientData clientData, Tcl_Interp *interp, int objc, 
              Tcl_Obj *const *objv)
 {
-    Frame *framePtr;
     Filmstrip *filmPtr = clientData;
     int x, y;                           /* Root coordinates of the pointer
                                          * over the grip. */
     int delta, mark;
 
-    if (GetFrameFromObj(interp, filmPtr, objv[3], &framePtr) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    if (framePtr->flags & (DISABLED|HIDDEN)) {
-        return TCL_OK;
-    }
-    if ((Tcl_GetIntFromObj(interp, objv[4], &x) != TCL_OK) ||
-        (Tcl_GetIntFromObj(interp, objv[5], &y) != TCL_OK)) {
+    if ((Tcl_GetIntFromObj(interp, objv[3], &x) != TCL_OK) ||
+        (Tcl_GetIntFromObj(interp, objv[4], &y) != TCL_OK)) {
         return TCL_ERROR;
     } 
-    filmPtr = framePtr->filmPtr;
-    filmPtr->anchorPtr = &framePtr->grip;
     mark = (filmPtr->flags & VERTICAL) ? y : x;
     delta = mark - filmPtr->gripAnchor;
     AdjustGrip(filmPtr, delta);
@@ -3418,7 +3578,7 @@ GripMarkOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *      Moves the grip.  The grip is moved the given distance from its
  *      previous location.
  *
- *      pathName grip move frameName x y
+ *      pathName grip move x y
  *
  *---------------------------------------------------------------------------
  */
@@ -3427,22 +3587,13 @@ static int
 GripMoveOp(ClientData clientData, Tcl_Interp *interp, int objc,
              Tcl_Obj *const *objv)
 {
-    Frame *framePtr;
     Filmstrip *filmPtr = clientData;
     int delta, x, y;
 
-    if (GetFrameFromObj(interp, filmPtr, objv[3], &framePtr) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    if (framePtr->flags & (DISABLED|HIDDEN)) {
-        return TCL_OK;
-    }
-    if ((Tcl_GetIntFromObj(interp, objv[4], &x) != TCL_OK) ||
-        (Tcl_GetIntFromObj(interp, objv[5], &y) != TCL_OK)) {
+    if ((Tcl_GetIntFromObj(interp, objv[3], &x) != TCL_OK) ||
+        (Tcl_GetIntFromObj(interp, objv[4], &y) != TCL_OK)) {
         return TCL_ERROR;
     } 
-    filmPtr = framePtr->filmPtr;
-    filmPtr->anchorPtr = &framePtr->grip;
     delta = (filmPtr->flags & VERTICAL) ? y : x;
     AdjustGrip(filmPtr, delta);
     return TCL_OK;
@@ -3456,7 +3607,7 @@ GripMoveOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *      Sets the location of the grip to coordinate (x or y) specified.
  *      The windows are move and/or arranged according to the mode.
  *
- *      pathName grip set frameName x y
+ *      pathName grip set x y
  *
  *---------------------------------------------------------------------------
  */
@@ -3465,22 +3616,14 @@ static int
 GripSetOp(ClientData clientData, Tcl_Interp *interp, int objc, 
             Tcl_Obj *const *objv)
 {
-    Frame *framePtr;
     Filmstrip *filmPtr = clientData;
     int x, y;
     int delta, mark;
 
-    if (GetFrameFromObj(interp, filmPtr, objv[3], &framePtr) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    if (framePtr->flags & (DISABLED|HIDDEN)) {
-        return TCL_OK;
-    }
-    if ((Tcl_GetIntFromObj(interp, objv[4], &x) != TCL_OK) ||
-        (Tcl_GetIntFromObj(interp, objv[5], &y) != TCL_OK)) {
+    if ((Tcl_GetIntFromObj(interp, objv[3], &x) != TCL_OK) ||
+        (Tcl_GetIntFromObj(interp, objv[4], &y) != TCL_OK)) {
         return TCL_ERROR;
     } 
-    filmPtr = framePtr->filmPtr;
     filmPtr->flags &= ~GRIP_ACTIVE;
     mark = (filmPtr->flags & VERTICAL) ? y : x;
     delta = mark - filmPtr->gripAnchor;
@@ -3491,12 +3634,12 @@ GripSetOp(ClientData clientData, Tcl_Interp *interp, int objc,
 
 static Blt_OpSpec gripOps[] =
 {
-    {"activate",   2, GripActivateOp,   4, 4, "frameName"},
-    {"anchor",     2, GripAnchorOp,     6, 6, "frameName x y"},
+    {"activate",   2, GripActivateOp,   3, 3, ""},
+    {"anchor",     2, GripAnchorOp,     5, 5, "x y"},
     {"deactivate", 1, GripDeactivateOp, 3, 3, ""},
-    {"mark",       2, GripMarkOp,       6, 6, "frameName x y"},
-    {"move",       2, GripMoveOp,       6, 6, "frameName x y"},
-    {"set",        1, GripSetOp,        6, 6, "frameName x y"},
+    {"mark",       2, GripMarkOp,       5, 5, "x y"},
+    {"move",       2, GripMoveOp,       5, 5, "x y"},
+    {"set",        1, GripSetOp,        5, 5, "x y"},
 };
 
 static int numGripOps = sizeof(gripOps) / sizeof(Blt_OpSpec);
@@ -3564,6 +3707,53 @@ IndexOp(ClientData clientData, Tcl_Interp *interp, int objc,
 /*
  *---------------------------------------------------------------------------
  *
+ * InvokeOp --
+ *
+ *      This procedure is called to invoke a command.
+ *
+ *        pathName invoke frameName
+ *
+ * Results:
+ *      A standard TCL result.  If TCL_ERROR is returned, then interp->result
+ *      contains an error message.
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+InvokeOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+         Tcl_Obj *const *objv)
+{
+    Frame *framePtr;
+    Filmstrip *filmPtr = clientData; 
+    Tcl_Obj *cmdObjPtr;
+
+    if (GetFrameFromObj(interp, filmPtr, objv[2], &framePtr) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if ((framePtr == NULL) || (framePtr->flags & (DISABLED|HIDDEN))) {
+        return TCL_OK;
+    }
+    if (framePtr->cmdObjPtr != NULL) {
+        Tcl_Obj *objPtr;
+        int result;
+
+        cmdObjPtr = Tcl_DuplicateObj(framePtr->cmdObjPtr);
+        objPtr = Tcl_NewIntObj(framePtr->index);
+        Tcl_ListObjAppendElement(interp, cmdObjPtr, objPtr);
+        Tcl_IncrRefCount(cmdObjPtr);
+        result = Tcl_EvalObjEx(interp, cmdObjPtr, TCL_EVAL_GLOBAL);
+        Tcl_DecrRefCount(cmdObjPtr);
+        if (result != TCL_OK) {
+            return TCL_ERROR;
+        }
+    }
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
  * InsertOp --
  *
  *      Inserts a new frame into the filmstrip.
@@ -3581,7 +3771,6 @@ InsertOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Frame *framePtr, *relPtr;
     InsertOrder order;
     const char *name;
-    Grip *gripPtr;
         
     if (GetInsertOrder(interp, objv[2], &order) != TCL_OK) {
         return TCL_ERROR;
@@ -3610,9 +3799,8 @@ InsertOp(ClientData clientData, Tcl_Interp *interp, int objc,
     }
     MoveFrame(filmPtr, framePtr, order, relPtr);
     EventuallyRedraw(filmPtr);
-    gripPtr = &framePtr->grip;
-    if (Blt_ConfigureWidgetFromObj(interp, gripPtr->tkwin, frameSpecs,
-                objc - 4, objv + 4, (char *)framePtr, 0) != TCL_OK) {
+    if (Blt_ConfigureComponentFromObj(interp, filmPtr->tkwin, "frame", 
+        "Frame", frameSpecs, objc-2, objv+2, (char *)framePtr, 0) != TCL_OK) {
         DestroyFrame(framePtr);
         return TCL_ERROR;
     }
@@ -3754,21 +3942,18 @@ FrameConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
     Filmstrip *filmPtr = clientData;
     Frame *framePtr;
     FrameIterator iter;
-    Tk_Window tkwin;
 
     if (objc == 4) {
         if (GetFrameFromObj(interp, filmPtr, objv[3], &framePtr) != TCL_OK) {
             return TCL_ERROR;
         }
-        tkwin = framePtr->grip.tkwin;
-        return Blt_ConfigureInfoFromObj(interp, tkwin, frameSpecs,
+        return Blt_ConfigureInfoFromObj(interp, filmPtr->tkwin, frameSpecs,
                 (char *)framePtr, (Tcl_Obj *)NULL,0);
     } else if (objc == 5) {
         if (GetFrameFromObj(interp, filmPtr, objv[3], &framePtr) != TCL_OK) {
             return TCL_ERROR;
         }
-        tkwin = framePtr->grip.tkwin;
-        return Blt_ConfigureInfoFromObj(interp, tkwin, frameSpecs,
+        return Blt_ConfigureInfoFromObj(interp, filmPtr->tkwin, frameSpecs,
                 (char *)framePtr, objv[4], 0);
     }
     if (GetFrameIterator(interp, filmPtr, objv[3], &iter) != TCL_OK) {
@@ -3776,15 +3961,13 @@ FrameConfigureOp(ClientData clientData, Tcl_Interp *interp, int objc,
     }
     for (framePtr = FirstTaggedFrame(&iter); framePtr != NULL; 
          framePtr = NextTaggedFrame(&iter)) {
-        tkwin = framePtr->grip.tkwin;
-        if (Blt_ConfigureWidgetFromObj(interp, tkwin, frameSpecs,
+        if (Blt_ConfigureWidgetFromObj(interp, filmPtr->tkwin, frameSpecs,
                 objc - 4, objv + 4, (char *)framePtr, BLT_CONFIG_OBJV_ONLY)
             != TCL_OK) {
             return TCL_ERROR;
         }
     }
-    filmPtr->anchorPtr = NULL;
-    filmPtr->flags |= LAYOUT_PENDING;
+    filmPtr->flags |= LAYOUT | VISIBLE | GEOMETRY;
     EventuallyRedraw(filmPtr);
     return TCL_OK;
 }
@@ -3934,7 +4117,7 @@ SeeOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
     } else {
         ComputeHorizontalScroll(filmPtr, framePtr);
     }
-    if (filmPtr->flags & ANIMATE) {
+    if (filmPtr->flags & ANIMATE_SCROLL) {
         filmPtr->scrollIncr = filmPtr->scrollUnits;
         filmPtr->timerToken = Tcl_CreateTimerHandler(filmPtr->delay, 
                 MotionTimerProc, filmPtr);
@@ -4512,6 +4695,143 @@ TagOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv)
     return result;
 }
 
+/*
+ *---------------------------------------------------------------------------
+ *
+ * SpacingActivateOp --
+ *
+ *      Schedules to redraw the spacing adjacent to the specified frame 
+ *      in its activate state (different relief, colors, etc).
+ *
+ *      pathName spacing activate frameName 
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+SpacingActivateOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+                 Tcl_Obj *const *objv)
+{
+    Frame *framePtr;
+    Filmstrip *filmPtr = clientData;
+    
+    if (GetFrameFromObj(interp, filmPtr, objv[3], &framePtr) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (framePtr->flags & (DISABLED|HIDDEN)) {
+        return TCL_OK;
+    }
+    if (framePtr != filmPtr->activeSpacingPtr) {
+        if (filmPtr->activeSpacingPtr != NULL) {
+            EventuallyRedraw(filmPtr);
+        }
+        filmPtr->activeSpacingPtr = framePtr;
+    }
+    if (framePtr != NULL) {
+        EventuallyRedraw(filmPtr);
+    }
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * SpacingBindOp --
+ *
+ *        pathName spacing bind frameName sequence command
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+SpacingBindOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+                  Tcl_Obj *const *objv)
+{
+    FilmstripPart id;
+    Frame *framePtr;
+    Filmstrip *filmPtr = clientData; 
+    BindTag tag;
+
+    id = PICK_SPACING;
+    /*
+     * Frames are selected by name only.  All other strings are interpreted
+     * as a binding tag.
+     */
+    if ((GetFrameFromObj(NULL, filmPtr, objv[3], &framePtr) == TCL_OK) &&
+        (framePtr != NULL)) {
+        tag = MakeBindTag(filmPtr, framePtr, id);
+    } else {
+        /* Assume that this is a binding tag. */
+        tag = MakeStringBindTag(filmPtr, Tcl_GetString(objv[3]), id);
+    } 
+    return Blt_ConfigureBindingsFromObj(interp, filmPtr->bindTable, tag, 
+         objc - 4, objv + 4);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * SpacingDeactivateOp --
+ *
+ *      Schedules to redraw the spacing in its inactivate state (different 
+ *      relief, colors, etc).
+ *
+ *      pathName spacing deactivate 
+ *
+ *---------------------------------------------------------------------------
+ */
+/*ARGSUSED*/
+static int
+SpacingDeactivateOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+                 Tcl_Obj *const *objv)
+{
+    Filmstrip *filmPtr = clientData;
+
+    if (filmPtr->activeSpacingPtr != NULL) {
+        filmPtr->activeSpacingPtr = NULL;
+        EventuallyRedraw(filmPtr);
+    }
+    return TCL_OK;
+}
+
+
+static Blt_OpSpec spacingOps[] =
+{
+    {"activate",   2, SpacingActivateOp,   4, 4, "frameName"},
+    {"bind",       1, SpacingBindOp,       4, 6, "tag ?sequence command?",},
+    {"deactivate", 1, SpacingDeactivateOp, 3, 3, ""},
+};
+
+static int numSpacingOps = sizeof(spacingOps) / sizeof(Blt_OpSpec);
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * SpacingOp --
+ *
+ * Results:
+ *      A standard TCL result.
+ *
+ * Side effects:
+ *      See the user documentation.
+ *
+ *---------------------------------------------------------------------------
+ */
+static int
+SpacingOp(ClientData clientData, Tcl_Interp *interp, int objc, 
+        Tcl_Obj *const *objv)
+{
+    Tcl_ObjCmdProc *proc;
+
+    proc = Blt_GetOpFromObj(interp, numSpacingOps, spacingOps, BLT_OP_ARG2, 
+        objc, objv, 0);
+    if (proc == NULL) {
+        return TCL_ERROR;
+    }
+    return (*proc)(clientData, interp, objc, objv);
+}
+
+
 static int
 ViewOp(ClientData clientData, Tcl_Interp *interp, int objc, 
        Tcl_Obj *const *objv)
@@ -4552,20 +4872,25 @@ ViewOp(ClientData clientData, Tcl_Interp *interp, int objc,
 
 static Blt_OpSpec filmstripOps[] =
 {
-    {"add",        1, AddOp,       2, 0, "?label? ?option value ...?",},
-    {"bbox",       1, BboxOp,      3, 0, "frameName ?switches?",},
+    {"activate",   2, ActivateOp,  3, 3, "frameName",},
+    {"add",        2, AddOp,       2, 0, "?label? ?option value ...?",},
+    {"bbox",       2, BboxOp,      3, 0, "frameName ?switches?",},
+    {"bind",       2, BindOp,      3, 5, "frameName ?sequence command?",},
     {"cget",       2, CgetOp,      3, 3, "option",},
     {"configure",  2, ConfigureOp, 2, 0, "?option value ...?",},
-    {"delete",     1, DeleteOp,    3, 3, "?frameName ...?",},
+    {"deactivate", 3, DeactivateOp,2, 2, "",},
+    {"delete",     3, DeleteOp,    3, 3, "?frameName ...?",},
     {"exists",     1, ExistsOp,    3, 3, "frameName",},
     {"frame",      1, FrameOp,     2, 0, "oper ?args?",},
     {"grip",       1, GripOp,      2, 0, "oper ?args?",},
     {"index",      3, IndexOp,     3, 3, "frameName",},
     {"insert",     3, InsertOp,    4, 0, "after|before whereName ?label? ?option value ...?",},
+    {"invoke",     3, InvokeOp,    3, 3, "frameName",},
     {"move",       1, MoveOp,      4, 0, "after|before whereName frameName",},
     {"names",      1, NamesOp,     2, 0, "?pattern ...?",},
-    {"see",        1, SeeOp,       3, 3, "frameName",},
-    {"size",       1, SizeOp,      2, 2, "",},
+    {"see",        2, SeeOp,       3, 3, "frameName",},
+    {"size",       2, SizeOp,      2, 2, "",},
+    {"spacing",    2, SpacingOp,   2, 0, "oper ?args?",},
     {"tag",        1, TagOp,       2, 0, "oper args",},
     {"view",       1, ViewOp,      2, 5, 
         "?moveto fract? ?scroll number what?",},
@@ -4682,7 +5007,7 @@ FilmstripCmd(
      * until now so that the variable $blt_library could be set within a
      * script.
      */
-    if (!Blt_CommandExists(interp, "::blt::Filmstrip::Initialize")) {
+    if (!Blt_CommandExists(interp, "::blt::Filmstrip::Init")) {
         const char cmd[] = "source [file join $blt_library bltFilmstrip.tcl]";
         if (Tcl_GlobalEval(interp, cmd) != TCL_OK) {
             char info[200];
@@ -4739,6 +5064,74 @@ Blt_FilmstripCmdInitProc(Tcl_Interp *interp)
     return Blt_InitCmds(interp, "::blt", cmdSpecs, 1);
 }
 
+static int
+ComputeVisibleFrames(Filmstrip *filmPtr)
+{
+    Frame *framePtr;
+    int count;
+
+    count = 0;
+    filmPtr->flags &= ~VISIBLE;
+    filmPtr->firstPtr = filmPtr->lastPtr;
+    for (framePtr = FirstFrame(filmPtr, HIDDEN); framePtr != NULL;
+         framePtr = NextFrame(framePtr, HIDDEN)) {
+        if (framePtr->tkwin != NULL) {
+            UnmapFrame(framePtr);
+        }
+        if (ISHORIZ(filmPtr)) {
+            int x;
+
+            x = SCREEN(filmPtr, framePtr->worldX);
+            if ((x > Tk_Width(filmPtr->tkwin)) ||
+                ((x + framePtr->worldWidth) < 0)) {
+                continue;
+            }
+        } else {
+            int y;
+
+            y = SCREEN(filmPtr, framePtr->worldY);
+            if ((y > Tk_Height(filmPtr->tkwin)) ||
+                ((y + framePtr->worldHeight) < 0)) {
+                continue;
+            }
+        }            
+        filmPtr->firstPtr = framePtr;
+        break;
+    }
+    for (/* empty*/; framePtr != NULL; framePtr = NextFrame(framePtr, HIDDEN)) {
+        filmPtr->lastPtr = framePtr;
+        count++;
+        if (framePtr->tkImage != NULL) {
+            ResizeImage(filmPtr, framePtr);
+        }
+        if (ISHORIZ(filmPtr)) {
+            int x;
+            
+            x = SCREEN(filmPtr, framePtr->worldX);
+            if ((x > Tk_Width(filmPtr->tkwin)) ||
+                ((x + framePtr->worldWidth) < 0)) {
+                break;
+            }
+        } else {
+            int y;
+            
+            y = SCREEN(filmPtr, framePtr->worldY);
+            if ((y > Tk_Height(filmPtr->tkwin)) ||
+                ((y + framePtr->worldHeight) < 0)) {
+                break;
+            }
+        }
+    }
+    if ((framePtr != NULL) && (framePtr->tkwin != NULL)) {
+        for (/* empty*/; framePtr != NULL;
+                       framePtr = NextFrame(framePtr, HIDDEN)) {
+            UnmapFrame(framePtr);
+        }
+    }
+    Blt_PickCurrentItem(filmPtr->bindTable);
+    return count;
+}
+
 
 /*
  *---------------------------------------------------------------------------
@@ -4763,11 +5156,11 @@ DisplayProc(ClientData clientData)
 
     filmPtr->flags &= ~REDRAW_PENDING;
 #if TRACE 
-    fprintf(stderr, "DisplayProc(%s) w=%d h=%d numFrames=%d\n",
+    fprintf(stderr, "DisplayProc(%s) w=%d h=%d numFrames=%ld\n",
             Tk_PathName(filmPtr->tkwin), Tk_Width(filmPtr->tkwin),
             Tk_Height(filmPtr->tkwin), Blt_Chain_GetLength(filmPtr->frames));
 #endif
-    if (filmPtr->flags & LAYOUT_PENDING) {
+    if (filmPtr->flags & GEOMETRY) {
         ComputeGeometry(filmPtr);
     }
     if ((Tk_Width(filmPtr->tkwin) <= 1) || (Tk_Height(filmPtr->tkwin) <=1)) {
@@ -4780,6 +5173,9 @@ DisplayProc(ClientData clientData)
          * anything.  By getting this far, we've at least computed the
          * coordinates of the new layout.  */
         return;
+    }
+    if (filmPtr->flags & LAYOUT) {
+        LayoutFrames(filmPtr);
     }
     if (filmPtr->flags & SCROLL_PENDING) {
         int width;
@@ -4794,8 +5190,11 @@ DisplayProc(ClientData clientData)
                 WORLDSIZE(filmPtr));
         }
         filmPtr->flags &= ~SCROLL_PENDING;
+        filmPtr->flags |= VISIBLE;
     }
-    filmPtr->numVisible = Blt_Chain_GetLength(filmPtr->frames);
+    if (filmPtr->flags & VISIBLE) {
+        filmPtr->numVisible = ComputeVisibleFrames(filmPtr);
+    }
     if (filmPtr->currentPtr == NULL) {
         filmPtr->currentPtr = FirstFrame(filmPtr, HIDDEN | DISABLED);
     }
@@ -4806,77 +5205,10 @@ DisplayProc(ClientData clientData)
     Blt_Bg_FillRectangle(filmPtr->tkwin, drawable, filmPtr->bg, 0, 0, w, h, 
         0, TK_RELIEF_FLAT);
     if (filmPtr->numVisible > 0) {
-        if (filmPtr->flags & VERTICAL) {
-            DisplayVerticalFrames(filmPtr, drawable);
-        } else {
-            DisplayHorizontalFrames(filmPtr, drawable);
-        }
+        DrawFrames(filmPtr, drawable);
     }
     XCopyArea(filmPtr->display, drawable, Tk_WindowId(filmPtr->tkwin),
         filmPtr->gc, 0, 0, w, h, 0, 0);
     Tk_FreePixmap(filmPtr->display, drawable);
 }
 
-/*
- *---------------------------------------------------------------------------
- *
- * DisplayGrip
- *
- *      Draws the frame's grip at its proper location.  First determines the
- *      size and position of the each window.  It then considers the
- *      following:
- *
- *        1. translation of widget position its parent widget.
- *        2. fill style
- *        3. anchor
- *        4. external and internal padding
- *        5. widget size must be greater than zero
- *
- * Results:
- *      None.
- *
- * Side Effects:
- *      The size of each frame is re-initialized its minimum size.
- *
- *---------------------------------------------------------------------------
- */
-static void
-DisplayGrip(ClientData clientData)
-{
-    Blt_Bg bg;
-    Drawable drawable;
-    Filmstrip *filmPtr;
-    Grip *gripPtr = clientData;
-    Frame *framePtr;
-    int relief;
-    int w, h;
-    
-    framePtr = gripPtr->framePtr;
-    framePtr->flags &= ~REDRAW_PENDING;
-    if (gripPtr->tkwin == NULL) {
-        return;
-    }
-    filmPtr = framePtr->filmPtr;
-
-    if (filmPtr->activePtr == gripPtr) {
-        bg = filmPtr->activeGripBg;
-        relief = filmPtr->gripActiveRelief;
-    } else {
-        bg =  filmPtr->gripBg;
-        relief = filmPtr->gripRelief;
-    }
-    w = Tk_Width(gripPtr->tkwin);
-    h = Tk_Height(gripPtr->tkwin);
-    drawable = Tk_WindowId(gripPtr->tkwin);
-    if ((w > 0) && (h > 0)) {
-        Blt_Bg_FillRectangle(gripPtr->tkwin, drawable, bg, 0, 0, w, h, 0,
-                TK_RELIEF_FLAT);
-    }
-    w -= PADDING(filmPtr->gripPad);
-    h -= PADDING(filmPtr->gripPad);
-    if ((relief != TK_RELIEF_FLAT) && (w > 0) && (h > 0)) {
-        Blt_Bg_DrawRectangle(gripPtr->tkwin, drawable, bg, 
-                filmPtr->gripPad.side1, filmPtr->gripPad.side1, w, h,
-                filmPtr->gripBorderWidth, relief);
-    }
-}

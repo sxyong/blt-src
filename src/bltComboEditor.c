@@ -843,7 +843,7 @@ GetAlignFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr, int *alignPtr)
  */
 /*ARGSUSED*/
 static int
-GetBoxFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr, Box2d *boxPtr)
+GetBoxFromObj(Tcl_Interp *interp, Tcl_Obj *objPtr, Box2i *boxPtr)
 {
     int elc;
     Tcl_Obj **elv;
@@ -1643,7 +1643,7 @@ PostBoxSwitchProc(ClientData clientData, Tcl_Interp *interp,
                   int offset, int flags)
 {
     ComboEditor *editPtr = (ComboEditor *)record;
-    Box2d box;
+    Box2i box;
     
     if (GetBoxFromObj(interp, objPtr, &box) != TCL_OK) {
         return TCL_ERROR;
@@ -2390,6 +2390,9 @@ ComputeGeometry(ComboEditor *editPtr)
         }
     }
     editPtr->worldWidth = maxWidth + (2 * editPtr->insertWidth);
+    if (maxHeight == 0) {
+        maxHeight = lineHeight;
+    }
     editPtr->worldHeight = maxHeight - editPtr->leader;
     if (editPtr->yOffset > (editPtr->worldHeight - VPORTHEIGHT(editPtr))) {
         editPtr->yOffset = editPtr->worldHeight - VPORTHEIGHT(editPtr);
@@ -2529,6 +2532,9 @@ FreeEditorProc(DestroyData dataPtr)     /* Pointer to the widget record. */
     }
     FreeUndoRecords(editPtr);
     FreeRedoRecords(editPtr);
+    if (editPtr->lines != NULL) {
+        Blt_Free(editPtr->lines);
+    }
     if (editPtr->selectGC != NULL) {
         Tk_FreeGC(editPtr->display, editPtr->selectGC);
     }
@@ -3738,8 +3744,8 @@ ScanOp(ClientData clientData, Tcl_Interp *interp, int objc, Tcl_Obj *const *objv
         }
         return TCL_OK;
     }
-    if (Blt_GetPixelsFromObj(interp, editPtr->tkwin, objv[3], PIXELS_ANY, &x) 
-         != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, editPtr->tkwin, objv[3],
+                PIXELS_ANY, &x) != TCL_OK) {
         return TCL_ERROR;
     }
     if (oper == SCAN_MARK) {

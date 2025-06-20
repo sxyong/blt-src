@@ -65,4 +65,11 @@ BLT_EXTERN Point2d Blt_GetProjection2(double x, double y, double x1, double y1,
 
 BLT_EXTERN int *Blt_ConvexHull(int numPoints, Point2d *points,
                                int *numHullPtsPtr) ;
+
+BLT_EXTERN void Blt_GetPolygonBBox(XPoint *points, int n, int *x1Ptr,
+        int *y1Ptr, int *x2Ptr, int *y2Ptr);
+
+BLT_EXTERN void Blt_GetPolygonBoundingBox(Point2d *points, int n, double *x1Ptr,
+        double *y1Ptr, double *x2Ptr, double *y2Ptr);
+
 #endif /* _BLT_GEOMUTIL_H */

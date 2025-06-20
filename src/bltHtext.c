@@ -163,16 +163,18 @@ typedef struct {
  */
 typedef struct {
     Tk_Window tkwin;                    /* Window that embodies the widget.
-                                         * NULL means that the window has been
-                                         * destroyed but the data structures
-                                         * haven't yet been cleaned up.*/
-    Display *display;                   /* Display containing widget; needed,
-                                         * among other things, to release
-                                         * resources after tkwin has already
-                                         * gone away. */
+                                         * NULL means that the window has
+                                         * been destroyed but the data
+                                         * structures haven't yet been
+                                         * cleaned up.*/
+    Display *display;                   /* Display containing widget;
+                                         * needed, among other things, to
+                                         * release resources after tkwin
+                                         * has already gone away. */
     Tcl_Interp *interp;                 /* Interpreter associated with
                                          * widget. */
-    Tcl_Command cmdToken;              /* Token for htext's widget command. */
+    Tcl_Command cmdToken;               /* Token for htext's widget
+                                         * command. */
     int flags;
 
     /* User-configurable fields */
@@ -183,18 +185,21 @@ typedef struct {
                                          * the size of the viewport if the
                                          * width/height is specified in
                                          * columns/rows */
-    GC drawGC;                          /* Graphics context for normal text */
+    GC drawGC;                          /* Graphics context for normal
+                                           text */
     int tileOffsetPage;                 /* Set tile offset to top of page
                                          * instead of toplevel window */
-    GC fillGC;                          /* GC for clearing the window in the
-                                         * designated background color. The
-                                         * background color is the foreground
-                                         * attribute in GC.  */
+    GC fillGC;                          /* GC for clearing the window in
+                                         * the designated background
+                                         * color. The background color is
+                                         * the foreground attribute in
+                                         * GC.  */
 
-    int numRows, numColumns;            /* # of characters of the current font
-                                         * for a row or column of the viewport.
-                                         * Used to determine the width and height
-                                         * of the text window (i.e. viewport) */
+    int numRows, numColumns;            /* # of characters of the current
+                                         * font for a row or column of the
+                                         * viewport.  Used to determine the
+                                         * width and height of the text
+                                         * window (i.e. viewport) */
     int reqWidth, reqHeight;            /* Requested dimensions of the
                                          * viewport */
     int maxWidth, maxHeight;            /* Maximum dimensions allowed for the
@@ -203,10 +208,11 @@ typedef struct {
 
     Tk_Cursor cursor;                   /* X Cursor */
 
-    char *fileName;                    /* If non-NULL, indicates the name of a
-                                        * hypertext file to be read into the
-                                        * widget. If NULL, the *text* field is
-                                        * considered instead */
+    char *fileName;                     /* If non-NULL, indicates the name
+                                         * of a hypertext file to be read
+                                         * into the widget. If NULL, the
+                                         * *text* field is considered
+                                         * instead */
     char *text;                         /* Hypertext to be loaded into the
                                          * widget. This value is ignored if
                                          * *fileName* * is non-NULL */
@@ -227,50 +233,58 @@ typedef struct {
      * The view port is the width and height of the window and the
      * origin of the viewport (upper left corner) in world coordinates.
      */
-    int worldWidth, worldHeight;/* Size of view text in world coordinates */
-    int xOffset, yOffset;       /* Position of viewport in world coordinates */
+    int worldWidth, worldHeight;        /* Size of view text in world
+                                         * coordinates */
+    int xOffset, yOffset;               /* Position of viewport in world
+                                         * coordinates */
 
-    int pendingX, pendingY;     /* New upper-left corner (origin) of
-                                 * the viewport (not yet posted) */
+    int pendingX, pendingY;             /* New upper-left corner (origin)
+                                         * of the viewport (not yet
+                                         * posted) */
 
-    int first, last;            /* Range of lines displayed */
+    int first, last;                    /* Range of lines displayed */
 
     int lastWidth, lastHeight;
-    /* Last known size of the window: saved to
-                                 * recognize when the viewport is resized. */
 
-    Blt_HashTable widgetTable;  /* Table of embedded widgets. */
+    /* Last known size of the window: saved to recognize when the viewport
+     * is resized. */
+
+    Blt_HashTable widgetTable;          /* Table of embedded widgets. */
 
     /*
      * Selection display information:
      */
-    Blt_Bg selBg;       /* Border and background color */
-    int selBW;          /* Border width */
-    XColor *selFgColor;         /* Text foreground color */
-    GC selectGC;                /* GC for drawing selected text */
-    int selAnchor;              /* Fixed end of selection
-                                 * (i.e. "selection to" operation will
-                                 * use this as one end of the selection).*/
-    int selFirst;               /* The index of first character in the
-                                 * text array selected */
-    int selLast;                /* The index of the last character selected */
-    int exportSelection;        /* Non-zero means to export the internal text
-                                 * selection to the X server. */
+    Blt_Bg selBg;                       /* Border and background color */
+    int selBW;                          /* Border width */
+    XColor *selFgColor;                 /* Text foreground color */
+    GC selectGC;                        /* GC for drawing selected text */
+    int selAnchor;                      /* Fixed end of selection
+                                         * (i.e. "selection to" operation
+                                         * will use this as one end of the
+                                         * selection).*/
+    int selFirst;                       /* The index of first character in the
+                                         * text array selected */
+    int selLast;                        /* The index of the last character
+                                           selected */
+    int exportSelection;                /* Non-zero means to export the
+                                         * internal text selection to the X
+                                         * server. */
     char *takeFocus;
 
     /*
      * Scanning information:
      */
-    XPoint scanMark;            /* Anchor position of scan */
-    XPoint scanPt;              /* x,y position where the scan started. */
+    XPoint scanMark;                    /* Anchor position of scan */
+    XPoint scanPt;                      /* x,y position where the scan
+                                         * started. */
 
-    char *charArr;              /* Pool of characters representing the text
-                                 * to be displayed */
+    char *charArr;                      /* Pool of characters representing
+                                         * the text to be displayed */
     int numChars;                       /* Length of the text pool */
 
-    Line *lineArr;              /* Array of pointers to text lines */
+    Line *lineArr;                      /* Array of pointers to text lines */
     int numLines;                       /* # of line entered into array. */
-    int arraySize;              /* Size of array allocated. */
+    int arraySize;                      /* Size of array allocated. */
 
 } HText;
 
@@ -365,7 +379,7 @@ static Blt_ConfigSpec configSpecs[] =
     {BLT_CONFIG_PIXELS_NNEG, "-maxwidth", "maxWidth", "MaxWidth",
         DEF_HTEXT_MAX_WIDTH, Blt_Offset(HText, maxWidth),
         BLT_CONFIG_DONT_SET_DEFAULT},
-    {BLT_CONFIG_BORDER, "-selectbackground", "selectBackground", "Background",
+    {BLT_CONFIG_BACKGROUND, "-selectbackground", "selectBackground", "Background",
         DEF_HTEXT_SELECT_BACKGROUND, Blt_Offset(HText, selBg), 0},
     {BLT_CONFIG_PIXELS_NNEG, "-selectborderwidth", "selectBorderWidth", 
         "BorderWidth", DEF_HTEXT_SELECT_BORDERWIDTH, 
@@ -2832,10 +2846,12 @@ DrawSegment(
         width = (selEnd == linePtr->textEnd)
             ? htPtr->worldWidth - htPtr->xOffset - lastX :
             nextX - lastX;
-        Blt_Bg_FillRectangle(htPtr->tkwin, draw, htPtr->selBg,
-            lastX, y + linePtr->baseline - fontMetrics.ascent,
-            width, fontMetrics.linespace, htPtr->selBW,
-            TK_RELIEF_RAISED);
+        if (width > 0) {
+            Blt_Bg_FillRectangle(htPtr->tkwin, draw, htPtr->selBg,
+                lastX, y + linePtr->baseline - fontMetrics.ascent,
+                width, fontMetrics.linespace, htPtr->selBW,
+                TK_RELIEF_RAISED);
+        }
         Blt_Font_Draw(Tk_Display(htPtr->tkwin), draw, htPtr->selectGC, 
                 htPtr->font, Tk_Depth(htPtr->tkwin), 0.0f, 
                 htPtr->charArr + selStart, selLength, lastX, 

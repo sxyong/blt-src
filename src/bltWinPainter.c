@@ -125,7 +125,7 @@ GetPaletteColors(HDC hDC, Painter *p, Blt_Pixel *colors)
         Blt_Pixel *dp, *dend;
         TkWinColormap *cmap;
 
-        logPalPtr = (LOGPALETTE *) GlobalAlloc(GPTR, 
+        logPalPtr = (LOGPALETTE *)GlobalAlloc(GPTR, 
                 sizeof(LOGPALETTE) + 256 * sizeof(PALETTEENTRY));
         logPalPtr->palVersion = 0x300;
         cmap = (TkWinColormap *)p->colormap;
@@ -992,3 +992,37 @@ Blt_GetPaletteColors(Painter *painterPtr, Drawable drawable, Blt_Pixel *colors)
     Blt_ReleaseDCAndState(&state);
 }
 
+
+Blt_Picture
+Blt_BitmapToPicture(Tk_Window tkwin, Pixmap bitmap, int w, int h)
+{
+    int bytesPerRow;
+    unsigned char *srcBits;
+    Blt_Pixel fg, bg;
+    Pict *destPtr;
+    Blt_Pixel *destRowPtr, *dp; 
+int y;
+    bg.u32 = 0x00000000;
+    fg.u32 = 0xFFFFFFFF;
+
+    srcBits = Blt_GetBitmapData(Tk_Display(tkwin), bitmap, w, h, &bytesPerRow);
+    destPtr = Blt_CreatePicture(w, h);
+    destRowPtr = destPtr->bits;
+    for (y = h - 1; y >= 0; y--) {
+        unsigned char *srcPtr;
+        int x;
+
+        srcPtr = srcBits + (bytesPerRow * y);
+        for (dp = destRowPtr, x = 0; x < w; x++, dp++) {
+	    int pixel;
+
+int bitPos;
+            bitPos = x % 8;
+            pixel = (*srcPtr & (0x80 >> bitPos));
+            dp->u32 = (pixel) ? fg.u32 : bg.u32;
+        }                       /* x */
+        destRowPtr += destPtr->pixelsPerRow;
+    }                           /* y */
+    Blt_Free(srcBits);
+    return destPtr;
+}

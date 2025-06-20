@@ -21,6 +21,8 @@ FEATURES
      .g output pdf -file fileName -data varName
      .g output svg -file fileName -data varName
 
+     "auto" as a color to generate auto colors.
+     
   **barchart**
 
     Bar segment 3D borders doesn't work under Windows because we
@@ -34,8 +36,8 @@ FEATURES
   **graph**, **contour**, **barchart**
     Label curves. Simplify curves to find longest segment.
 
-    No PostScript generated for polygon tiling, transparent backgrounds.
-
+    No PostScript generated for polygon tiling,
+    (transparent backgrounds, never is PS).
 
 x. (done) Date scanner. 
 x. (done) Colorbar for contour graph.
@@ -62,7 +64,6 @@ bgexec (Windows)
 container (Unix)
   x. (done) Add timeout option to control how long to search for application 
             window.
-
 debug  
   x. (done) Recent versions of Tcl swamp Tcl_CommandTrace.  
             Add line cutoff option (default is 6).
@@ -82,11 +83,11 @@ graph
      size.
   3. (BUG) No PostScript generated for polygon tiling.
   4. (BUG) Clip background polygon for text/bitmap markers.
-  5. (FEATURE) Add -mask option for bitmap marker.
-  6. (FEATURE) Allow rotated image markers.
-  7. (FEATURE) Add oval and rectangle markers.
-  8. (FEATURE) Add arrowheads to line markers.
-  9. (BUG) Finish adding error bars.
+  5. (FEATURE) Add -mask option for bitmap marker (done).
+  6. (FEATURE) Allow rotated image markers (done).
+  7. (FEATURE) Add oval and rectangle markers (done).
+  8. (FEATURE) Add arrowheads to line markers (done).
+  9. (BUG) Finish adding error bars (???).
  10. (DOC) Review and update documentation for new typos, new features.
  11. (BUG) Store converted screen coordinates in floating point. Can't
 	   use integer coordinates for higher resolution PostScript
@@ -217,7 +218,7 @@ Combomenu --
 
 Comboentry --
 
-Combotree --
+Combotree --	
 
   Fix background.
 
@@ -227,78 +228,21 @@ Menubar --
 
 14. Make area between specified traces easier.  
 
-/*
- *---------------------------------------------------------------------------
- *
- * ColumnInsertOp --
- *
- *      Add new columns to the table.
- *
- *      Can you create columns that have no datatable column yet?  For what
- *      purposes?  
- *              Preset order of columns.  
- *              Preset column attribute such as title, color, format, etc. 
- *              binding?  what is it binding to? the col?
- *              Hold onto requested position.
- *
- *      Don't add into column list until attached.
- *      Save column in hash table. Save requested position.
- *      Mark column as static.
- *      Additional column structure to hold unattached columns.
- *      By definition, all inserted columns should be unattached.
- *      Unattaching the table: automatically removes uninserted rows.
- *      No data table attached?  Problem: column names are through the
- *      datatable.
- *
- *      pathName column insert colName position ?option values?
- *
- *      pathName column insert "myColumn" end 
- *
- *      colName tableview column: 
- *      index tableview column: @x,y active focus current left right up down 
- *                              mark anchor
- *      colName datatable column: c1, c2, c3
- *      index datatable column: 0..n end
- *      tag datatable column: @all @end
- *
- *      is there a datatable column named "fred"?
- *      no, create column and add to static table with requested position.
- *      don't put into column list.  only when later attached.
- *      mark as user-defined.
- *	
-*  Attach operation.
-   * Is column in normal column table?  Yes, should be an error?
-   * Means duplicate? 
-   * If no, then look for it in the static table.
-   * If still not found, auto create
- 
- *
- *      delete column by index or tag (must be attached)
- *      delete column by name.
- *
- *      activate        ignore
- *      bbox            ignore, empty bbox? no data.
- *      bind            ok
- *      cget            ok
- *      configure       ok
- *      deactivate      ignore
- *      delete          special
- *      exists          ok
- *      expose          mark
- *      find            ignore
- *      hide            mark
- *      identify        ignore
- *      index           -1 
- *      insert          NA
- *      invoke          ok
- *      move            FIXME: Save new position?
- *      names           ok
- *      nearest         ignore
- *      resize          ignore
- *      see             ignore
- *      show            mark
- *      slide           ignore
- *      -sortcolumn     ignore
- *
- *---------------------------------------------------------------------------
- */
+1.  Add vector to mesh, then delete the vector.
+2.  Round-off error with image marker crop/scale.
+3.  Dump point pool in contour element map proc.
+4.  Reference count of isolines. Add callback for isoline changes.
+5.  Use PDF gradients to draw color map?  Replicate palettes in PDF.
+6.  Replace StippleFill with PS pattern.
+7.  Complete AFM commands
+8.  Add AFM doc.
+9.  Example of disabled contour isolines.
+
+10. DBuffer_EncodeDeflate
+11. DBuffer_EncodeBase85Self
+12. DBuffer_EncodeBase64Self
+13. DBuffer_EncodeBase16Self
+14. Blt_OrderedHashTable.c
+
+15. Rotated styledtext.  tabs, axis titles.
+16. Styled text. treeview and tableview cells.

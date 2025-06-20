@@ -569,318 +569,338 @@ test vector.113 {blt::vector expr sum(myVec1)} {
 } {0 8.0}
 
 test vector.114 {blt::vector expr skew(myVec1)} {
-    list [catch {blt::vector expr skew(myVec1)} msg] $msg
-} {0 0.6415002990995843}
+    list [catch { format %g [blt::vector expr skew(myVec1)]} msg] $msg
+} {0 -0.572703}
 
-test vector.115 {blt::vector expr var(myVec1)} {
-    list [catch {blt::vector expr var(myVec1)} msg] $msg
-} {0 3.0}
+test vector.115 {blt::vector expr var } {
+    list [catch { format %g [blt::vector expr var(myVec1)] } msg] $msg
+} {0 2.33333}
 
-test vector.116 {blt::vector expr sdev(myVec1)} {
-    list [catch {blt::vector expr sdev(myVec1)} msg] $msg
-} {0 1.7320508075688772}
+test vector.116 {blt::vector expr pvar } {
+    list [catch { format %g [blt::vector expr pvar(myVec1)] } msg] $msg
+} {0 1.55556}
 
-test vector.117 {blt::vector expr adev(myVec1)} {
-    list [catch {blt::vector expr adev(myVec1)} msg] $msg
-} {0 1.3333333333333333}
+test vector.118 {blt::vector expr q1} {
+    list [catch { format %g [blt::vector expr q1(myVec1)] } msg] $msg
+} {0 1}
 
-test vector.118 {blt::vector expr prod(myVec1)} {
+test vector.119 {blt::vector expr q2} {
+    list [catch { format %g [blt::vector expr q2(myVec1)] } msg] $msg
+} {0 3}
+
+test vector.120 {blt::vector expr q3} {
+    list [catch { format %g [blt::vector expr q3(myVec1)] } msg] $msg
+} {0 4}
+
+test vector.121 {blt::vector expr sdev(myVec1)} {
+    list [catch { format %g [blt::vector expr sdev(myVec1)] } msg] $msg
+} {0 1.52753}
+
+test vector.122 {blt::vector expr pdev } {
+    list [catch { format %g [blt::vector expr pdev(myVec1)] } msg] $msg
+} {0 1.24722}
+
+test vector.123 {blt::vector expr adev } {
+    list [catch { format %g [blt::vector expr adev(myVec1)] } msg] $msg
+} {0 1.11111}
+
+test vector.124 {blt::vector expr prod(myVec1)} {
     list [catch {blt::vector expr prod(myVec1)} msg] $msg
 } {0 12.0}
 
-test vector.119 {blt::vector expr mean(myVec1)} {
-    list [catch {blt::vector expr mean(myVec1)} msg] $msg
-} {0 2.0}
+test vector.125 {blt::vector expr mean(myVec1)} {
+    list [catch { format %g [blt::vector expr mean(myVec1)]} msg] $msg
+} {0 2.66667}
 
-test vector.120 {blt::vector expr skew(myVec1)} {
-    list [catch {blt::vector expr skew(myVec1)} msg] $msg
-} {0 0.6415002990995843}
+test vector.126 {blt::vector expr skew(myVec1)} {
+    list [catch { format %g [blt::vector expr skew(myVec1)]} msg] $msg
+} {0 -0.572703}
 
-test vector.121 {blt::vector expr tanh(myVec1)} {
+test vector.127 {blt::vector expr tanh(myVec1)} {
     list [catch {blt::vector expr tanh(myVec1)} msg] $msg
 } {0 {NaN NaN 0.9950547536867305 0.999329299739067 NaN NaN NaN NaN NaN NaN 0.7615941559557649 NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.122 {blt::vector expr sort(myVec1)} {
+test vector.128 {blt::vector expr sort(myVec1)} {
     list [catch {blt::vector expr sort(myVec1)} msg] $msg
 } {0 {1.0 3.0 4.0 NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.123 {blt::vector expr median(myVec1)} {
+test vector.129 {blt::vector expr median(myVec1)} {
     list [catch {blt::vector expr median(myVec1)} msg] $msg
 } {0 3.0}
 
-test vector.124 {blt::vector expr sort(myVec1)} {
+test vector.130 {blt::vector expr sort(myVec1)} {
     list [catch {blt::vector expr sort(myVec1)} msg] $msg
 } {0 {1.0 3.0 4.0 NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.125 {blt::vector expr median(myVec1)} {
+test vector.131 {blt::vector expr median(myVec1)} {
     list [catch {blt::vector expr median(myVec1)} msg] $msg
 } {0 3.0}
 
 
-test vector.126 {blt::vector expr exp(myVec1)} {
+test vector.132 {blt::vector expr exp(myVec1)} {
     list [catch {blt::vector expr exp(myVec1)} msg] $msg
 } {0 {NaN NaN 20.085536923187668 54.598150033144236 NaN NaN NaN NaN NaN NaN 2.718281828459045 NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.127 {blt::vector expr log10(myVec1)} {
+test vector.133 {blt::vector expr log10(myVec1)} {
     list [catch {blt::vector expr log10(myVec1)} msg] $msg
 } {0 {NaN NaN 0.47712125471966244 0.6020599913279624 NaN NaN NaN NaN NaN NaN 0.0 NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.128 {blt::vector expr log(myVec1)} {
+test vector.134 {blt::vector expr log(myVec1)} {
     list [catch {blt::vector expr log(myVec1)} msg] $msg
 } {0 {NaN NaN 1.0986122886681098 1.3862943611198906 NaN NaN NaN NaN NaN NaN 0.0 NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.129 {blt::vector expr badFunc(myVec1)} {
+test vector.135 {blt::vector expr badFunc(myVec1)} {
     list [catch {blt::vector expr badFunc(myVec1)} msg] $msg
 } {1 {can't find a vector named "badFunc"}}
 
-test vector.130 {blt::vector expr myVec2)} {
+test vector.136 {blt::vector expr myVec2)} {
     list [catch {blt::vector expr myVec2} msg] $msg
 } {0 {1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0 9.0 10.0 11.0 12.0 13.0 14.0 15.0 16.0 17.0 18.0 19.0 20.0}}
 
-test vector.131 {blt::vector create myVec7} {
+test vector.137 {blt::vector create myVec7} {
     list [catch {blt::vector create myVec7} msg] $msg
 } {0 ::myVec7}
 
-test vector.132 {blt::vector expr {myVec2 > 3.0 && myVec2 < 13.0}} {
+test vector.138 {blt::vector expr {myVec2 > 3.0 && myVec2 < 13.0}} {
     list [catch { blt::vector expr {myVec2 > 3.0 && myVec2 < 13.0} } msg] $msg
 } {0 {0.0 0.0 0.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0}}
 
-test vector.133 {myVec7 expr {myVec2 > 3.0}} {
+test vector.139 {myVec7 expr {myVec2 > 3.0}} {
     list [catch {myVec7 expr {myVec2 > 3.0}} msg] $msg
 } {0 {}}
 
-test vector.134 {myVec7 values} {
+test vector.140 {myVec7 values} {
     list [catch {myVec7 values} msg] $msg
 } {0 {0.0 0.0 0.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0}}
 
-test vector.135 {myVec7 indices zero} {
+test vector.141 {myVec7 indices zero} {
     list [catch {myVec7 indices zero} msg] $msg
 } {0 {0 1 2}}
 
-test vector.136 {myVec7 indices nonzero} {
+test vector.142 {myVec7 indices nonzero} {
     list [catch {myVec7 indices nonzero} msg] $msg
 } {0 {3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19}}
 
-test vector.137 {myVec7 indices nonempty} {
+test vector.143 {myVec7 indices nonempty} {
     list [catch {myVec7 indices nonempty} msg] $msg
 } {0 {0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19}}
 
-test vector.138 {myVec7 indices empty} {
+test vector.144 {myVec7 indices empty} {
     list [catch {myVec7 indices empty} msg] $msg
 } {0 {}}
 
-test vector.139 {blt::vector expr median(myVec1)} {
+test vector.145 {blt::vector expr median(myVec1)} {
     list [catch {blt::vector expr median(myVec1)} msg] $msg
 } {0 3.0}
 
-test vector.140 {blt::vector expr q1(myVec1)} {
+test vector.146 {blt::vector expr q1(myVec1)} {
     list [catch {blt::vector expr q1(myVec1)} msg] $msg
 } {0 1.0}
 
-test vector.141 {blt::vector expr q2(myVec1)} {
+test vector.147 {blt::vector expr q2(myVec1)} {
     list [catch {blt::vector expr q2(myVec1)} msg] $msg
-} {0 2.0}
+} {0 3.0}
 
-test vector.142 {blt::vector expr q3(myVec1)} {
+test vector.148 {blt::vector expr q3(myVec1)} {
     list [catch {blt::vector expr q3(myVec1)} msg] $msg
 } {0 4.0}
 
-test vector.143 {blt::vector expr myVec1+0.111} {
+test vector.149 {blt::vector expr myVec1+0.111} {
     list [catch {blt::vector expr myVec1+0.111} msg] $msg
 } {0 {NaN NaN 3.111 4.111 NaN NaN NaN NaN NaN NaN 1.111 NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.144 {blt::vector expr ceil(myVec1+0.111)} {
+test vector.150 {blt::vector expr ceil(myVec1+0.111)} {
     list [catch {blt::vector expr ceil(myVec1+0.111)} msg] $msg
 } {0 {NaN NaN 4.0 5.0 NaN NaN NaN NaN NaN NaN 2.0 NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.145 {blt::vector expr floor(myVec1+0.111)} {
+test vector.151 {blt::vector expr floor(myVec1+0.111)} {
     list [catch {blt::vector expr floor(myVec1+0.111)} msg] $msg
 } {0 {NaN NaN 3.0 4.0 NaN NaN NaN NaN NaN NaN 1.0 NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.146 {blt::vector expr floor(myVec1)} {
+test vector.152 {blt::vector expr floor(myVec1)} {
     list [catch {blt::vector expr floor(myVec1)} msg] $msg
 } {0 {NaN NaN 3.0 4.0 NaN NaN NaN NaN NaN NaN 1.0 NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.147 {blt::vector expr ceil(myVec1)} {
+test vector.153 {blt::vector expr ceil(myVec1)} {
     list [catch {blt::vector expr ceil(myVec1)} msg] $msg
 } {0 {NaN NaN 3.0 4.0 NaN NaN NaN NaN NaN NaN 1.0 NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.148 {blt::vector create myVec3 -length 10} {
+test vector.154 {blt::vector create myVec3 -length 10} {
     list [catch {blt::vector create myVec3 -length 10} msg] $msg
 } {0 ::myVec3}
 
 # Is there a graceful way of handling the range when the vector is empty?
 # Should it return an empty string rather than an error? 
-test vector.149 {myVec3 range 1 2} {
+test vector.155 {myVec3 range 1 2} {
     list [catch {myVec3 range 1 2} msg] $msg
 } {0 {NaN NaN}}
 
-test vector.150 {myVec3 range 1 2 3} {
+test vector.156 {myVec3 range 1 2 3} {
     list [catch {myVec3 range 1 2 3} msg] $msg
 } {1 {wrong # args: should be "myVec3 range first last"}}
 
-test vector.151 {myVec3 range 1 } {
+test vector.157 {myVec3 range 1 } {
     list [catch {myVec3 range 1 } msg] $msg
 } {1 {wrong # args: should be "myVec3 range ?first last?"}}
 
-test vector.152 {myVec3 range} {
+test vector.158 {myVec3 range} {
     list [catch {myVec3 range} msg] $msg
 } {0 {NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.153 {myVec3 variable} {
+test vector.159 {myVec3 variable} {
     list [catch {myVec3 variable} msg] $msg
 } {0 ::myVec3}
 
-test vector.154 {myVec3 variable myVar badArg} {
+test vector.160 {myVec3 variable myVar badArg} {
     list [catch {myVec3 variable myVar badArg} msg] $msg
 } {1 {wrong # args: should be "myVec3 variable ?varName?"}}
 
 # linspace uses the length of the vector if no step is given.
-test vector.155 {myVec3 linspace 0 20} {
+test vector.161 {myVec3 linspace 0 20} {
     list [catch {myVec3 linspace 0 20} msg] $msg
 } {0 {}}
 
 # sequence will resize the vector. The default number of steps is 1.
-test vector.156 {myVec3 sequence 0 20 20/9} {
+test vector.162 {myVec3 sequence 0 20 20/9} {
     list [catch {myVec3 sequence 0 20 [expr 20.0/9]} msg] $msg
 } {0 {}}
 
-test vector.157 {myVec3 values} {
+test vector.163 {myVec3 values} {
     list [catch {myVec3 values} msg] $msg
 } {0 {0.0 2.2222222222222223 4.444444444444445 6.666666666666667 8.88888888888889 11.11111111111111 13.333333333333334 15.555555555555557 17.77777777777778 20.0}}
 
-test vector.158 {myVec3 random 10} {
+test vector.164 {myVec3 random 10} {
     list [catch {myVec3 random 10} msg] $msg
 } {0 {}}
 
-test vector.159 {myVec3 values} {
+test vector.165 {myVec3 values} {
     list [catch {myVec3 values} msg] $msg
 } {0 {0.8788511227621747 0.7958066229216172 0.4808272810570422 0.5256732582083217 0.45916247450539416 0.9454757943603767 0.6461477888718399 0.5854443700928513 0.6398346405389113 0.9568804954767529}}
 
-test vector.160 {myVec3 value set all 4.0} {
+test vector.166 {myVec3 value set all 4.0} {
     list [catch {myVec3 value set all 4.0} msg] $msg
 } {0 4.0}
 
-test vector.161 {myVec3 values} {
+test vector.167 {myVec3 values} {
     list [catch {myVec3 values} msg] $msg
 } {0 {4.0 4.0 4.0 4.0 4.0 4.0 4.0 4.0 4.0 4.0}}
 
-test vector.162 {myVec3 value set all 0.0} {
+test vector.168 {myVec3 value set all 0.0} {
     list [catch {myVec3 value set all 0.0} msg] $msg
 } {0 0.0}
 
-test vector.163 {myVec3 values} {
+test vector.169 {myVec3 values} {
     list [catch {myVec3 values} msg] $msg
 } {0 {0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0}}
 
-test vector.164 {myVec3 value set 1:end 1.0} {
+test vector.170 {myVec3 value set 1:end 1.0} {
     list [catch {myVec3 value set 1:end 1.0} msg] $msg
 } {0 1.0}
 
-test vector.165 {myVec3 values} {
+test vector.171 {myVec3 values} {
     list [catch {myVec3 values} msg] $msg
 } {0 {0.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0}}
 
-test vector.166 {myVec3 value set 1:3 14.0} {
+test vector.172 {myVec3 value set 1:3 14.0} {
     list [catch {
 	myVec3 value set 1:3 14.0
 	myVec3 values
     } msg] $msg
 } {0 {0.0 14.0 14.0 14.0 1.0 1.0 1.0 1.0 1.0 1.0}}
 
-test vector.167 {myVec3 value set 0:end 7.0} {
+test vector.173 {myVec3 value set 0:end 7.0} {
     list [catch {myVec3 value set 0:end 7.0} msg] $msg
 } {0 7.0}
 
-test vector.168 {myVec3 values} {
+test vector.174 {myVec3 values} {
     list [catch {myVec3 values} msg] $msg
 } {0 {7.0 7.0 7.0 7.0 7.0 7.0 7.0 7.0 7.0 7.0}}
 
-test vector.169 {myVec3 value set 0:end++ 2.0} {
+test vector.175 {myVec3 value set 0:end++ 2.0} {
     list [catch {myVec3 value set 0:end++ 2.0} msg] $msg
 } {1 {bad index "end++"}}
 
-test vector.170 {myVec3 length} {
+test vector.176 {myVec3 length} {
     list [catch {myVec3 length} msg] $msg
 } {0 10}
 
-test vector.171 {myVec3 value set ++end 2.0} {
+test vector.177 {myVec3 value set ++end 2.0} {
     list [catch {myVec3 value set ++end 2.0} msg] $msg
 } {0 2.0}
 
-test vector.172 {myVec3 value set 0:end 2.0} {
+test vector.178 {myVec3 value set 0:end 2.0} {
     list [catch {myVec3 value set 0:end 2.0} msg] $msg
 } {0 2.0}
 
-test vector.173 {myVec3 length} {
+test vector.179 {myVec3 length} {
     list [catch {myVec3 length} msg] $msg
 } {0 11}
 
-test vector.174 {myVec3 values} {
+test vector.180 {myVec3 values} {
     list [catch {myVec3 values} msg] $msg
 } {0 {2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0}}
 
-test vector.175 {myVec3 delete end} {
+test vector.181 {myVec3 delete end} {
     list [catch {
 	myVec3 delete end
     } msg] $msg
 } {0 {}}
 
-test vector.176 {myVec3 value set ++end 0.0} {
+test vector.182 {myVec3 value set ++end 0.0} {
     list [catch {
 	myVec3 value set ++end 100.0
     } msg] $msg
 } {0 100.0}
 
-test vector.177 {myVec3 length} {
+test vector.183 {myVec3 length} {
     list [catch {myVec3 length} msg] $msg
 } {0 11}
 
-test vector.178 {myVec3 values} {
+test vector.184 {myVec3 values} {
     list [catch {myVec3 values} msg] $msg
 } {0 {2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 100.0}}
-
-test vector.179 {myVec3 values} {
-    list [catch {myVec3 values} msg] $msg
-} {0 {2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 100.0}}
-
-test vector.180 {myVec3 value set end 0.0} {
-    list [catch {myVec3 value set end 0.0} msg] $msg
-} {0 0.0}
-
-test vector.181 {myVec3 values} {
-    list [catch {myVec3 values} msg] $msg
-} {0 {2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 0.0}}
-
-test vector.182 {myVec3 value set 0 0.0} {
-    list [catch {myVec3 value set 0 0.0} msg] $msg
-} {0 0.0}
-
-test vector.183 {myVec3 values} {
-    list [catch {myVec3 values} msg] $msg
-} {0 {0.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 0.0}}
-
-test vector.184 {myVec3 delete end} {
-    list [catch {myVec3 delete end} msg] $msg
-} {0 {}}
 
 test vector.185 {myVec3 values} {
     list [catch {myVec3 values} msg] $msg
-} {0 {0.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0}}
+} {0 {2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 100.0}}
 
-test vector.186 {myVec3 linspace 0 0} {
-    list [catch {myVec3 linspace 0 0} msg] $msg
-} {0 {}}
+test vector.186 {myVec3 value set end 0.0} {
+    list [catch {myVec3 value set end 0.0} msg] $msg
+} {0 0.0}
 
 test vector.187 {myVec3 values} {
     list [catch {myVec3 values} msg] $msg
+} {0 {2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 0.0}}
+
+test vector.188 {myVec3 value set 0 0.0} {
+    list [catch {myVec3 value set 0 0.0} msg] $msg
+} {0 0.0}
+
+test vector.189 {myVec3 values} {
+    list [catch {myVec3 values} msg] $msg
+} {0 {0.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 0.0}}
+
+test vector.190 {myVec3 delete end} {
+    list [catch {myVec3 delete end} msg] $msg
+} {0 {}}
+
+test vector.191 {myVec3 values} {
+    list [catch {myVec3 values} msg] $msg
+} {0 {0.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0 2.0}}
+
+test vector.192 {myVec3 linspace 0 0} {
+    list [catch {myVec3 linspace 0 0} msg] $msg
+} {0 {}}
+
+test vector.193 {myVec3 values} {
+    list [catch {myVec3 values} msg] $msg
 } {0 {0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0}}
 
-test vector.188 {myVec1 values} {
+test vector.194 {myVec1 values} {
     list [catch {myVec1 values} msg] $msg
 } {0 {NaN NaN 3.0 4.0 NaN NaN NaN NaN NaN NaN 1.0 NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.189 {myVec1 sort -help} {
+test vector.195 {myVec1 sort -help} {
     list [catch {myVec1 sort -help} msg] $msg
 } {1 {The following switches are available:
    -decreasing 
@@ -889,212 +909,212 @@ test vector.189 {myVec1 sort -help} {
    -unique 
    -values }}
 
-test vector.190 {myVec1 sort -indices} {
+test vector.196 {myVec1 sort -indices} {
     list [catch {myVec1 sort -indices} msg] $msg
 } {0 {10 2 3 0 1 4 5 6 7 8 9 11 12 13 14 15 16 17 18 19}}
 
-test vector.191 {myVec1 sort -values} {
+test vector.197 {myVec1 sort -values} {
     list [catch {
 	myVec1 sort -values
     } msg] $msg
 } {0 {1.0 3.0 4.0 NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.192 {myVec1 sort -decreasing -values} {
+test vector.198 {myVec1 sort -decreasing -values} {
     list [catch {myVec1 sort -decreasing -values} msg] $msg
 } {0 {NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN 4.0 3.0 1.0}}
 
-test vector.193 {myVec1 sort -uniq -values} {
+test vector.199 {myVec1 sort -uniq -values} {
     list [catch {myVec1 sort -uniq -values} msg] $msg
 } {0 {1.0 3.0 4.0 NaN}}
 
-test vector.194 {myVec1 sort myVec1} {
+test vector.200 {myVec1 sort myVec1} {
     list [catch {myVec1 sort myVec1} msg] $msg
 } {0 {}}
 
-test vector.195 {myVec1 pack} {
+test vector.201 {myVec1 pack} {
     list [catch {myVec1 pack} msg] $msg
 } {0 17}
 
-test vector.196 {myVec1 sort} {
+test vector.202 {myVec1 sort} {
     list [catch {myVec1 sort} msg] $msg
 } {0 {}}
 
-test vector.197 {myVec1 values} {
+test vector.203 {myVec1 values} {
     list [catch {myVec1 values} msg] $msg
 } {0 {1.0 3.0 4.0}}
 
-test vector.198 {myVec1 length} {
+test vector.204 {myVec1 length} {
     list [catch {myVec1 length} msg] $msg
 } {0 3}
 
-test vector.199 {myVec1 count empty} {
+test vector.205 {myVec1 count empty} {
     list [catch {myVec1 count empty} msg] $msg
 } {0 0}
 
-test vector.200 {myVec1 count zero} {
+test vector.206 {myVec1 count zero} {
     list [catch {myVec1 count zero} msg] $msg
 } {0 0}
 
-test vector.201 {myVec3 duplicate} {
+test vector.207 {myVec3 duplicate} {
     list [catch {myVec3 duplicate} msg] $msg
 } {0 ::vector8}
 
-test vector.202 {myVec3 duplicate myVec4} {
+test vector.208 {myVec3 duplicate myVec4} {
     list [catch {myVec3 duplicate myVec4} msg] $msg
 } {0 ::myVec4}
 
-test vector.203 {blt::vector expr myVec4==myVec3} {
+test vector.209 {blt::vector expr myVec4==myVec3} {
     list [catch {blt::vector expr myVec4==myVec3} msg] $msg
 } {0 {1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0}}
 
-test vector.204 {blt::vector create myVec5 -length 20} {
+test vector.210 {blt::vector create myVec5 -length 20} {
     list [catch {blt::vector create myVec5 -length 20} msg] $msg
 } {0 ::myVec5}
 
-test vector.205 {myVec5 length} {
+test vector.211 {myVec5 length} {
     list [catch {myVec5 length} msg] $msg
 } {0 20}
 
-test vector.206 {myVec5 values} {
+test vector.212 {myVec5 values} {
     list [catch {myVec5 values} msg] $msg
 } {0 {NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.207 {blt::vector expr myVec5==myVec5} {
+test vector.213 {blt::vector expr myVec5==myVec5} {
     list [catch {blt::vector expr myVec5==myVec5} msg] $msg
 } {0 {NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.208 {blt::vector destroy myVec4 vector8} {
+test vector.214 {blt::vector destroy myVec4 vector8} {
     list [catch {blt::vector destroy myVec4 vector8} msg] $msg
 } {0 {}}
 
-test vector.209 {myVec set (missing arg)} {
+test vector.215 {myVec set (missing arg)} {
     list [catch {myVec set} msg] $msg
 } {1 {wrong # args: should be "myVec set item"}}
 
 
-test vector.210 {myVec3 value badOp} {
+test vector.216 {myVec3 value badOp} {
     list [catch {myVec3 value badOp} msg] $msg
 } {1 {bad operation "badOp": should be one of...
   myVec3 value get index
   myVec3 value set index value
   myVec3 value unset ?index...?}}
 
-test vector.211 {myVec3 value badOp extraArgs } {
+test vector.217 {myVec3 value badOp extraArgs } {
     list [catch {myVec3 value badOp extraArgs} msg] $msg
 } {1 {bad operation "badOp": should be one of...
   myVec3 value get index
   myVec3 value set index value
   myVec3 value unset ?index...?}}
 
-test vector.212 {myVec3 linspace 1 10} {
+test vector.218 {myVec3 linspace 1 10} {
     list [catch {myVec3 linspace 1 10} msg] $msg
 } {0 {}}
 
-test vector.213 {myVec3 value get } {
+test vector.219 {myVec3 value get } {
     list [catch {myVec3 value get} msg] $msg
 } {1 {wrong # args: should be "myVec3 value get index"}}
 
-test vector.214 {myVec3 value get badIndex} {
+test vector.220 {myVec3 value get badIndex} {
     list [catch {myVec3 value get badIndex} msg] $msg
 } {1 {bad index "badIndex"}}
 
-test vector.215 {myVec3 value get -1} {
+test vector.221 {myVec3 value get -1} {
     list [catch {myVec3 value get -1} msg] $msg
 } {1 {index "-1" is out of range}}
 
-test vector.216 {myVec3 value get ++end} {
+test vector.222 {myVec3 value get ++end} {
     list [catch {myVec3 value get ++end} msg] $msg
 } {1 {can't get index "++end"}}
 
-test vector.217 {myVec3 value get min} {
+test vector.223 {myVec3 value get min} {
     list [catch {myVec3 value get min} msg] $msg
 } {0 1.0}
 
-test vector.218 {myVec3 value get max} {
+test vector.224 {myVec3 value get max} {
     list [catch {myVec3 value get max} msg] $msg
 } {0 10.0}
 
-test vector.219 {myVec3 value get 0} {
+test vector.225 {myVec3 value get 0} {
     list [catch {myVec3 value get 0} msg] $msg
 } {0 1.0}
 
-test vector.220 {myVec3 value get 1} {
+test vector.226 {myVec3 value get 1} {
     list [catch {myVec3 value get 1} msg] $msg
 } {0 2.0}
 
-test vector.221 {myVec3 value get end} {
+test vector.227 {myVec3 value get end} {
     list [catch {myVec3 value get end} msg] $msg
 } {0 10.0}
 
-test vector.222 {myVec3 value get 0 extraArg} {
+test vector.228 {myVec3 value get 0 extraArg} {
     list [catch {myVec3 value get 0 extraArg} msg] $msg
 } {1 {wrong # args: should be "myVec3 value get index"}}
 
-test vector.223 {myVec3 value set ++end 1000.0} {
+test vector.229 {myVec3 value set ++end 1000.0} {
     list [catch {myVec3 value set ++end 1000.0} msg] $msg
 } {0 1000.0}
 
-test vector.224 {myVec3 value unset end} {
+test vector.230 {myVec3 value unset end} {
     list [catch {myVec3 value unset end} msg] $msg
-} {0 {}}
-
-test vector.225 {myVec3 value get end} {
-    list [catch {myVec3 value get end} msg] $msg
-} {0 NaN}
-
-test vector.226 {myVec3 value set all 1.0} {
-    list [catch {myVec3 value set all 1.0} msg] $msg
-} {0 1.0}
-
-test vector.227 {myVec3 value unset all} {
-    list [catch {myVec3 value unset all} msg] $msg
-} {0 {}}
-
-test vector.228 {myVec3 value get end} {
-    list [catch {myVec3 value get end} msg] $msg
-} {0 NaN}
-
-test vector.229 {myVec3 value set all 1.0} {
-    list [catch {myVec3 value set all 1.0} msg] $msg
-} {0 1.0}
-
-test vector.230 {myVec3 value unset 0:end} {
-    list [catch {myVec3 value unset 0:end} msg] $msg
 } {0 {}}
 
 test vector.231 {myVec3 value get end} {
     list [catch {myVec3 value get end} msg] $msg
 } {0 NaN}
 
-test vector.232 {vector create myVec6} {
+test vector.232 {myVec3 value set all 1.0} {
+    list [catch {myVec3 value set all 1.0} msg] $msg
+} {0 1.0}
+
+test vector.233 {myVec3 value unset all} {
+    list [catch {myVec3 value unset all} msg] $msg
+} {0 {}}
+
+test vector.234 {myVec3 value get end} {
+    list [catch {myVec3 value get end} msg] $msg
+} {0 NaN}
+
+test vector.235 {myVec3 value set all 1.0} {
+    list [catch {myVec3 value set all 1.0} msg] $msg
+} {0 1.0}
+
+test vector.236 {myVec3 value unset 0:end} {
+    list [catch {myVec3 value unset 0:end} msg] $msg
+} {0 {}}
+
+test vector.237 {myVec3 value get end} {
+    list [catch {myVec3 value get end} msg] $msg
+} {0 NaN}
+
+test vector.238 {vector create myVec6} {
     list [catch {blt::vector create myVec6} msg] $msg
 } {0 ::myVec6}
 
-test vector.233 {myVec6 populate} {
+test vector.239 {myVec6 populate} {
     list [catch {myVec6 populate} msg] $msg
 } {1 {wrong # args: should be "myVec6 populate vecName density"}}
 
-test vector.234 {myVec6 populate myVec4} {
+test vector.240 {myVec6 populate myVec4} {
     list [catch {myVec6 populate myVec4} msg] $msg
 } {1 {wrong # args: should be "myVec6 populate vecName density"}}
 
-test vector.235 {myVec6 populate myVec3 10} {
+test vector.241 {myVec6 populate myVec3 10} {
     list [catch {myVec6 populate myVec3 10} msg] $msg
 } {0 {}}
 
-test vector.236 {myVec6 values} {
+test vector.242 {myVec6 values} {
     list [catch {myVec6 values} msg] $msg
 } {0 {NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN}}
 
-test vector.237 {myVec6 populate myVec2 2} {
+test vector.243 {myVec6 populate myVec2 2} {
     list [catch {myVec6 populate myVec2 2} msg] $msg
 } {0 {}}
 
-test vector.238 {myVec6 values} {
+test vector.244 {myVec6 values} {
     list [catch {myVec6 values} msg] $msg
 } {0 {1.0 1.3333333333333333 1.6666666666666665 2.0 2.3333333333333335 2.6666666666666665 3.0 3.3333333333333335 3.6666666666666665 4.0 4.333333333333333 4.666666666666667 5.0 5.333333333333333 5.666666666666667 6.0 6.333333333333333 6.666666666666667 7.0 7.333333333333333 7.666666666666667 8.0 8.333333333333334 8.666666666666666 9.0 9.333333333333334 9.666666666666666 10.0 10.333333333333334 10.666666666666666 11.0 11.333333333333334 11.666666666666666 12.0 12.333333333333334 12.666666666666666 13.0 13.333333333333334 13.666666666666666 14.0 14.333333333333334 14.666666666666666 15.0 15.333333333333334 15.666666666666666 16.0 16.333333333333332 16.666666666666668 17.0 17.333333333333332 17.666666666666668 18.0 18.333333333333332 18.666666666666668 19.0 19.333333333333332 19.666666666666668 20.0}}
 
-test vector.239 {sum} {
+test vector.245 {sum} {
     list [catch {
 	myVec6 set { 1 2 3 4 }
     	blt::vector expr sum(myVec6)
@@ -1102,39 +1122,39 @@ test vector.239 {sum} {
 } {0 10.0}
 
 
-test vector.240 {blt::vector expr myVec6(0))} {
+test vector.246 {blt::vector expr myVec6(0))} {
     list [catch {blt::vector expr myVec6(0)} msg] $msg
 } {0 1.0}
 
-test vector.241 {blt::vector expr myVec6(1))} {
+test vector.247 {blt::vector expr myVec6(1))} {
     list [catch {blt::vector expr myVec6(1)} msg] $msg
 } {0 2.0}
 
-test vector.242 {blt::vector expr myVec6(3))} {
+test vector.248 {blt::vector expr myVec6(3))} {
     list [catch {blt::vector expr myVec6(3)} msg] $msg
 } {0 4.0}
 
-test vector.243 {blt::vector expr myVec6(2:3))} {
+test vector.249 {blt::vector expr myVec6(2:3))} {
     list [catch {blt::vector expr myVec6(2:3)} msg] $msg
 } {0 {3.0 4.0}}
 
-test vector.244 {blt::vector expr myVec6(end))} {
+test vector.250 {blt::vector expr myVec6(end))} {
     list [catch {blt::vector expr myVec6(end)} msg] $msg
 } {0 4.0}
 
-test vector.245 {blt::vector expr myVec6(4))} {
+test vector.251 {blt::vector expr myVec6(4))} {
     list [catch {blt::vector expr myVec6(4)} msg] $msg
 } {1 {index "4" is out of range}}
 
-test vector.245 {blt::vector create myVector} {
+test vector.252 {blt::vector create myVector} {
     list [catch {blt::vector create myVector} msg] $msg
 } {0 ::myVector}
 
-test vector.245 {myVector merge myVec6 myVec3} {
+test vector.253 {myVector merge myVec6 myVec3} {
     list [catch {myVector merge myVec6 myVec3} msg] $msg
 } {1 {vectors "::myVector" and "::myVec3" differ in length}}
 
-test vector.245 {myVector merge myVec6 myVec3} {
+test vector.254 {myVector merge myVec6 myVec3} {
     list [catch {
 	myVec6 set "0 2 4 6 8"
 	myVec3 set "1 3 5 7 9"
@@ -1142,11 +1162,11 @@ test vector.245 {myVector merge myVec6 myVec3} {
     } msg] $msg
 } {0 {}}
 
-test vector.245 {myVector values} {
+test vector.255 {myVector values} {
     list [catch {myVector values} msg] $msg
 } {0 {0.0 1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0 9.0}}
 
-test vector.245 {myVector merge myVec6 myVec3} {
+test vector.256 {myVector merge myVec6 myVec3} {
     list [catch {
 	myVec6 set "0 2 4 6 8"
 	myVec3 set "1 3 5 7 9"
@@ -1154,71 +1174,220 @@ test vector.245 {myVector merge myVec6 myVec3} {
     } msg] $msg
 } {0 {}}
 
-test vector.245 {myVector values} {
+test vector.257 {myVector values} {
     list [catch {myVector values} msg] $msg
 } {0 {1.0 0.0 3.0 2.0 5.0 4.0 7.0 6.0 9.0 8.0}}
 
-test vector.245 {myVector split a b} {
+test vector.258 {myVector split a b} {
     list [catch {
 	blt::vector create a
 	blt::vector create b
 	myVector split a b} msg] $msg
 } {0 {}}
 
-test vector.245 {a values} {
+test vector.259 {a values} {
     list [catch {a values} msg] $msg
 } {0 {1.0 3.0 5.0 7.0 9.0}}
 
-test vector.245 {b values} {
+test vector.260 {b values} {
     list [catch {b values} msg] $msg
 } {0 {0.0 2.0 4.0 6.0 8.0}}
 
-test vector.245 {b * 3} {
+test vector.261 {b * 3} {
     list [catch {b * 3} msg] $msg
 } {0 {0.0 6.0 12.0 18.0 24.0}}
 
-test vector.245 {b - 1} {
+test vector.262 {b - 1} {
     list [catch {b - 1} msg] $msg
 } {0 {-1.0 1.0 3.0 5.0 7.0}}
 
-test vector.245 {b / 2} {
+test vector.263 {b / 2} {
     list [catch {b / 2} msg] $msg
 } {0 {0.0 1.0 2.0 3.0 4.0}}
 
-test vector.245 {b + 1} {
+test vector.264 {b + 1} {
     list [catch {b + 1} msg] $msg
 } {0 {1.0 3.0 5.0 7.0 9.0}}
 
-test vector.245 { preallocated vector } {
+test vector.265 { preallocated vector } {
     list [catch { blt::vector x_values(50) } msg] $msg
 } {0 ::x_values}
 
-test vector.246 { preallocated vector } {
+test vector.266 { preallocated vector } {
     list [catch {
     	set x_values(end) 52
     } msg] $msg
 } {0 52}
 
-test vector.246 { preallocated vector } {
+test vector.267 { preallocated vector } {
     list [catch { x_values values } msg] $msg
 } {0 {NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN 52.0}}
 
-test vector.246 { preallocated vector } {
+test vector.268 { preallocated vector } {
     list [catch { set x_values(end) } msg] $msg
 } {0 52.0}
 
-test vector.245 { preallocated vector } {
-    list [catch { blt::vector create x_values(50) } msg] $msg
+test vector.269 { preallocated vector } {
+    list [catch { blt::vector x_values(50) } msg] $msg
 } {0 ::x_values}
 
-test vector.245 { preallocated vector } {
-    list [catch { blt::vector create y_values -length 50 } msg] $msg
-} {0 ::y_values}
+test vector.270 { destroy vector } {
+    list [catch { blt::vector destroy myVec1 } msg] $msg
+} {0 {}}
+
+test vector.271 { create vector } {
+    list [catch { blt::vector create myVec1 } msg] $msg
+} {0 ::myVec1}
+
+test vector.272 { set vector } {
+    list [catch { myVec1 set "2 7 3 12 9" } msg] $msg
+} {0 {}}
+
+test vector.273 { vector sum } {
+    list [catch { blt::vector expr sum(myVec1) } msg] $msg
+} {0 33.0}
+
+test vector.274 { vector mean } {
+    list [catch { blt::vector expr mean(myVec1) } msg] $msg
+} {0 6.6}
+
+test vector.275 { vector var } {
+    list [catch { blt::vector expr var(myVec1) } msg] $msg
+} {0 17.3}
+
+# 
+test vector.276 { set vector } {
+    list [catch { myVec1 set "6 47 49 15 43 41 7 39 43 41 36" } msg] $msg
+} {0 {}}
+
+test vector.277 { vector mean } {
+    list [catch { format %g [blt::vector expr mean(myVec1)] } msg] $msg
+} {0 33.3636}
+
+test vector.278 { vector median } {
+    list [catch { blt::vector expr median(myVec1) } msg] $msg
+} {0 41.0}
 
 
+test vector.279 { vector q1 } {
+    list [catch { blt::vector expr q1(myVec1) } msg] $msg
+} {0 15.0}
+
+test vector.280 { vector q2 } {
+    list [catch { blt::vector expr q2(myVec1) } msg] $msg
+} {0 41.0}
+
+test vector.281 { vector q3 } {
+    list [catch { blt::vector expr q3(myVec1) } msg] $msg
+} {0 43.0}
+
+ 
+test vector.282 { set vector } {
+    list [catch { myVec1 set "1 2 4 5 9 25 1 3 4 1" } msg] $msg
+} {0 {}}
+
+test vector.283 { vector mean } {
+    list [catch { format %g [blt::vector expr mean(myVec1)] } msg] $msg
+} {0 5.5}
+
+test vector.284 { vector median } {
+    list [catch { blt::vector expr median(myVec1) } msg] $msg
+} {0 3.5}
+
+test vector.285 { vector q1 } {
+    list [catch { blt::vector expr q1(myVec1) } msg] $msg
+} {0 1.5}
+
+test vector.286 { vector q2 } {
+    list [catch { blt::vector expr q2(myVec1) } msg] $msg
+} {0 3.5}
+
+test vector.287 { vector q3 } {
+    list [catch { blt::vector expr q3(myVec1) } msg] $msg
+} {0 7.0}
+
+test vector.288 { vector pvar } {
+    list [catch { format %g [blt::vector expr pvar(myVec1)] } msg] $msg
+} {0 47.65}
+
+test vector.289 { vector var } {
+    list [catch { format %g [blt::vector expr var(myVec1)] } msg] $msg
+} {0 52.9444}
+
+test vector.290 { set vector } {
+    list [catch { myVec1 set "2 4 4 4 5 5 7 9" } msg] $msg
+} {0 {}}
+
+test vector.291 { vector mean } {
+    list [catch { format %g [blt::vector expr mean(myVec1)] } msg] $msg
+} {0 5}
+
+test vector.292 { vector median } {
+    list [catch { blt::vector expr median(myVec1) } msg] $msg
+} {0 4.5}
+
+test vector.293 { vector var } {
+    list [catch { format %g [blt::vector expr var(myVec1)] } msg] $msg
+} {0 4.57143}
+
+test vector.293 { vector pvar } {
+    list [catch { blt::vector expr pvar(myVec1) } msg] $msg
+} {0 4.0}
+
+test vector.294 { vector pdev } {
+    list [catch { blt::vector expr pdev(myVec1) } msg] $msg
+} {0 2.0}
+
+test vector.294 { vector sdev } {
+    list [catch { format %g [blt::vector expr sdev(myVec1)] } msg] $msg
+} {0 2.13809}
+
+test vector.295 { set vector } {
+    list [catch { myVec1 set "23 30 31 15 46" } msg] $msg
+} {0 {}}
+
+test vector.296 { vector mean } {
+    list [catch { blt::vector expr mean(myVec1) } msg] $msg
+} {0 29.0}
+
+
+test vector.297 { set vector } {
+    list [catch { myVec1 set {
+	25 25
+	75 75 75
+	125 125 125 125 125
+	175 175 175 175 175 175
+	225 225 225 225
+    } } msg] $msg
+} {0 {}}
+
+test vector.298 { vector mean } {
+    list [catch { blt::vector expr mean(myVec1) } msg] $msg
+} {0 142.5}
+
+test vector.299 { vector sdev } {
+    list [catch { format %.2f [blt::vector expr sdev(myVec1)] } msg] $msg
+} {0 63.40}
+
+test vector.300 { vector pdev } {
+    list [catch { format %.2f [blt::vector expr pdev(myVec1)] } msg] $msg
+} {0 61.80}
+
+test vector.301 { vector skew } {
+    list [catch { format %.2f [blt::vector expr skew(myVec1)] } msg] $msg
+} {0 -0.39}
+
+test vector.297 { set vector } {
+    list [catch { myVec1 set {
+	2.225073858507201383090e-308
+    } } msg] $msg
+} {0 {}}
+
+test vector.297 { expr / 3 } {
+    list [catch { blt::vector expr {myVec1 * 1e-16} } msg] $msg
+} {0 0.0}
 
 exit 0
-
 
 
     {"*",         1, ArithOp,     3, 3, "item",},       /*Deprecated*/
@@ -1260,3 +1429,7 @@ exit 0
     {"value",     5, ValueOp,     2, 0, "oper",},
     {"values",    6, ValuesOp,    2, 0, "?switches?",},
     {"variable",  3, MapOp,       2, 3, "?varName?",},
+
+
+
+

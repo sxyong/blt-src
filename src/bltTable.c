@@ -252,15 +252,15 @@ static Blt_SwitchSpec searchSwitches[] =
 
 typedef struct {
     const char *pattern;
-    const char *slave;
+    const char *widget;
 } NamesSwitches;
 
 static Blt_SwitchSpec namesSwitches[] = 
 {
     {BLT_SWITCH_STRING, "-pattern", "pattern", (char *)NULL,
         Blt_Offset(NamesSwitches, pattern), 0, 0,},
-    {BLT_SWITCH_STRING, "-slave", "widget", (char *)NULL,
-        Blt_Offset(NamesSwitches, slave), 0, 0},
+    {BLT_SWITCH_STRING, "-widget", "widget", (char *)NULL,
+        Blt_Offset(NamesSwitches, widget), 0, 0},
     {BLT_SWITCH_END}
 };
 
@@ -1168,15 +1168,15 @@ WidgetCustodyProc(
  *
  * WidgetGeometryProc --
  *
- *      This procedure is invoked by Tk_GeometryRequest for widgets managed by
- *      the table geometry manager.
+ *      This procedure is invoked by Tk_GeometryRequest for widgets managed
+ *      by the table geometry manager.
  *
  * Results:
  *      None.
  *
  * Side effects:
- *      Arranges for the table to have its layout re-computed and re-arranged
- *      at the next idle point.
+ *      Arranges for the table to have its layout re-computed and
+ *      re-arranged at the next idle point.
  *
  * ---------------------------------------------------------------------------- */
 /* ARGSUSED */
@@ -1247,10 +1247,10 @@ GetEntry(Tcl_Interp *interp, Table *tablePtr, const char *string,
  *
  * CreateEntry --
  *
- *      This procedure creates and initializes a new Entry structure to hold a
- *      widget.  A valid widget has a parent widget that is either a) the
- *      container widget itself or b) a mutual ancestor of the container
- *      widget.
+ *      This procedure creates and initializes a new Entry structure to
+ *      hold a widget.  A valid widget has a parent widget that is either
+ *      a) the container widget itself or b) a mutual ancestor of the
+ *      container widget.
  *
  * Results:
  *      Returns a pointer to the new structure describing the new widget
@@ -2720,7 +2720,7 @@ GetSpan(PartitionInfo *piPtr, TableEntry *entryPtr)
      * Subtract off the padding on either side of the span, since the
      * widget can't grow into it.
      */
-    rcPtr->pad.side2 = 0;
+    /*rcPtr->pad.side2 = 0;*/
     spaceUsed -= (startPtr->pad.side1 + rcPtr->pad.side2 + piPtr->ePad);
     return spaceUsed;
 }
@@ -3755,6 +3755,25 @@ ArrangeEntries(Table *tablePtr)         /* Table widget structure */
     }
 }
 
+static INLINE int
+SizesDiffer(Table *tablePtr)
+{
+    int reqWidth, reqHeight, numChildren;
+
+    numChildren = Blt_Chain_GetLength(tablePtr->chain);
+    reqWidth = Tk_ReqWidth(tablePtr->tkwin);
+    if (((numChildren > 0) || (reqWidth > 1)) &&
+        (tablePtr->normal.width != reqWidth)) {
+        return 1;
+    }
+    reqHeight = Tk_ReqHeight(tablePtr->tkwin);
+    if (((numChildren > 0) || (reqHeight > 1)) &&
+        (tablePtr->normal.height != reqHeight)) {
+        return 1;
+    }
+    return 0;
+}
+
 /*
  *---------------------------------------------------------------------------
  *
@@ -3781,6 +3800,12 @@ ArrangeTable(ClientData clientData)
 
 #ifdef notdef
     fprintf(stderr, "ArrangeTable(%s)\n", Tk_PathName(tablePtr->tkwin));
+    fprintf(stderr, "\tsize=%dx%d\n", Tk_Width(tablePtr->tkwin),
+            Tk_Height(tablePtr->tkwin));
+    fprintf(stderr, "\trequested size=%dx%d\n", Tk_ReqWidth(tablePtr->tkwin),
+            Tk_ReqHeight(tablePtr->tkwin));
+    fprintf(stderr, "\tnormal size=%dx%d\n", tablePtr->normal.width,
+            tablePtr->normal.height);
 #endif
     Tcl_Preserve(tablePtr);
     tablePtr->flags &= ~ARRANGE_PENDING;
@@ -3793,6 +3818,7 @@ ArrangeTable(ClientData clientData)
         tablePtr->eTablePad = tablePtr->editPtr->gridLineWidth;
         tablePtr->eEntryPad = tablePtr->editPtr->entryPad;
     }
+#ifdef notdef
     /*
      * If the table has no children anymore, then don't do anything at all:
      * just leave the container widget's size as-is.
@@ -3802,6 +3828,7 @@ ArrangeTable(ClientData clientData)
         Tcl_Release(tablePtr);
         return;
     }
+#endif
     if (tablePtr->flags & REQUEST_LAYOUT) {
         tablePtr->flags &= ~REQUEST_LAYOUT;
         LayoutPartitions(tablePtr);
@@ -3811,9 +3838,7 @@ ArrangeTable(ClientData clientData)
      * resizing the container.  If the widget's requested size is different,
      * send a request to the container widget's geometry manager to resize.
      */
-    if ((tablePtr->propagate) &&
-        ((tablePtr->normal.width != Tk_ReqWidth(tablePtr->tkwin)) ||
-            (tablePtr->normal.height != Tk_ReqHeight(tablePtr->tkwin)))) {
+    if ((tablePtr->propagate) && (SizesDiffer(tablePtr))) {
         Tk_GeometryRequest(tablePtr->tkwin, tablePtr->normal.width,
             tablePtr->normal.height);
         EventuallyArrangeTable(tablePtr);
@@ -4306,8 +4331,8 @@ ColumnFindOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if (Blt_GetTableFromObj(dataPtr, interp, objv[3], &tablePtr) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (Blt_GetPixelsFromObj(interp, tablePtr->tkwin, objv[4], PIXELS_ANY, &x)
-        != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, tablePtr->tkwin, objv[4],
+        PIXELS_ANY, &x) != TCL_OK) {
         return TCL_ERROR;
     }
     index = -1;
@@ -4725,12 +4750,12 @@ FindOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if (Blt_GetTableFromObj(dataPtr, interp, objv[2], &tablePtr) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (Blt_GetPixelsFromObj(interp, tablePtr->tkwin, objv[3], PIXELS_ANY, &x)
-        != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, tablePtr->tkwin, objv[3],
+        PIXELS_ANY, &x) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (Blt_GetPixelsFromObj(interp, tablePtr->tkwin, objv[4], PIXELS_ANY, &y)
-        != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, tablePtr->tkwin, objv[4],
+        PIXELS_ANY, &y) != TCL_OK) {
         return TCL_ERROR;
     }
     rowPtr = RowSearch(tablePtr, y);
@@ -4767,7 +4792,7 @@ FindOp(ClientData clientData, Tcl_Interp *interp, int objc,
  *      Memory is deallocated (the entry is destroyed), etc.  The affected
  *      tables are is re-computed and arranged at the next idle point.
  *
- *      blt::table forget ?slaveName ...?
+ *      blt::table forget ?widgetName ...?
  *
  *---------------------------------------------------------------------------
  */
@@ -4786,6 +4811,7 @@ ForgetOp(ClientData clientData, Tcl_Interp *interp, int objc,
         Tk_Window tkwin;
         const char *string;
 
+        tablePtr = NULL;
         entryPtr = NULL;
         string = Tcl_GetString(objv[i]);
         tkwin = Tk_NameToWindow(interp, string, dataPtr->tkMain);
@@ -4895,12 +4921,12 @@ NamesOp(ClientData clientData, Tcl_Interp *interp, int objc,
         BLT_SWITCH_DEFAULTS) < 0) {
         return TCL_ERROR;
     }
-    if (switches.slave != NULL) {
+    if (switches.widget != NULL) {
         Blt_HashEntry *hPtr;
         Blt_HashSearch iter;
         Tk_Window tkwin;
 
-        tkwin = Tk_NameToWindow(interp, switches.slave, dataPtr->tkMain);
+        tkwin = Tk_NameToWindow(interp, switches.widget, dataPtr->tkMain);
         if (tkwin == NULL) {
             return TCL_ERROR;
         }
@@ -5250,8 +5276,8 @@ RowFindOp(ClientData clientData, Tcl_Interp *interp, int objc,
     if (Blt_GetTableFromObj(dataPtr, interp, objv[3], &tablePtr) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (Blt_GetPixelsFromObj(interp, tablePtr->tkwin, objv[4], PIXELS_ANY, &y)
-        != TCL_OK) {
+    if (Blt_GetIntegerPixelsFromObj(interp, tablePtr->tkwin, objv[4],
+                PIXELS_ANY, &y) != TCL_OK) {
         return TCL_ERROR;
     }
     index = -1;

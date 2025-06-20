@@ -48,35 +48,35 @@ if test "$4" != "no" ; then
     lib_spec="-l$2"
     dir=""
     LIBS="${lib_spec} ${save_LIBS}"
-    AC_TRY_LINK([
+    AC_LINK_IFELSE([AC_LANG_PROGRAM([[
 #ifdef __cplusplus
 extern "C"
 #endif
 char $3();
-], [$3()], eval "found=yes", eval "found=no")
+]], [[$3()]])],[eval "found=yes"],[eval "found=no"])
     if test "${found}" = "no" ; then
       # Then check locations based on exec_prefix 
       dir=${exec_prefix}/lib
       lib_spec="-L${dir} -l$2 $5"
       LIBS="${lib_spec} ${save_LIBS}"
-      AC_TRY_LINK([
+      AC_LINK_IFELSE([AC_LANG_PROGRAM([[
 #ifdef __cplusplus
 extern "C"
 #endif
 char $3();
-], [$3()], eval "found=yes", eval "found=no")
+]], [[$3()]])],[eval "found=yes"],[eval "found=no"])
     fi
   else 
     # A path was specified.
     for dir in $4 $4/lib ; do 
       lib_spec="-L${dir} -l$2 $5"
       LIBS="${lib_spec} ${save_LIBS}"
-      AC_TRY_LINK([
+      AC_LINK_IFELSE([AC_LANG_PROGRAM([[
 #ifdef __cplusplus
 extern "C"
 #endif
 char $3();
-], [$3()], eval "found=yes", eval "found=no")
+]], [[$3()]])],[eval "found=yes"],[eval "found=no"])
       if test "${found}" = "yes" ; then
 	break
       fi

@@ -58,25 +58,26 @@
 /*
  * Painter --
  *
- * This structure represents a painter used to display picture images.  A
- * painter is specified by a combination of display, visual, colormap, depth,
- * and monitor gamma value.  Painters contain information necessary to display
- * a picture.  This includes both an RGB to pixel map, and a RGB to allocated
- * color map.
+ *      This structure represents a painter used to display picture images.
+ *      A painter is specified by a combination of display, visual,
+ *      colormap, depth, and monitor gamma value.  Painters contain
+ *      information necessary to display a picture.  This includes both an
+ *      RGB to pixel map, and a RGB to allocated color map.
  *
- * Painters may be shared by more than one client and are reference counted.
- * When no clients are using the painter, it is freed.
+ *      Painters may be shared by more than one client and are reference
+ *      counted.  When no clients are using the painter, it is freed.
  */
 
 struct _Blt_Painter {
     Display *display;           /* Display of painter. Used to free colors
                                  * allocated. */
 
-    Visual *visualPtr;          /* Visual information for the class of windows
-                                 * displaying the image. */
+    Visual *visualPtr;          /* Visual information for the class of
+                                 * windows displaying the image. */
 
     Colormap colormap;          /* Colormap used.  This may be the default
-                                 * colormap, or an allocated private map. */
+                                 * colormap, or an allocated private
+                                 * map. */
 
     int depth;                  /* Pixel depth of the display. */
 
@@ -84,21 +85,23 @@ struct _Blt_Painter {
 
     unsigned int flags;         /* Flags listed below. */
 
-    int refCount;               /* # of clients using this painter. If zero,
-                                 * # the painter is freed. */
+    int refCount;               /* # of clients using this painter. If
+                                 * # zero, the painter is freed. */
 
-    Blt_HashEntry *hashPtr;     /* Used to delete the painter entry from the
-                                 * hash table of painters. */
+    Blt_HashEntry *hashPtr;     /* Used to delete the painter entry from
+                                 * the hash table of painters. */
 
     int numColors;              /* # of colors allocated.  */
-    int numRed, numGreen, numBlue;      /* # of intensities for each RGB component. */
+    int numRed, numGreen, numBlue; /* # of intensities for each RGB
+                                    * component. */
 
-    unsigned long pixels[256];  /* Array of pixel values. Needed to deallocate
-                                 * the color palette. Also contains the
-                                 * mapping between linear pixel values (rBits,
-                                 * gBits, bBits) and the actual pixel for
-                                 * PsuedoColor, StaticColor, Greyscale, and
-                                 * StaticGrey visuals.
+    unsigned long pixels[256];  /* Array of pixel values. Needed to
+                                 * deallocate the color palette. Also
+                                 * contains the mapping between linear
+                                 * pixel values (rBits, gBits, bBits) and
+                                 * the actual pixel for PsuedoColor,
+                                 * StaticColor, Greyscale, and StaticGrey
+                                 * visuals.
                                  */
 
     int numPixels;              /* # of pixels allocated in above array. */
@@ -108,8 +111,8 @@ struct _Blt_Painter {
 
     /* 
      * The following arrays are used for DirectColor, PsuedoColor,
-     * StaticColor, Greyscale, and StaticGrey visuals to convert RGB triplets
-     * to a parts of a pixel index.
+     * StaticColor, Greyscale, and StaticGrey visuals to convert RGB
+     * triplets to a parts of a pixel index.
      */
     unsigned int rBits[256], gBits[256], bBits[256];
 
@@ -123,24 +126,25 @@ struct _Blt_Painter {
     unsigned int rMask, gMask, bMask;
 
     unsigned char gammaTable[256]; /* Input gamma lookup table. Used to map
-                                 * non-linear monitor values back to RGB
-                                 * values. This is used whenever we take a
-                                 * snapshot of the screen (e.g. alpha
-                                 * blending).  Computes the power mapping.  D
-                                 * = I^gamma. */
+                                    * non-linear monitor values back to RGB
+                                    * values. This is used whenever we take
+                                    * a snapshot of the screen (e.g. alpha
+                                    * blending).  Computes the power
+                                    * mapping.  D = I^gamma. */
 
-    unsigned char igammaTable[256]; /* Output gamma lookup table. Used to map
-                                 * RGB values to non-linear monitor
-                                 * values. Computes the inverse power mapping.
-                                 * I~ = D^1/gamma. */
+    unsigned char igammaTable[256]; /* Output gamma lookup table. Used to
+                                     * map RGB values to non-linear monitor
+                                     * values. Computes the inverse power
+                                     * mapping.  I~ = D^1/gamma. */
 
-    int isMonochrome;           /* Indicates if the display uses a single
-                                 * color component (e.g. 4-bit grayscale). */
+    int isMonochrome;               /* Indicates if the display uses a
+                                     * single color component (e.g. 4-bit
+                                     * grayscale). */
 
-    Blt_Pixel palette[256];     /* Maps the picture's 8-bit RGB values to the
-                                 * RGB values of the colors actually
-                                 * allocated. This is used for dithering the
-                                 * picture. */
+    Blt_Pixel palette[256];         /* Maps the picture's 8-bit RGB values
+                                     * to the RGB values of the colors
+                                     * actually allocated. This is used for
+                                     * dithering the picture. */
 
 };
 

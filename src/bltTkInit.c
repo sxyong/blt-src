@@ -116,6 +116,9 @@ static Tcl_AppInitProc *cmdProcs[] =
 #ifndef NO_TABLEMGR
     Blt_TableMgrCmdInitProc,
 #endif
+#ifndef NO_STYLEDTEXT
+    Blt_StyledTextCmdInitProc,
+#endif
 #ifndef NO_TABSET
     Blt_TabsetCmdInitProc,
 #endif
@@ -155,55 +158,11 @@ static Tcl_AppInitProc *cmdProcs[] =
     (Tcl_AppInitProc *) NULL
 };
 
-/*LINTLIBRARY*/
 int
-Blt_TkInit(Tcl_Interp *interp)         /* Interpreter to add extra commands */
+Blt_InitTkRelatedFeatures(Tcl_Interp *interp) 
 {
     Tcl_Namespace *nsPtr;
-    Tcl_AppInitProc **p;
-#ifdef USE_BLT_STUBS
-    extern BltTkProcs bltTkProcs;
-#endif
-    int result;
-
-#ifdef USE_TCL_STUBS
-    if (Tcl_InitStubs(interp, TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
-        return TCL_ERROR;
-    };
-#endif  /*USE_TCL_STUBS*/
-#if (_TCL_VERSION >= _VERSION(8,1,0)) 
-#ifdef USE_TK_STUBS
-    if (Tk_InitStubs(interp, TK_VERSION_COMPILED, PKG_ANY) == NULL) {
-        return TCL_ERROR;
-    };
-#endif  /*USE_TKSTUBS*/
-    if (Tcl_PkgPresent(interp, "Tk", TK_VERSION_COMPILED, PKG_ANY) == NULL) {
-        Tcl_AppendResult(interp, "Tk package must be loaded", (char *)NULL);
-        return TCL_ERROR;
-    } 
-#else
-    if (Tcl_PkgRequire(interp, "Tk", TK_VERSION_COMPILED, PKG_ANY) == NULL) {
-        Tcl_ResetResult(interp);
-        return TCL_OK;
-    } 
-#endif  /* TCL >= 8.1 */
-
-#ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
-        return TCL_ERROR;
-    }
-#endif  /*USE_BLT_STUBS*/
-    if (Tcl_PkgRequire(interp, "blt_tcl", BLT_VERSION, PKG_EXACT) == NULL) {
-        return TCL_ERROR;
-    }
-    nsPtr = Tcl_CreateNamespace(interp, "::blt::tk", NULL, NULL);
-    if (nsPtr == NULL) {
-        return TCL_ERROR;
-    }
-    nsPtr = Tcl_FindNamespace(interp, "::blt", NULL, TCL_LEAVE_ERR_MSG);
-    if (nsPtr == NULL) {
-        return TCL_ERROR;
-    }
+    
     Blt_RegisterPictureImageType(interp);
     Blt_RegisterCanvasEpsItem();
     Blt_RegisterCanvasLabelItem();
@@ -211,21 +170,61 @@ Blt_TkInit(Tcl_Interp *interp)         /* Interpreter to add extra commands */
 #ifndef WIN32
     Blt_InitFeaturesArray(interp);
 #endif
-
-    /* Initialize the BLT commands that only use Tk. */
-    for (p = cmdProcs; *p != NULL; p++) {
-        if ((**p) (interp) != TCL_OK) {
-            Tcl_DeleteNamespace(nsPtr);
+    nsPtr = Tcl_FindNamespace(interp, "::blt::tk", (Tcl_Namespace *)NULL, 0);
+    if (nsPtr == NULL) {
+        Tcl_AppInitProc **procPtr;
+        nsPtr = Tcl_CreateNamespace(interp, "::blt::tk", NULL, NULL);
+        if (nsPtr == NULL) {
             return TCL_ERROR;
         }
+        /* Initialize the BLT commands that only use Tk. */
+        for (procPtr = cmdProcs; *procPtr != NULL; procPtr++) {
+            if ((**procPtr) (interp) != TCL_OK) {
+                Tcl_DeleteNamespace(nsPtr);
+                return TCL_ERROR;
+            }
+        }
     }
-#ifdef USE_BLT_STUBS
-    result = Tcl_PkgProvideEx(interp, "blt_tk", BLT_VERSION, &bltTkProcs);
-    Blt_InitTkStubs(interp, BLT_VERSION, PKG_EXACT);
-#else 
-    result = Tcl_PkgProvide(interp, "blt_tk", BLT_VERSION);
+    return TCL_OK;
+}
+
+/* This is for dynamically loading BLT Tk commands into wish or tclsh.  */
+/*LINTLIBRARY*/
+int
+Blt_TkInit(Tcl_Interp *interp)         /* Interpreter to add extra commands */
+{
+    extern BltTkProcs bltTkProcs;
+
+#ifdef USE_TCL_STUBS
+    if (Tcl_InitStubs(interp, TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
+    	return TCL_ERROR;
+    }
 #endif
-    return result;
+#ifdef USE_BLT_STUBS
+   if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+        return TCL_ERROR;
+    }
+#else
+    if (Tcl_PkgRequire(interp, "blt_tcl", BLT_VERSION, PKG_EXACT) == NULL) {
+        return TCL_ERROR;
+    }
+#endif
+#ifdef USE_TK_STUBS
+    if (Tk_InitStubs(interp, TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
+    	return TCL_ERROR;
+    }
+#endif
+    if (Tcl_PkgRequire(interp, "Tk", TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
+        return TCL_ERROR;
+    }
+    if (Blt_InitTkRelatedFeatures(interp) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (Tcl_PkgProvideEx(interp, "blt_tk", BLT_VERSION, &bltTkProcs)
+        != TCL_OK) {
+        return TCL_ERROR;
+    }
+   return TCL_OK;
 }
 
 /*LINTLIBRARY*/

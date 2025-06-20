@@ -60,6 +60,7 @@
 #include "bltBind.h"
 #include "bltNsUtil.h"
 #include "bltOp.h"
+#include "bltPdf.h"
 #include "bltPs.h"
 #include "bltBg.h"
 #include "bltMath.h"
@@ -958,10 +959,6 @@ Blt_DrawArrowOld(Display *display, Drawable drawable, GC gc, int x, int y,
         arrow[0].x = ax + s2 + 1;
         arrow[1].x = ax - s2;
         arrow[0].y = arrow[1].y = ay + s2 + 1;
-        fprintf(stderr, "up arrow %d,%d %d,%d %d,%d\n",
-                arrow[0].x, arrow[0].y,
-                arrow[1].x, arrow[1].y,
-                arrow[2].x, arrow[2].y);
         break;
     case ARROW_DOWN:
         ay -= s2/2;
@@ -970,10 +967,6 @@ Blt_DrawArrowOld(Display *display, Drawable drawable, GC gc, int x, int y,
         arrow[1].x = ax + s2 + 1;
         arrow[2].x = ax - s2;
         arrow[2].y = arrow[1].y = ay;
-        fprintf(stderr, "down arrow %d,%d %d,%d %d,%d\n",
-                arrow[0].x, arrow[0].y,
-                arrow[1].x, arrow[1].y,
-                arrow[2].x, arrow[2].y);
         break;
     case ARROW_LEFT:
         ax -= s2 / 2;

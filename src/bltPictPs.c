@@ -134,8 +134,8 @@ typedef struct {
     Tcl_Obj *dataObjPtr;
     Tcl_Obj *fileObjPtr;
     int flags;                          /* Flag. */
-    Blt_Pixel bg;
-    PageSetup setup;
+    Blt_Pixel fg, bg;
+    Page psPage;
     int index;
 } PsExportSwitches;
 
@@ -176,30 +176,36 @@ static Blt_SwitchSpec exportSwitches[] =
 {
     {BLT_SWITCH_CUSTOM,  "-background", "color", (char *)NULL,
         Blt_Offset(PsExportSwitches, bg),          0, 0, &colorSwitch},
+    {BLT_SWITCH_CUSTOM,  "-bg", "color", (char *)NULL,
+        Blt_Offset(PsExportSwitches, bg),          0, 0, &colorSwitch},
     {BLT_SWITCH_OBJ,     "-data",       "data", (char *)NULL,
         Blt_Offset(PsExportSwitches, dataObjPtr),  0},
     {BLT_SWITCH_OBJ,     "-file",       "fileName", (char *)NULL,
         Blt_Offset(PsExportSwitches, fileObjPtr),  0},
-    {BLT_SWITCH_BITS_NOARG, "-center",     "", (char *)NULL,
-        Blt_Offset(PsExportSwitches, setup.flags), 0, PS_CENTER},
-    {BLT_SWITCH_BITS_NOARG, "-greyscale",  "", (char *)NULL,
-        Blt_Offset(PsExportSwitches, setup.flags), 0, PS_GREYSCALE},
+    {BLT_SWITCH_CUSTOM,  "-foreground", "color", (char *)NULL,
+        Blt_Offset(PsExportSwitches, fg),          0, 0, &colorSwitch},
+    {BLT_SWITCH_CUSTOM, "-height", "pica", (char *)NULL,
+        Blt_Offset(PsExportSwitches, psPage.reqPsHeight), 0, 0, &picaSwitch},
     {BLT_SWITCH_BITS_NOARG, "-landscape",  "", (char *)NULL,
-        Blt_Offset(PsExportSwitches, setup.flags), 0, PS_LANDSCAPE},
+        Blt_Offset(PsExportSwitches, psPage.flags), 0, PS_LANDSCAPE},
     {BLT_SWITCH_INT_POS, "-level",      "pslevel", (char *)NULL,
-        Blt_Offset(PsExportSwitches, setup.level), 0},
-    {BLT_SWITCH_BITS_NOARG, "-maxpect",    "", (char *)NULL,
-        Blt_Offset(PsExportSwitches, setup.flags), 0, PS_MAXPECT},
+        Blt_Offset(PsExportSwitches, psPage.level), 0},
+    {BLT_SWITCH_BITS_NOARG, "-maxpect", "maxpect", "Maxpect",
+        Blt_Offset(PsExportSwitches, psPage.flags), 0, PS_MAXPECT},
     {BLT_SWITCH_CUSTOM,  "-padx",       "pad", (char *)NULL,
-        Blt_Offset(PsExportSwitches, setup.padX),  0, 0, &padSwitch},
+        Blt_Offset(PsExportSwitches, psPage.padX),  0, 0, &padSwitch},
     {BLT_SWITCH_CUSTOM,  "-pady",       "pad", (char *)NULL,
-        Blt_Offset(PsExportSwitches, setup.padY),  0, 0, &padSwitch},
+        Blt_Offset(PsExportSwitches, psPage.padY),  0, 0, &padSwitch},
     {BLT_SWITCH_CUSTOM,  "-paperheight","pica", (char *)NULL,
-        Blt_Offset(PsExportSwitches, setup.reqPaperHeight), 0, 0, &picaSwitch},
+        Blt_Offset(PsExportSwitches, psPage.reqPsPaperHeight), 0, 0,
+        &picaSwitch},
     {BLT_SWITCH_CUSTOM,  "-paperwidth", "pica", (char *)NULL,
-        Blt_Offset(PsExportSwitches, setup.reqPaperWidth), 0, 0, &picaSwitch},
+        Blt_Offset(PsExportSwitches, psPage.reqPsPaperWidth), 0, 0,
+        &picaSwitch},
+    {BLT_SWITCH_CUSTOM, "-width", "pica", (char *)NULL,
+        Blt_Offset(PsExportSwitches, psPage.reqPsWidth), 0, 0, &picaSwitch},
     {BLT_SWITCH_LISTOBJ,  "-comments", "{key value...}", (char *)NULL,
-        Blt_Offset(PsExportSwitches, setup.cmtsObjPtr), BLT_SWITCH_NULL_OK},
+        Blt_Offset(PsExportSwitches, psPage.cmtsObjPtr), BLT_SWITCH_NULL_OK},
     {BLT_SWITCH_INT_NNEG, "-index", "int", (char *)NULL,
         Blt_Offset(PsExportSwitches, index), 0},
     {BLT_SWITCH_END}
@@ -346,7 +352,7 @@ PicaSwitchProc(
 {
     int *picaPtr = (int *)(record + offset);
     
-    return Blt_Ps_GetPicaFromObj(interp, objPtr, picaPtr);
+    return Blt_GetPicaFromObj(interp, objPtr, picaPtr);
 }
 
 /*
@@ -376,7 +382,7 @@ PadSwitchProc(
 {
     Blt_Pad *padPtr = (Blt_Pad *)(record + offset);
     
-    return Blt_Ps_GetPadFromObj(interp, objPtr, padPtr);
+    return Blt_GetPicaPadFromObj(interp, objPtr, padPtr);
 }
 
 /*
@@ -393,73 +399,77 @@ static int
 PostScriptPreamble(Tcl_Interp *interp, Picture *srcPtr, 
                    PsExportSwitches *switchesPtr, Blt_Ps ps)
 {
-    PageSetup *setupPtr = &switchesPtr->setup;
+    Page *pagePtr = &switchesPtr->psPage;
     time_t ticks;
     char date[200];                     /* Holds the date string from
                                          * ctime */
     const char *version;
     char *newline;
-
-    Blt_Ps_Append(ps, "%!PS-Adobe-3.0 EPSF-3.0\n");
-
-    /* The "BoundingBox" comment is required for EPS files. */
-    Blt_Ps_Format(ps, "%%%%BoundingBox: %d %d %d %d\n",
-        setupPtr->left, setupPtr->paperHeight - setupPtr->top,
-        setupPtr->right, setupPtr->paperHeight - setupPtr->bottom);
-    Blt_Ps_Append(ps, "%%Pages: 0\n");
+    int w, h;
+    
+    Blt_Ps_ComputeBoundingBox(pagePtr, Tk_MainWindow(interp), srcPtr->width,
+                              srcPtr->height);
 
     version = Tcl_GetVar(interp, "blt_version", TCL_GLOBAL_ONLY);
     if (version == NULL) {
         version = "???";
     }
-    Blt_Ps_Format(ps, "%%%%Creator: (BLT %s Picture)\n", version);
-
     ticks = time((time_t *) NULL);
     strcpy(date, ctime(&ticks));
     newline = date + strlen(date) - 1;
     if (*newline == '\n') {
         *newline = '\0';
     }
-    Blt_Ps_Format(ps, "%%%%CreationDate: (%s)\n", date);
-    Blt_Ps_Append(ps, "%%DocumentData: Clean7Bit\n");
-    if (setupPtr->flags & PS_LANDSCAPE) {
-        Blt_Ps_Append(ps, "%%Orientation: Landscape\n");
-    } else {
-        Blt_Ps_Append(ps, "%%Orientation: Portrait\n");
+    /* The "BoundingBox" comment is required for EPS files. */
+    Blt_Ps_Format(ps,
+                  "%%!PS-Adobe-3.0 EPSF-3.0\n"
+                  "%%%%BoundingBox: %d %d %d %d\n"
+                  "%%%%Pages: 0\n"
+                  "%%%%Creator: (BLT %s Picture)\n"
+                  "%%%%CreationDate: (%s)\n"
+                  "%%%%DocumentData: Clean7Bit\n"
+                  "%%%%PageOrientation: %s\n"
+                  "\n",
+                  pagePtr->psLeft,  pagePtr->psBottom,
+                  pagePtr->psRight, pagePtr->psTop,
+                  version, date, 
+                  (pagePtr->flags & PS_LANDSCAPE) ? "Landscape" : "Portrait");
+
+    if (pagePtr->cmtsObjPtr != NULL) {
+        AddComments(ps, pagePtr->cmtsObjPtr);
     }
-    if (setupPtr->cmtsObjPtr != NULL) {
-        AddComments(ps, setupPtr->cmtsObjPtr);
+    Blt_Ps_Append(ps,
+                  "%%BeginProlog\n"
+                  "%%EndProlog\n"
+                  "%%BeginSetup\n");
+
+    w = pagePtr->psRight - pagePtr->psLeft;
+    h = pagePtr->psTop - pagePtr->psBottom;
+
+    Blt_Ps_Rectangle(ps, pagePtr->psLeft, pagePtr->psBottom, w, h);
+    Blt_Ps_Format(ps,
+                  "%% Set origin to lower, left corner of picture\n"
+                  "%d %d translate\n",
+                  pagePtr->psLeft, pagePtr->psBottom);
+
+    Blt_Ps_Rectangle(ps, 0, 0, w, h);
+
+    if (pagePtr->flags & PS_LANDSCAPE) {
+        Blt_Ps_Format(ps,
+                      "%% Landscape orientation\n"
+                      "%g %g translate\n"
+                      "-90 rotate\n"
+                      "%g %g translate\n",
+                      w * 0.5, h * 0.5,
+                      -h * 0.5, -w * 0.5);
     }
-    Blt_Ps_Append(ps, "%%BeginProlog\n");
-    Blt_Ps_Append(ps, "%%EndProlog\n");
-    Blt_Ps_Append(ps, "%%BeginSetup\n");
-    Blt_Ps_Append(ps, "gsave\n");
     /*
      * Set the conversion from PostScript to X11 coordinates.  Scale pica
      * to pixels and flip the y-axis (the origin is the upperleft corner).
      */
-    Blt_Ps_VarAppend(ps,
-        "% Transform coordinate system to use X11 coordinates\n"
-        "% 1. Flip y-axis over by reversing the scale,\n", (char *)NULL);
-    Blt_Ps_Append(ps, "1 -1 scale\n");
-    Blt_Ps_VarAppend(ps, 
-        "% 2. Translate the origin to the other side of the page,\n"
-        "%    making the origin the upper left corner\n", (char *)NULL);
-    Blt_Ps_Format(ps, "0 %d translate\n\n", -setupPtr->paperHeight);
-    Blt_Ps_VarAppend(ps, "% User defined page layout\n\n",
-        "% Set color level\n", (char *)NULL);
-    Blt_Ps_Format(ps, "%% Set origin\n%d %d translate\n\n",
-                  setupPtr->left, setupPtr->bottom);
-    if (setupPtr->flags & PS_LANDSCAPE) {
-        Blt_Ps_Format(ps,
-            "%% Landscape orientation\n0 %g translate\n-90 rotate\n",
-            ((double)srcPtr->width * setupPtr->scale));
-    }
-    if (setupPtr->scale != 1.0f) {
-        Blt_Ps_Append(ps, "\n% Setting picture scale factor\n");
-        Blt_Ps_Format(ps, " %g %g scale\n", setupPtr->scale, setupPtr->scale);
-    }
-    Blt_Ps_Append(ps, "\n%%EndSetup\n\n");
+    Blt_Ps_Format(ps,
+                  "%%%%EndSetup\n"
+                  "\n");
     return TCL_OK;
 }
 
@@ -840,7 +850,7 @@ ReadFromGhostscript(Tcl_Interp *interp, void *filePtr, Blt_DBuffer dbuffer)
     HANDLE hFile;
     int result;
 
-    Blt_DBuffer_Free(dbuffer);
+    Blt_DBuffer_Reset(dbuffer);
     hFile = filePtr;
     numBytes = 0;
     for (;;) {
@@ -909,7 +919,7 @@ ReadFromGhostscript(Tcl_Interp *interp, void *filePtr, Blt_DBuffer dbuffer)
     int numBytes;
     int fd = (size_t)filePtr;
     
-    Blt_DBuffer_Free(dbuffer);
+    Blt_DBuffer_Reset(dbuffer);
     numBytes = 0;
     for (;;) {
         char *bp;
@@ -1027,22 +1037,15 @@ PsToPbm(
     }
 #endif
     Tcl_ReapDetachedProcs();
-#ifdef notdef
-    Blt_DBuffer_SaveFile(interp, "junk.ppm", dbuffer);
-#endif
     if (result != TCL_OK) {
-        Blt_DBuffer_Free(dbuffer);
         return TCL_ERROR;
     }
     return TCL_OK;
 }
 
 static Blt_Chain
-PsToPicture(
-    Tcl_Interp *interp, 
-    const char *fileName,
-    Blt_DBuffer dbuffer,
-    PsImportSwitches *switchesPtr)
+PsToPicture(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer,
+            PsImportSwitches *switchesPtr)
 {
     Blt_Chain chain;
 
@@ -1069,22 +1072,14 @@ PictureToPs(Tcl_Interp *interp, Blt_Picture original, Blt_Ps ps,
             PsExportSwitches *switchesPtr)
 {
     Picture *srcPtr;
-    int w, h;
+    Page *pagePtr = &switchesPtr->psPage;
+    double w, h;
 
     srcPtr = original;
-    w = srcPtr->width, h = srcPtr->height;
-    Blt_Ps_ComputeBoundingBox(&switchesPtr->setup, w, h);
+    Blt_Ps_ComputeBoundingBox(pagePtr, Tk_MainWindow(interp), srcPtr->width,
+                              srcPtr->height);
     if (PostScriptPreamble(interp, srcPtr, switchesPtr, ps) != TCL_OK) {
         return TCL_ERROR;
-    }
-    Blt_ClassifyPicture(srcPtr); 
-    if (!Blt_Picture_IsOpaque(srcPtr)) {
-        Blt_Picture background;
-
-        background = Blt_CreatePicture(srcPtr->width, srcPtr->height);
-        Blt_BlankPicture(background, switchesPtr->bg.u32);
-        Blt_CompositePictures(background, srcPtr);
-        srcPtr = background;
     }
     if (srcPtr->flags & BLT_PIC_PREMULT_COLORS) {
         Blt_Picture unassoc;
@@ -1099,18 +1094,38 @@ PictureToPs(Tcl_Interp *interp, Blt_Picture original, Blt_Ps ps,
         }
         srcPtr = unassoc;
     }
-    Blt_Ps_Rectangle(ps, 0, 0, srcPtr->width, srcPtr->height);
-    Blt_Ps_Append(ps, "gsave clip\n\n");
-    Blt_Ps_DrawPicture(ps, srcPtr, 0, 0);
-    Blt_Ps_VarAppend(ps, "\n",
-        "% Unset clipping\n",
-        "grestore\n\n", (char *)NULL);
-    Blt_Ps_VarAppend(ps,
-        "showpage\n",
-        "%Trailer\n",
-        "grestore\n",
-        "end\n",
-        "%EOF\n", (char *)NULL);
+    if (srcPtr->flags & BLT_PIC_BITMAP) {
+        Blt_Ps_Append(ps, "/Bg {");
+        if (switchesPtr->bg.u32 != 0x0) {
+            Blt_Ps_PixelToPostScript(ps, switchesPtr->bg.u32);
+        }
+        Blt_Ps_Append(ps, "} def\n");
+        Blt_Ps_Append(ps, "/Fg {");
+        if (switchesPtr->fg.u32 != 0x0) {
+            Blt_Ps_PixelToPostScript(ps, switchesPtr->fg.u32);
+        }
+        Blt_Ps_Append(ps, "} def\n");
+    }
+    w = pagePtr->psRight - pagePtr->psLeft;
+    h = pagePtr->psTop - pagePtr->psBottom;
+    if (pagePtr->flags & PS_LANDSCAPE) {
+        int tmp;
+
+        tmp = w, w = h; h = tmp;
+    }
+    Blt_Ps_Rectangle(ps, 0, 0, w, h);
+    Blt_Ps_Format(ps,
+                  "gsave\n"
+                  "  %g %g scale\n",
+                  w, h);
+    Blt_Ps_DrawPicture(ps, srcPtr);
+    Blt_Ps_Append(ps,
+                  "\n"
+                  "grestore\n"
+                  "showpage\n"
+                  "%Trailer\n"
+                  "grestore\n"
+                  "%EOF\n");
     if (srcPtr != original) {
         Blt_Free(srcPtr);
     }
@@ -1143,38 +1158,34 @@ ReadPs(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer)
     return chain;
 }
 
-static Tcl_Obj *
-WritePs(Tcl_Interp *interp, Blt_Picture picture)
+static int
+WritePs(Tcl_Interp *interp, Blt_Picture picture, Blt_DBuffer dbuffer,
+        unsigned int flags)
 {
     Blt_Ps ps;
     PsExportSwitches switches;
-    Tcl_Obj *objPtr;
     int result;
 
     /* Default export switch settings. */
     memset(&switches, 0, sizeof(switches));
-    switches.bg.u32 = 0xFFFFFFFF;       /* Default bgcolor is white. */
-    switches.setup.reqPaperHeight = 792; /* 11 inches */
-    switches.setup.reqPaperWidth = 612; /* 8.5 inches */
-    switches.setup.level = 1;
-    switches.setup.padX.side1 = 72;
-    switches.setup.padX.side2 = 72;
-    switches.setup.padY.side1 = 72;
-    switches.setup.padY.side2 = 72;
-    switches.setup.flags = 0;
-    ps = Blt_Ps_Create(interp, &switches.setup);
+    switches.bg.u32 = 0x0;                  /* Default background is
+                                             * transparent. */
+    switches.fg.u32 = 0xFF000000;           /* Default foreground is
+                                             * black. */
+    switches.psPage.reqPsPaperHeight = 792; /* 11 inches */
+    switches.psPage.reqPsPaperWidth = 612;  /* 8.5 inches */
+    switches.psPage.level = 1;
+    switches.psPage.padX.side1 = 72;
+    switches.psPage.padX.side2 = 72;
+    switches.psPage.padY.side1 = 72;
+    switches.psPage.padY.side2 = 72;
+    switches.psPage.flags = PS_CENTER;
+    switches.flags = flags;
+    ps = Blt_Ps_Create(interp, &switches.psPage, dbuffer);
     result = PictureToPs(interp, picture, ps, &switches);
-    objPtr = NULL;
-    if (result == TCL_OK) {
-        const char *string;
-        int length;
-
-        string = Blt_Ps_GetValue(ps, &length);
-        objPtr = Tcl_NewStringObj(string, length);
-    }
     Blt_FreeSwitches(exportSwitches, (char *)&switches, 0);
     Blt_Ps_Free(ps);
-    return objPtr;
+    return result;
 }
 
 static Blt_Chain
@@ -1208,7 +1219,7 @@ ImportPs(Tcl_Interp *interp, int objc, Tcl_Obj *const *objv,
         *fileNamePtr = NULL;
     } else if (switches.fileObjPtr != NULL) {
         string = Tcl_GetString(switches.fileObjPtr);
-        if (Blt_DBuffer_LoadFile(interp, string, dbuffer) != TCL_OK) {
+        if (Blt_DBuffer_ReadFile(interp, dbuffer, string) != TCL_OK) {
             goto error;
         }
         *fileNamePtr = string;
@@ -1232,17 +1243,21 @@ ExportPs(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
     Blt_Ps ps;
     int result;
     Blt_Picture picture;
-
+    Blt_DBuffer dbuffer;
+    
     memset(&switches, 0, sizeof(switches));
-    switches.bg.u32 = 0xFFFFFFFF;       /* Default bgcolor is white. */
-    switches.setup.reqPaperHeight = 792; /* 11 inches */
-    switches.setup.reqPaperWidth = 612; /* 8.5 inches */
-    switches.setup.level = 1;
-    switches.setup.padX.side1 = 72;
-    switches.setup.padX.side2 = 72;
-    switches.setup.padY.side1 = 72;
-    switches.setup.padY.side2 = 72;
-    switches.setup.flags = 0;
+    switches.bg.u32 = 0x0;                  /* Default background is
+                                             * transparent. */
+    switches.fg.u32 = 0xFF000000;           /* Default foreground is
+                                             * black. */
+    switches.psPage.reqPsPaperHeight = 792; /* 11 inches */
+    switches.psPage.reqPsPaperWidth  = 612; /* 8.5 inches */
+    switches.psPage.level = 1;
+    switches.psPage.padX.side1 = 72;
+    switches.psPage.padX.side2 = 72;
+    switches.psPage.padY.side1 = 72;
+    switches.psPage.padY.side2 = 72;
+    switches.psPage.flags = PS_CENTER;
     switches.index = index;
     if (Blt_ParseSwitches(interp, exportSwitches, objc - 3, objv + 3, 
         &switches, BLT_SWITCH_DEFAULTS) < 0) {
@@ -1262,7 +1277,8 @@ ExportPs(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
         Blt_FreeSwitches(exportSwitches, (char *)&switches, 0);
         return TCL_ERROR;
     }
-    ps = Blt_Ps_Create(interp, &switches.setup);
+    dbuffer = Blt_DBuffer_Create();
+    ps = Blt_Ps_Create(interp, &switches.psPage, dbuffer);
     result = PictureToPs(interp, picture, ps, &switches);
     if (result != TCL_OK) {
         Tcl_AppendResult(interp, "can't convert \"", 
@@ -1292,6 +1308,7 @@ ExportPs(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
     }  
  error:
     Blt_FreeSwitches(exportSwitches, (char *)&switches, 0);
+    Blt_DBuffer_Destroy(dbuffer);
     Blt_Ps_Free(ps);
     return result;
 }
@@ -1304,11 +1321,16 @@ Blt_PicturePsInit(Tcl_Interp *interp)
         return TCL_ERROR;
     };
 #endif
-#ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+#ifdef USE_TK_STUBS
+    if (Tk_InitStubs(interp, TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
         return TCL_ERROR;
     };
-    if (Blt_InitTkStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+#endif
+#ifdef USE_BLT_STUBS
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+        return TCL_ERROR;
+    };
+    if (Blt_InitTkPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
 #endif    

@@ -62,12 +62,53 @@ typedef struct _Blt_Picture Picture;
 #define TRUE    1
 #define FALSE   0
 
+/* Offset for fields in BITMAPFILEHEADER structure */
+#define BITMAPFILEHEADER_TYPE                0
+#define BITMAPFILEHEADER_FILE_SIZE           2
+#define BITMAPFILEHEADER_RESERVED1           6
+#define BITMAPFILEHEADER_RESERVED2           8
+#define BITMAPFILEHEADER_OFFSET              10
+#define SIZEOF_BITMAPFILEHEADER              14
 
-#define OFF_TYPE                0
-#define OFF_FILE_SIZE           2
-#define OFF_RESERVED1           6
-#define OFF_RESERVED2           8
-#define OFF_OFFBITS             10
+/* Offset for fields in BITMAPINFOHEADER structure */
+#define BITMAPINFOHEADER_SIZE                0
+#define BITMAPINFOHEADER_WIDTH               4
+#define BITMAPINFOHEADER_HEIGHT              8
+
+#define SIZEOF_BITMAPINFOHEADER_OS2_V1       12
+
+#define BITMAPINFOHEADER_PLANES              12
+#define BITMAPINFOHEADER_BIT_COUNT           14
+#define BITMAPINFOHEADER_COMPRESSION         16
+#define BITMAPINFOHEADER_SIZE_IMAGE          20
+#define BITMAPINFOHEADER_X_PELS_PER_METER    24
+#define BITMAPINFOHEADER_Y_PELS_PER_METER    28
+#define BITMAPINFOHEADER_CLR_USED            32
+#define BITMAPINFOHEADER_CLR_IMPORTANT       36
+
+#define SIZEOF_BITMAPINFOHEADER_V3           40
+
+#define BITMAPINFOHEADER_RED_MASK            40
+#define BITMAPINFOHEADER_GREEN_MASK          44
+#define BITMAPINFOHEADER_BLUE_MASK           48
+#define BITMAPINFOHEADER_ALPHA_MASK          52
+#define BITMAPINFOHEADER_CS_TYPE             56
+#define BITMAPINFOHEADER_END_POINTS          60
+
+#define SIZEOF_BITMAPINFOHEADER_OS2_V2       64
+
+#define BITMAPINFOHEADER_GAMMA_RED           96 
+#define BITMAPINFOHEADER_GAMMA_GREEN         100
+#define BITMAPINFOHEADER_GAMMA_BLUE          104  
+
+#define SIZEOF_BITMAPINFOHEADER_V4           108
+
+#define BITMAPINFOHEADER_INTENT              108 
+#define BITMAPINFOHEADER_PROFILE_DATA        112
+#define BITMAPINFOHEADER_PROFILE_SIZE        116
+#define BITMAPINFOHEADER_RESERVED3           120 
+
+#define SIZEOF_BITMAPINFOHEADER_V5           124
 
 #define OFF_SIZE                14
 #define OFF_WIDTH               18
@@ -100,12 +141,7 @@ typedef struct _Blt_Picture Picture;
 #define OFF_OSV1_PLANES         22
 #define OFF_OSV1_BIT_COUNT      24
 
-#define SIZEOF_BITMAPOS2V1HEADER 12
-#define SIZEOF_BITMAPOS2V2HEADER 64
-#define SIZEOF_BITMAPV3HEADER    40
-#define SIZEOF_BITMAPV4HEADER    108
-#define SIZEOF_BITMAPV5HEADER    124
-
+#define SIZEOF_BITMAPFILEHEADER     14
 
 typedef struct {
     Tcl_Obj *dataObjPtr;
@@ -120,7 +156,7 @@ typedef struct {
     int index;
 } BmpExportSwitches;
 
-#define EXPORT_ALPHA    (1<<0)
+#define EXPORT_ALPHA          (1<<0)
 
 static Blt_SwitchSpec importSwitches[] = 
 {
@@ -180,11 +216,11 @@ enum CompressionTypes {
 #endif
 
 typedef struct {
-    unsigned short bfType;
-    unsigned int   bfSize;
-    unsigned short bfReserved1;
-    unsigned short bfReserved2;
-    unsigned int   bfOffBits;
+    unsigned short bfType;              /* WORD */
+    unsigned int   bfSize;              /* DWORD */
+    unsigned short bfReserved1;         /* WORD */
+    unsigned short bfReserved2;         /* WORD */
+    unsigned int   bfOffBits;           /* DWORD */
 } BitmapFileHeader;
 
 typedef struct {
@@ -391,17 +427,17 @@ BmpHeader(Blt_DBuffer dbuffer, Bmp *bmpPtr)
 
     Blt_DBuffer_Rewind(dbuffer);
     fileSize = Blt_DBuffer_BytesLeft(dbuffer);
-    if (fileSize < 14) {
+    if (fileSize < SIZEOF_BITMAPFILEHEADER) {
         return FALSE;
     }
     bp = Blt_DBuffer_Pointer(dbuffer);
     if ((bp[0] != 'B') || (bp[1] != 'M')) {
         return FALSE;
     }
-    bmpPtr->bmfh.bfSize      = BmpGetLong (bp + OFF_FILE_SIZE);
-    bmpPtr->bmfh.bfReserved1 = BmpGetShort(bp + OFF_RESERVED1);
-    bmpPtr->bmfh.bfReserved2 = BmpGetShort(bp + OFF_RESERVED2);
-    bmpPtr->bmfh.bfOffBits   = BmpGetLong (bp + OFF_OFFBITS);
+    bmpPtr->bmfh.bfSize      = BmpGetLong (bp + BITMAPFILEHEADER_FILE_SIZE);
+    bmpPtr->bmfh.bfReserved1 = BmpGetShort(bp + BITMAPFILEHEADER_RESERVED1);
+    bmpPtr->bmfh.bfReserved2 = BmpGetShort(bp + BITMAPFILEHEADER_RESERVED2);
+    bmpPtr->bmfh.bfOffBits   = BmpGetLong (bp + BITMAPFILEHEADER_OFFSET);
     return TRUE;
 }
 
@@ -452,19 +488,19 @@ BmpHeaderInfo(Blt_DBuffer dbuffer, Bmp *bmpPtr)
 
     /* Verify header size. */
     switch (bmpPtr->bmih.biSize) {
-    case SIZEOF_BITMAPOS2V1HEADER:
-    case SIZEOF_BITMAPOS2V2HEADER:
-    case SIZEOF_BITMAPV3HEADER:
-    case SIZEOF_BITMAPV4HEADER:
-    case SIZEOF_BITMAPV5HEADER:
+    case SIZEOF_BITMAPINFOHEADER_OS2_V1:
+    case SIZEOF_BITMAPINFOHEADER_OS2_V2:
+    case SIZEOF_BITMAPINFOHEADER_V3:
+    case SIZEOF_BITMAPINFOHEADER_V4:
+    case SIZEOF_BITMAPINFOHEADER_V5:
         break;
     default:
         BmpError("invalid BMP bitmap header size '%d' (should be %d, %d, %d, %d, or %d)", 
-                 bmpPtr->bmih.biSize, SIZEOF_BITMAPOS2V1HEADER, 
-                 SIZEOF_BITMAPOS2V2HEADER, SIZEOF_BITMAPV3HEADER, 
-                 SIZEOF_BITMAPV4HEADER, SIZEOF_BITMAPV5HEADER);
+                 bmpPtr->bmih.biSize, SIZEOF_BITMAPINFOHEADER_OS2_V1, 
+                 SIZEOF_BITMAPINFOHEADER_OS2_V2, SIZEOF_BITMAPINFOHEADER_V3, 
+                 SIZEOF_BITMAPINFOHEADER_V4, SIZEOF_BITMAPINFOHEADER_V5);
     }
-    if (bmpPtr->bmih.biSize == SIZEOF_BITMAPOS2V1HEADER) {
+    if (bmpPtr->bmih.biSize == SIZEOF_BITMAPINFOHEADER_OS2_V1) {
         bmpPtr->bmih.biWidth         = (int)BmpGetShort(bp + OFF_OSV1_WIDTH);
         bmpPtr->bmih.biHeight        = (int)BmpGetShort(bp + OFF_OSV1_HEIGHT);
         bmpPtr->bmih.biPlanes        = BmpGetShort(bp + OFF_OSV1_PLANES);
@@ -519,7 +555,7 @@ BmpHeaderInfo(Blt_DBuffer dbuffer, Bmp *bmpPtr)
         memset(bp + old, 0, bmpPtr->bmfh.bfSize - old);
         Blt_DBuffer_SetLength(dbuffer, bmpPtr->bmfh.bfSize);
     }
-    if (bmpPtr->bmih.biSize >= SIZEOF_BITMAPV4HEADER) {
+    if (bmpPtr->bmih.biSize >= SIZEOF_BITMAPINFOHEADER_V4) {
         bmpPtr->bmih.biRedMask     = BmpGetLong(bp + OFF_RED_MASK);
         bmpPtr->bmih.biGreenMask   = BmpGetLong(bp + OFF_GREEN_MASK);
         bmpPtr->bmih.biBlueMask    = BmpGetLong(bp + OFF_BLUE_MASK);
@@ -530,7 +566,7 @@ BmpHeaderInfo(Blt_DBuffer dbuffer, Bmp *bmpPtr)
         bmpPtr->bmih.biGammaGreen  = BmpGetLong(bp + OFF_GAMMA_GREEN);
         bmpPtr->bmih.biGammaBlue   = BmpGetLong(bp + OFF_GAMMA_BLUE);
     } 
-    if (bmpPtr->bmih.biSize >= SIZEOF_BITMAPV5HEADER) {
+    if (bmpPtr->bmih.biSize >= SIZEOF_BITMAPINFOHEADER_V5) {
         bmpPtr->bmih.biIntent      = BmpGetLong(bp + OFF_INTENT);
         bmpPtr->bmih.biProfileData = BmpGetLong(bp + OFF_PROFILE_DATA);
         bmpPtr->bmih.biProfileSize = BmpGetLong(bp + OFF_PROFILE_SIZE);
@@ -628,7 +664,8 @@ BmpHeaderInfo(Blt_DBuffer dbuffer, Bmp *bmpPtr)
     default:
         BmpError("unknown compression type (%d)", bmpPtr->bmih.biCompression);
     }      
-    Blt_DBuffer_SetPointer(dbuffer, bp + bmpPtr->bmih.biSize + 14);
+    Blt_DBuffer_SetPointer(dbuffer,
+                           bp + bmpPtr->bmih.biSize + SIZEOF_BITMAPFILEHEADER);
     return TRUE;
 }
 
@@ -639,7 +676,7 @@ BmpPalette(Blt_DBuffer dbuffer, Bmp *bmpPtr)
 
     bp = Blt_DBuffer_Pointer(dbuffer);
     if (bmpPtr->bmih.biClrUsed == 0) {
-        if (bmpPtr->bmih.biSize == SIZEOF_BITMAPV3HEADER) {
+        if (bmpPtr->bmih.biSize == SIZEOF_BITMAPINFOHEADER_V3) {
             bmpPtr->bmih.biRedMask = BmpGetLong(bp);
             bmpPtr->bmih.biGreenMask = BmpGetLong(bp + 4);
             bmpPtr->bmih.biBlueMask = BmpGetLong(bp + 8);
@@ -650,7 +687,7 @@ BmpPalette(Blt_DBuffer dbuffer, Bmp *bmpPtr)
         int i;
 
         assert(bmpPtr->bmih.biClrUsed <= 256);
-        sizeElem = (bmpPtr->bmih.biSize == SIZEOF_BITMAPOS2V1HEADER) ? 3 : 4;
+        sizeElem = (bmpPtr->bmih.biSize == SIZEOF_BITMAPINFOHEADER_OS2_V1) ? 3 : 4;
         if (Blt_DBuffer_BytesLeft(dbuffer) < 
             (bmpPtr->bmih.biClrUsed * sizeElem)) {
             BmpError("short file");
@@ -1283,14 +1320,28 @@ static int
 PictureToBmp(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
              BmpExportSwitches *switchesPtr)
 {
-    int numColors;
-    int format;
-    int bitsPerPixel;
-    Picture *srcPtr;
     Blt_HashTable colorTable;
-    unsigned int wordsPerRow, bytesPerRow;
-    unsigned int imageSize, fileSize, infoHeaderSize, offsetToData;
+    BmpMessage message;
+    Picture *srcPtr;
+    int bitsPerPixel, format, numColors;
+    size_t start;
     unsigned char *bp, *destBits;
+    unsigned int imageSize, fileSize, infoHeaderSize, offsetToData;
+    unsigned int wordsPerRow, bytesPerRow;
+    
+    bmpMessagePtr = &message;
+    message.numWarnings = 0;
+
+    Tcl_DStringInit(&message.errors);
+    Tcl_DStringInit(&message.warnings);
+    Tcl_DStringAppend(&message.errors, "error reading BMP data: ", -1);
+    Tcl_DStringAppend(&message.warnings, "\"", -1);
+
+    if (setjmp(message.jmpbuf)) {
+        Tcl_DStringResult(interp, &message.errors);
+        Tcl_DStringFree(&message.warnings);
+        return TCL_ERROR;
+    }
 
     srcPtr = original;
     if (srcPtr->flags & BLT_PIC_PREMULT_COLORS) {
@@ -1308,9 +1359,9 @@ PictureToBmp(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
     }
     if (switchesPtr->flags & EXPORT_ALPHA) {
         bitsPerPixel = 32;
-        format = BI_BITFIELDS;
+        format = BI_RGB;
         numColors = 0;
-        infoHeaderSize = SIZEOF_BITMAPV4HEADER;
+        infoHeaderSize = SIZEOF_BITMAPINFOHEADER_V4;
     } else {
         if (!Blt_Picture_IsOpaque(srcPtr)) {    
             Blt_Picture background;
@@ -1326,7 +1377,7 @@ PictureToBmp(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
         }
         numColors = Blt_QueryColors(srcPtr, (Blt_HashTable *)NULL);
         format = BI_RGB;
-        infoHeaderSize = SIZEOF_BITMAPV3HEADER;
+        infoHeaderSize = SIZEOF_BITMAPINFOHEADER_V3;
         if (numColors <= 256) {
             bitsPerPixel = 8;
             Blt_InitHashTable(&colorTable, BLT_ONE_WORD_KEYS);
@@ -1347,35 +1398,36 @@ PictureToBmp(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
      *
      * 14 + 108 + 0-256 * 4  + bytesPerRow * height;
      */
-    fileSize = imageSize + (numColors * 4) + infoHeaderSize + 14;
-    offsetToData = 14 + infoHeaderSize + (numColors * 4);
-
+    offsetToData = infoHeaderSize + (numColors * 4) + SIZEOF_BITMAPFILEHEADER;
+    fileSize = offsetToData + imageSize;
+    start = Blt_DBuffer_Length(dbuffer);
     bp = Blt_DBuffer_Extend(dbuffer, fileSize);
     memset(bp, 0, fileSize);
 
     /* File header. */
     bp[0] = 'B', bp[1] = 'M';
-    BmpSetLong(bp + OFF_FILE_SIZE,         fileSize); 
-    BmpSetLong(bp + OFF_OFFBITS,           offsetToData); 
+    BmpSetLong(bp + BITMAPFILEHEADER_FILE_SIZE, fileSize); 
+    BmpSetLong(bp + BITMAPFILEHEADER_OFFSET, offsetToData); 
+    bp += SIZEOF_BITMAPFILEHEADER;
 
     /* Image header. */
-    BmpSetLong (bp + OFF_SIZE,             infoHeaderSize);
-    BmpSetLong (bp + OFF_WIDTH,            srcPtr->width);
-    BmpSetLong (bp + OFF_HEIGHT,           srcPtr->height);
-    BmpSetShort(bp + OFF_PLANES,           1);  
-    BmpSetShort(bp + OFF_BIT_COUNT,        bitsPerPixel);       
-    BmpSetLong (bp + OFF_COMPRESSION,      format); 
-    BmpSetLong (bp + OFF_SIZE_IMAGE,       bytesPerRow * srcPtr->height);
-    BmpSetLong (bp + OFF_X_PELS_PER_METER, 0);  
-    BmpSetLong (bp + OFF_Y_PELS_PER_METER, 0);  
-    BmpSetLong (bp + OFF_CLR_USED,         numColors);          
-    BmpSetLong (bp + OFF_CLR_IMPORTANT,    0);  
+    BmpSetLong (bp + BITMAPINFOHEADER_SIZE, infoHeaderSize);
+    BmpSetLong (bp + BITMAPINFOHEADER_WIDTH, srcPtr->width);
+    BmpSetLong (bp + BITMAPINFOHEADER_HEIGHT, srcPtr->height);
+    BmpSetShort(bp + BITMAPINFOHEADER_PLANES, 1);  
+    BmpSetShort(bp + BITMAPINFOHEADER_BIT_COUNT, bitsPerPixel);       
+    BmpSetLong (bp + BITMAPINFOHEADER_COMPRESSION, format); 
+    BmpSetLong (bp + BITMAPINFOHEADER_SIZE_IMAGE, bytesPerRow * srcPtr->height);
+    BmpSetLong (bp + BITMAPINFOHEADER_X_PELS_PER_METER, 0);  
+    BmpSetLong (bp + BITMAPINFOHEADER_Y_PELS_PER_METER, 0);  
+    BmpSetLong (bp + BITMAPINFOHEADER_CLR_USED, 0);          
+    BmpSetLong (bp + BITMAPINFOHEADER_CLR_IMPORTANT, 0);  
 
     if (bitsPerPixel == 32) {
-        BmpSetLong(bp + OFF_RED_MASK,   0x00FF0000);  /* biRedMask */
-        BmpSetLong(bp + OFF_GREEN_MASK, 0x0000FF00);  /* biGreenMask */
-        BmpSetLong(bp + OFF_BLUE_MASK,  0x000000FF);  /* biBlueMask */
-        BmpSetLong(bp + OFF_ALPHA_MASK, 0xFF000000);  /* biAlphaMask */
+        BmpSetLong(bp + BITMAPINFOHEADER_RED_MASK,   0x00FF0000); 
+        BmpSetLong(bp + BITMAPINFOHEADER_GREEN_MASK, 0x0000FF00); 
+        BmpSetLong(bp + BITMAPINFOHEADER_BLUE_MASK,  0x000000FF); 
+        BmpSetLong(bp + BITMAPINFOHEADER_ALPHA_MASK, 0xFF000000); 
     } 
 
     /* Color table. */
@@ -1385,7 +1437,7 @@ PictureToBmp(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
         Blt_HashSearch cursor;
 
         i = 0;
-        bp += 14 + infoHeaderSize;
+        bp += infoHeaderSize;
         for (hPtr = Blt_FirstHashEntry(&colorTable, &cursor); hPtr != NULL;
              hPtr = Blt_NextHashEntry(&cursor)) {
             Blt_Pixel pixel;
@@ -1428,7 +1480,6 @@ PictureToBmp(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
                 destRowPtr += bytesPerRow;
                 srcRowPtr  -= srcPtr->pixelsPerRow;
             }
-            assert((destRowPtr - Blt_DBuffer_Pointer(dbuffer)) == fileSize);
         }
         break;
 
@@ -1454,7 +1505,6 @@ PictureToBmp(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
                 destRowPtr += bytesPerRow;
                 srcRowPtr  -= srcPtr->pixelsPerRow;
             }
-            assert((destRowPtr - Blt_DBuffer_Pointer(dbuffer)) == fileSize);
         }
         break;
 
@@ -1493,10 +1543,12 @@ PictureToBmp(Tcl_Interp *interp, Blt_Picture original, Blt_DBuffer dbuffer,
                 destRowPtr += bytesPerRow;
                 srcRowPtr  -= srcPtr->pixelsPerRow;
             }
-            assert((destRowPtr - Blt_DBuffer_Pointer(dbuffer)) == fileSize);
         }
         break;
     }
+    assert((Blt_DBuffer_Length(dbuffer)  - start) == fileSize);
+    Tcl_DStringFree(&message.warnings);
+    Tcl_DStringFree(&message.errors);
     if (bitsPerPixel == 8) {
         Blt_DeleteHashTable(&colorTable);
     }
@@ -1537,23 +1589,17 @@ ReadBmp(Tcl_Interp *interp, const char *fileName, Blt_DBuffer dbuffer)
     return BmpToPicture(interp, fileName, dbuffer, &switches);
 }
 
-static Tcl_Obj *
-WriteBmp(Tcl_Interp *interp, Blt_Picture picture)
+static int
+WriteBmp(Tcl_Interp *interp, Blt_Picture picture, Blt_DBuffer dbuffer,
+         unsigned int flags)
 {
-    Blt_DBuffer dbuffer;
     BmpExportSwitches switches;
-    Tcl_Obj *objPtr;
 
     /* Default export switch settings. */
     memset(&switches, 0, sizeof(switches));
+    switches.flags = flags;
     switches.bg.u32 = 0xFFFFFFFF; /* white */
-
-    dbuffer = Blt_DBuffer_Create();
-    objPtr = NULL;
-    if (PictureToBmp(interp, picture, dbuffer, &switches) == TCL_OK) {
-        objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
-    }
-    return objPtr;
+    return PictureToBmp(interp, picture, dbuffer, &switches);
 }
 
 static Blt_Chain
@@ -1589,7 +1635,7 @@ ImportBmp(
         bytes = Tcl_GetByteArrayFromObj(switches.dataObjPtr, &numBytes);
         string = (const char *)bytes;
         if (Blt_IsBase64(string, numBytes)) {
-            if (Blt_DBuffer_Base64Decode(interp, string, numBytes, dbuffer) 
+            if (Blt_DBuffer_DecodeBase85(interp, string, numBytes, dbuffer) 
                 != TCL_OK) {
                 goto error;
             }
@@ -1601,7 +1647,7 @@ ImportBmp(
     } else if (switches.fileObjPtr != NULL) {
         string = Tcl_GetString(switches.fileObjPtr);
         *fileNamePtr = string;
-        if (Blt_DBuffer_LoadFile(interp, string, dbuffer) != TCL_OK) {
+        if (Blt_DBuffer_ReadFile(interp, dbuffer, string) != TCL_OK) {
             goto error;
         }
     } else {
@@ -1657,7 +1703,7 @@ ExportBmp(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
 
         /* Write the image into the designated file. */
         fileName = Tcl_GetString(switches.fileObjPtr);
-        result = Blt_DBuffer_SaveFile(interp, fileName, dbuffer);
+        result = Blt_DBuffer_WriteFile(interp, dbuffer, fileName);
     } else if (switches.dataObjPtr != NULL) {
         Tcl_Obj *objPtr;
 
@@ -1670,7 +1716,7 @@ ExportBmp(Tcl_Interp *interp, int index, Blt_Chain chain, int objc,
 
         /* Return the image as a base64 string in the interpreter result. */
         result = TCL_ERROR;
-        objPtr = Blt_DBuffer_Base64EncodeToObj(dbuffer);
+        objPtr = Blt_DBuffer_EncodeBase64ToObj(dbuffer);
         if (objPtr != NULL) {
             Tcl_SetObjResult(interp, objPtr);
             result = TCL_OK;
@@ -1689,19 +1735,15 @@ Blt_PictureBmpInit(Tcl_Interp *interp)
     if (Tcl_InitStubs(interp, TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
         return TCL_ERROR;
     };
-#else
-    if (Tcl_PkgRequire(interp, "Tcl", TCL_VERSION_COMPILED, PKG_ANY) == NULL) {
-        return TCL_ERROR;
-    }
 #endif
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
-    if (Blt_InitTkStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTkPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
-#else 
+#else
     if (Tcl_PkgRequire(interp, "blt_tcl", BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     }

@@ -1,5 +1,20 @@
 
+package require Tk
 package require BLT
+
+proc GetPaths {} {
+    global _app
+
+    set file [file normalize [info script]]
+    set _app(program) [info nameofexecutable]
+    set dir [file dirname $file]
+    set _app(home) $dir
+    set _app(root) [file dirname $dir]
+    foreach name { images scripts data bitmaps } {
+        set _app($name) [file join $_app(root) $name]
+    }
+}
+GetPaths
 
 namespace eval periodicTable {
     variable _current ""
@@ -502,10 +517,12 @@ proc periodicTable::Select { w family } {
 	if { $_isSelected($family) } {
 	    foreach name $_families($family) {
 		set _state($name) "selected"
+		set _isSelected($name) 1
 	    }
 	} else {
 	    foreach name $_families($family) {
 		set _state($name) "normal"
+		set _isSelected($name) 0
 	    }
 	}
     } elseif { [info exists _state($family)] } {
@@ -526,15 +543,18 @@ proc periodicTable::Select { w family } {
 # ----------------------------------------------------------------------
 proc periodicTable::ToggleSelection { w name } {
     variable _state
-
+    variable _isSelected
+    
     if { ![info exists _state($name)] } {
 	set _state($name) "selected"
     } else {
 	set state $_state($name)
 	if { $state == "selected" } {
 	    set _state($name) "normal"
+	    set _isSelected($name) 0
 	} else {
 	    set _state($name) "selected"
+	    set _isSelected($name) 1
 	}
     }
     after idle [list periodicTable::RedrawTable $w]
@@ -599,7 +619,7 @@ set imgData {
     ZTKAsiCtWq0JADs=
 }
 
-set icon2 [image create picture -file images/blt98.gif]
+set icon2 [image create picture -file $_app(images)/blt98.gif]
 set icon [image create picture -data $imgData]
 set bg white
 
@@ -613,7 +633,7 @@ if { [file exists ../library] } {
 #    -postcommand {.e.m configure -width [winfo width .e] ; update} \
     set myIcon ""
 blt::comboentry .e \
-    -image $image \
+    -icon $image \
     -textvariable myText1 \
     -iconvariable myIcon1 \
     -arrowrelief flat \

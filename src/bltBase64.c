@@ -2,8 +2,8 @@
 /*
  * bltBase64.c --
  *
- * This module implements base64, hexadecimal, ascii85 encoding/decoding
- * procedures for the BLT toolkit.
+ * This module implements base64, base16 (hexadecimal), ascii85
+ * encoding/decoding procedures for the BLT toolkit.
  *
  * Copyright 2015 George A. Howlett. All rights reserved.  
  *
@@ -50,6 +50,14 @@
 #include "bltDBuffer.h"
 #include "bltInitCmd.h"
 
+/* 
+   TODO:
+   1. Fix encode base85 to allow pad and brackets again.
+   2. Allow wrapLength 0
+   3. Fix Blt_DBuffer_ commands to set a default wrap length and pad.
+   4. 
+ */
+
 #define BRACKETS        (1<<0)          /* Add <,> brackets to output. */
 #define LOWER_CASE      (1<<1)          /* Convert A-F to a-f. */
 #define COMPRESS_SPACES (1<<2)          /* Use 'y' to represent all spaces. */
@@ -68,7 +76,7 @@ static Blt_SwitchSpec ascii85DecoderSwitches[] =
     {BLT_SWITCH_END}
 };
 
-static Blt_SwitchSpec hexadecimalDecoderSwitches[] = 
+static Blt_SwitchSpec base16DecoderSwitches[] = 
 {
     {BLT_SWITCH_OBJ,    "-data",      "string", (char *)NULL,
         Blt_Offset(BinaryDecoder, dataObjPtr), 0, 0, NULL},
@@ -90,7 +98,7 @@ static Blt_SwitchSpec base64DecoderSwitches[] =
     {BLT_SWITCH_END}
 };
 
-static Blt_SwitchSpec hexadecimalEncoderSwitches[] = 
+static Blt_SwitchSpec base16EncoderSwitches[] = 
 {
     {BLT_SWITCH_OBJ,      "-data",      "string", (char *)NULL,
         Blt_Offset(BinaryEncoder, dataObjPtr), 0, 0, NULL},
@@ -98,10 +106,10 @@ static Blt_SwitchSpec hexadecimalEncoderSwitches[] =
         Blt_Offset(BinaryEncoder, fileObjPtr), 0},
     {BLT_SWITCH_BITS_NOARG,  "-lowercase", "", (char *)NULL,
         Blt_Offset(BinaryEncoder, flags), 0, LOWER_CASE},
-    {BLT_SWITCH_STRING,   "-pad",      "fileName", (char *)NULL,
-        Blt_Offset(BinaryEncoder, pad), 0},
-    {BLT_SWITCH_STRING,    "-wrapchars",      "string", (char *)NULL,
-        Blt_Offset(BinaryEncoder, wrap), 0, 0, NULL},
+    {BLT_SWITCH_OBJ,   "-pad",      "string", (char *)NULL,
+        Blt_Offset(BinaryEncoder, padObjPtr), 0},
+    {BLT_SWITCH_OBJ,    "-wrapchars",      "string", (char *)NULL,
+        Blt_Offset(BinaryEncoder, wrapObjPtr), 0, 0, NULL},
     {BLT_SWITCH_INT_NNEG, "-wraplength",      "number", (char *)NULL,
         Blt_Offset(BinaryEncoder, wrapLength), 0, 0, NULL},
     {BLT_SWITCH_END}
@@ -115,14 +123,10 @@ static Blt_SwitchSpec ascii85EncoderSwitches[] =
         Blt_Offset(BinaryEncoder, dataObjPtr), 0, 0, NULL},
     {BLT_SWITCH_OBJ,       "-file",      "fileName", (char *)NULL,
         Blt_Offset(BinaryEncoder, fileObjPtr), 0},
-    {BLT_SWITCH_BITS_NOARG,   "-foldspaces", "", (char *)NULL,
-        Blt_Offset(BinaryEncoder, flags), 0, COMPRESS_SPACES},
-    {BLT_SWITCH_BITS_NOARG,   "-foldzeros", "", (char *)NULL,
-        Blt_Offset(BinaryEncoder, flags), 0, COMPRESS_ZEROS},
-    {BLT_SWITCH_STRING,    "-pad",      "string", (char *)NULL,
-        Blt_Offset(BinaryEncoder, pad), 0},
-    {BLT_SWITCH_STRING,    "-wrapchars",      "string", (char *)NULL,
-        Blt_Offset(BinaryEncoder, wrap), 0, 0, NULL},
+    {BLT_SWITCH_OBJ,    "-pad",      "string", (char *)NULL,
+        Blt_Offset(BinaryEncoder, padObjPtr), 0},
+    {BLT_SWITCH_OBJ,    "-wrapchars",      "string", (char *)NULL,
+        Blt_Offset(BinaryEncoder, wrapObjPtr), 0, 0, NULL},
     {BLT_SWITCH_INT_NNEG, "-wraplength",      "number", (char *)NULL,
         Blt_Offset(BinaryEncoder, wrapLength), 0, 0, NULL},
     {BLT_SWITCH_END}
@@ -134,10 +138,10 @@ static Blt_SwitchSpec base64EncoderSwitches[] =
         Blt_Offset(BinaryEncoder, dataObjPtr), 0, 0, NULL},
     {BLT_SWITCH_OBJ,       "-file",      "fileName", (char *)NULL,
         Blt_Offset(BinaryEncoder, fileObjPtr), 0},
-    {BLT_SWITCH_STRING,    "-pad",      "fileName", (char *)NULL,
-        Blt_Offset(BinaryEncoder, pad), 0},
-    {BLT_SWITCH_STRING,    "-wrapchars",      "string", (char *)NULL,
-        Blt_Offset(BinaryEncoder, wrap), 0, 0, NULL},
+    {BLT_SWITCH_OBJ,    "-pad",      "string", (char *)NULL,
+        Blt_Offset(BinaryEncoder, padObjPtr), 0},
+    {BLT_SWITCH_OBJ,    "-wrapchars",      "string", (char *)NULL,
+        Blt_Offset(BinaryEncoder, wrapObjPtr), 0, 0, NULL},
     {BLT_SWITCH_INT_NNEG, "-wraplength",      "number", (char *)NULL,
         Blt_Offset(BinaryEncoder, wrapLength), 0, 0, NULL},
     {BLT_SWITCH_END}
@@ -166,33 +170,33 @@ static FormatClass base64Class = {
     "base64",
     base64EncoderSwitches,
     base64DecoderSwitches,
-    Blt_EncodeBase64,
-    Blt_DecodeBase64,
-    Blt_Base64EncodeBufferSize,
-    Blt_Base64DecodeBufferSize,
-    76
+    Blt_Base64_Encode,
+    Blt_Base64_Decode,
+    Blt_Base64_EncodeBufferSize,
+    Blt_Base64_DecodeBufferSize,
+    70
 };
 
-static FormatClass hexadecimalClass = {
+static FormatClass base16Class = {
     "hexadecimal",
-    hexadecimalEncoderSwitches,
-    hexadecimalDecoderSwitches,
-    Blt_EncodeHexadecimal,
-    Blt_DecodeHexadecimal,
-    Blt_HexadecimalEncodeBufferSize,
-    Blt_HexadecimalDecodeBufferSize,
-    60,
+    base16EncoderSwitches,
+    base16DecoderSwitches,
+    Blt_Base16_Encode,
+    Blt_Base16_Decode,
+    Blt_Base16_EncodeBufferSize,
+    Blt_Base16_DecodeBufferSize,
+    70,
 };
 
 static FormatClass ascii85Class = {
     "ascii85",
     ascii85EncoderSwitches,
     ascii85DecoderSwitches,
-    Blt_EncodeAscii85,
-    Blt_DecodeAscii85,
-    Blt_Ascii85EncodeBufferSize,
-    Blt_Ascii85DecodeBufferSize,
-    60
+    Blt_Base85_Encode,
+    Blt_Base85_Decode,
+    Blt_Base85_EncodeBufferSize,
+    Blt_Base85_DecodeBufferSize,
+    70
 };
 
 #define NA      0xFF
@@ -251,11 +255,7 @@ static const unsigned char decode64[256] = {
     NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA
 };
 
-static const char encode85[]= {
-    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!"
-    "#$%&()*+-;<=>?@^_`{|}~"
-};
-
+#ifdef notdef
 static const unsigned char decode85[256] = {
     NA /* '\0' */, 
     NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, 
@@ -299,6 +299,32 @@ static const unsigned char decode85[256] = {
     NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, 
     NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, 
 };
+#endif
+
+static int
+GetFormatClass(Tcl_Interp *interp, Tcl_Obj *objPtr, FormatClass **classPtrPtr)
+{
+    FormatClass *classPtr;
+    char c;
+    const char *format;
+    int length;
+    
+    format = Tcl_GetStringFromObj(objPtr, &length);
+    c = format[0];
+    if ((c == 'b') && (strncmp(format, "base64", length) == 0)) {
+        classPtr = &base64Class;
+    } else if ((c == 'h') && (strncmp(format, "hexadecimal", length) == 0)) {
+        classPtr = &base16Class;
+    } else if ((c == 'a') && (strncmp(format, "ascii85", length) == 0)) {
+        classPtr = &ascii85Class;
+    } else {
+        Tcl_AppendResult(interp, "bad format \"", format, 
+                "\": should be hexadecimal, base64, or ascii85", (char *)NULL);
+        return TCL_ERROR;
+    }
+    *classPtrPtr = classPtr;
+    return TCL_OK;
+}
 
 int
 Blt_IsBase64(const char *string, size_t numBytes)
@@ -382,26 +408,21 @@ AddCharToEncodeBuffer(char **destPtrPtr, int c, BinaryEncoder *encodePtr)
 
     /* Check if we're at the beginning of a new line and need to add
      * padding.  */
-    if ((encodePtr->fill == 0) && (encodePtr->pad != NULL)) {
-        const char *p;
-                
-        for (p = encodePtr->pad; *p != '\0'; p++) {
-            *dp++ = *p;
-        }
+    if ((encodePtr->fill == 0) && (encodePtr->padObjPtr != NULL)) {
+        strncpy(dp, encodePtr->pad, encodePtr->padLen);
+        dp += encodePtr->padLen;
+        encodePtr->fill = encodePtr->padLen;
     }
     /* Add the encoded character to the buffer */
     *dp++ = c;
     encodePtr->fill++;
-
+    
     /* Check if we need to wrap the line.  */
     if ((encodePtr->wrapLength > 0) &&
         (encodePtr->fill >= encodePtr->wrapLength)) {
-        if (encodePtr->wrap != NULL) {
-            const char *p;
-            
-            for (p = encodePtr->wrap; *p != '\0'; p++) {
-                *dp++ = *p;
-            }
+        if (encodePtr->wrapObjPtr != NULL) {
+            strncpy(dp, encodePtr->wrap, encodePtr->wrapLen);
+            dp += encodePtr->wrapLen;
         } else {
             *dp++ = '\n';
         }
@@ -437,34 +458,45 @@ InitBase64DecodeTable(unsigned char *decodeTable, BinaryDecoder *decodePtr)
 #endif
 
 size_t 
-Blt_HexadecimalEncodeBufferSize(size_t numBytes, BinaryEncoder *encodePtr)
+Blt_Base16_EncodeBufferSize(size_t numBytes, BinaryEncoder *encodePtr)
 {
     size_t numChars, numLines;
-
     /*
      * Compute worst-case length of buffer needed for encoding.  That is 8
      * characters per 4 bytes. 
      */
     numChars = numBytes * 2;           /* Two characters per byte */
-    numLines = 0;
-    if (encodePtr->wrapLength > 0) {  /* # of newlines required. */
+    numLines = 1;
+    /* # of newlines required. */
+    if (encodePtr->wrapLength > 0) {
         numLines = (numChars + (encodePtr->wrapLength - 1)) /
-            encodePtr->wrapLength;    
-    } 
-    if (encodePtr->wrap != NULL) {
-        numChars += numLines * strlen(encodePtr->wrap);
+            encodePtr->wrapLength;
+    }
+    if (encodePtr->wrapObjPtr != NULL) {
+        int length;
+        const char *string;
+        
+        string = Tcl_GetStringFromObj(encodePtr->wrapObjPtr, &length);
+        numChars += numLines * length;
+        encodePtr->wrap = string;
+        encodePtr->wrapLen = length;
     } else {
-        numChars += numLines;
+        numChars += numLines;           /* Newline  */
     }
-    if (encodePtr->pad != NULL) {
-        numChars += numLines * strlen(encodePtr->pad);
+    if (encodePtr->padObjPtr != NULL) {
+        int length;
+        const char *string;
+        
+        string = Tcl_GetStringFromObj(encodePtr->padObjPtr, &length);
+        numChars += numLines * length;
+        encodePtr->pad = string;
+        encodePtr->padLen = length;
     }
-    numChars++;                         /* NUL byte */
     return numChars;
 }
 
 size_t 
-Blt_HexadecimalDecodeBufferSize(size_t numChars, BinaryDecoder *decodePtr)
+Blt_Base16_DecodeBufferSize(size_t numChars, BinaryDecoder *decodePtr)
 {
     size_t numBytes;
 
@@ -473,14 +505,14 @@ Blt_HexadecimalDecodeBufferSize(size_t numChars, BinaryDecoder *decodePtr)
 }
 
 int
-Blt_DecodeHexadecimal(Tcl_Interp *interp, const char *src,  size_t numChars,
-                      unsigned char *dest, size_t *numBytesPtr,
-                      BinaryDecoder *decodePtr)
+Blt_Base16_Decode(Tcl_Interp *interp, const char *src,  size_t numChars,
+                  unsigned char *dest, size_t *numBytesPtr,
+                  BinaryDecoder *decodePtr)
 {
-    unsigned char *dp;
     const char *p, *pend;
-    static unsigned char decode16[256];
     static int initialized = FALSE;
+    static unsigned char decode16[256];
+    unsigned char *dp;
     
     if (!initialized) {
         Blt_InitHexTable(decode16);
@@ -525,7 +557,7 @@ Blt_DecodeHexadecimal(Tcl_Interp *interp, const char *src,  size_t numChars,
 }
 
 int
-Blt_EncodeHexadecimal(const unsigned char *src, size_t numBytes, char *dest,
+Blt_Base16_Encode(const unsigned char *src, size_t numBytes, char *dest,
                       size_t *numCharsPtr, BinaryEncoder *encodePtr) 
 {
     char *dp;
@@ -538,41 +570,52 @@ Blt_EncodeHexadecimal(const unsigned char *src, size_t numBytes, char *dest,
         table = encode16;
     }
     dp = dest;
+    encodePtr->fill = 0;
     for (sp = src, send = sp + numBytes; sp < send; sp++) {
         AddCharToEncodeBuffer(&dp, table[*sp >> 4], encodePtr);
         AddCharToEncodeBuffer(&dp, table[*sp & 0x0F], encodePtr);
     }
     *numCharsPtr = (dp - dest);
-    *dp++ = '\0';
     return TCL_OK;
 }
 
 size_t 
-Blt_Base64EncodeBufferSize(size_t numBytes, BinaryEncoder *encodePtr)
+Blt_Base64_EncodeBufferSize(size_t numBytes, BinaryEncoder *encodePtr)
 {
     size_t numChars, numLines;
 
     /* Compute worst-case length. */
     numChars = (((numBytes + 1) * 4) + 2) / 3; 
-    numLines = 0;
+    numLines = 1;
     if (encodePtr->wrapLength > 0) {  /* # of newlines required. */
         numLines = (numChars + (encodePtr->wrapLength - 1)) /
             encodePtr->wrapLength;    
     } 
-    if (encodePtr->wrap != NULL) {
-        numChars += numLines * strlen(encodePtr->wrap);
+    if (encodePtr->wrapObjPtr != NULL) {
+        int length;
+        const char *string;
+        
+        string = Tcl_GetStringFromObj(encodePtr->wrapObjPtr, &length);
+        numChars += numLines * length;
+        encodePtr->wrap = string;
+        encodePtr->wrapLen = length;
     } else {
         numChars += numLines;
     }
-    if (encodePtr->pad != NULL) {
-        numChars += numLines * strlen(encodePtr->pad);
+    if (encodePtr->padObjPtr != NULL) {
+        int length;
+        const char *string;
+        
+        string = Tcl_GetStringFromObj(encodePtr->padObjPtr, &length);
+        numChars += numLines * length;
+        encodePtr->pad = string;
+        encodePtr->padLen = length;
     }
-    numChars++;                         /* NUL byte */
     return numChars;
 }
 
 size_t 
-Blt_Base64DecodeBufferSize(size_t numChars, BinaryDecoder *decodePtr)
+Blt_Base64_DecodeBufferSize(size_t numChars, BinaryDecoder *decodePtr)
 {
     size_t numBytes;
     /* 
@@ -584,25 +627,25 @@ Blt_Base64DecodeBufferSize(size_t numChars, BinaryDecoder *decodePtr)
 }
 
 int
-Blt_DecodeBase64(Tcl_Interp *interp, const char *src, size_t numChars,
+Blt_Base64_Decode(Tcl_Interp *interp, const char *src, size_t numChars,
                  unsigned char *dest, size_t *numBytesPtr,
                  BinaryDecoder *decodePtr)
 {
     unsigned char *dp;
-    const char *p, *pend;
+    const char *sp, *send;
 
     dp = dest;
-    for (p = src, pend = p + numChars; p < pend; /*empty*/) {
+    for (sp = src, send = sp + numChars; sp < send; /*empty*/) {
         unsigned char byte[4];
         unsigned int u1, u2, u3;
         const char *start;
         int i;
         
-        start = p;
-        byte[0] = NextBase64EncodedChar(&p, pend, decodePtr);
-        byte[1] = NextBase64EncodedChar(&p, pend, decodePtr);
-        byte[2] = NextBase64EncodedChar(&p, pend, decodePtr);
-        byte[3] = NextBase64EncodedChar(&p, pend, decodePtr);
+        start = sp;
+        byte[0] = NextBase64EncodedChar(&sp, send, decodePtr);
+        byte[1] = NextBase64EncodedChar(&sp, send, decodePtr);
+        byte[2] = NextBase64EncodedChar(&sp, send, decodePtr);
+        byte[3] = NextBase64EncodedChar(&sp, send, decodePtr);
 
         if (byte[3] == '\0') {
             if (byte[0] != '\0') {
@@ -615,8 +658,18 @@ Blt_DecodeBase64(Tcl_Interp *interp, const char *src, size_t numChars,
 
         for (i = 0; i < 4; i++) {
             if (decode64[byte[i]] == NA) {
-                Tcl_AppendResult(interp, "invalid character found at ",
-                        Blt_Itoa(start - src + i + 1), (char *)NULL);
+                char msg[200];
+                
+#ifdef WIN32
+                sprintf(msg, "invalid character '%c' found at offset %I64d "
+                        "of base64 input string",
+                        start[i], (uint64_t)(start - (src + i)));
+#else
+                sprintf(msg, "invalid character '%c' found at offset %ld "
+                        "of base64 input string",
+                        start[i], (uint64_t)(start - (src + i)));
+#endif
+                Tcl_AppendResult(interp, msg, (char *)NULL);
                 return TCL_ERROR;
             }
         }
@@ -657,16 +710,17 @@ Blt_DecodeBase64(Tcl_Interp *interp, const char *src, size_t numChars,
 }
 
 int
-Blt_EncodeBase64(const unsigned char *src, size_t numBytes, char *dest,
+Blt_Base64_Encode(const unsigned char *src, size_t numBytes, char *dest,
                  size_t *numCharsPtr, BinaryEncoder *encodePtr) 
 {
     char *dp;
-    int remainder;
     const unsigned char *sp, *send;
-
+    int remainder;
+    
     remainder = numBytes % 3;
     send = src + (numBytes - remainder);
     dp = dest;
+    encodePtr->fill = 0;
     for (sp = src; sp < send; sp += 3) {
         unsigned char byte[4];
         int i;
@@ -685,12 +739,12 @@ Blt_EncodeBase64(const unsigned char *src, size_t numBytes, char *dest,
         byte[2] = ((sp[1] & 0x0F) << 2) | ((sp[2] & 0xC0) >> 6);
         /* d = [xx543210]  */
         byte[3] = (sp[2] & 0x3F);
-
         for (i = 0; i < 4; i++) {
             AddCharToEncodeBuffer(&dp, encode64[byte[i]], encodePtr);
         }
     }
 
+    
     if (remainder > 0) {
         unsigned int byte[3];
         int i;
@@ -718,7 +772,7 @@ Blt_EncodeBase64(const unsigned char *src, size_t numBytes, char *dest,
 }
 
 size_t 
-Blt_Base85EncodeBufferSize(size_t numBytes, BinaryEncoder *encodePtr)
+Blt_Base85_EncodeBufferSize(size_t numBytes, BinaryEncoder *encodePtr)
 {
     size_t numChars, numLines;
     /*
@@ -727,25 +781,38 @@ Blt_Base85EncodeBufferSize(size_t numBytes, BinaryEncoder *encodePtr)
      * upon the number of 0 tuples ('z' bytes).
      */
     numChars = ((numBytes + 3) / 4) * 5;  /* 5 characters per 4 bytes. */
-    numLines = 0;
+    numLines = 1;
     if (encodePtr->wrapLength > 0) {  /* # of newlines required. */
         numLines = (numChars + (encodePtr->wrapLength - 1)) /
             encodePtr->wrapLength;    
     } 
-    if (encodePtr->wrap != NULL) {
-        numChars += numLines * strlen(encodePtr->wrap);
+    if (encodePtr->wrapObjPtr != NULL) {
+        int length;
+        const char *string;
+        
+        string = Tcl_GetStringFromObj(encodePtr->wrapObjPtr, &length);
+        numChars += numLines * length;
+        encodePtr->wrapLen = length;
+        encodePtr->wrap = string;
     } else {
         numChars += numLines;
     }
-    if (encodePtr->pad != NULL) {
-        numChars += numLines * strlen(encodePtr->pad);
+    if (encodePtr->padObjPtr != NULL) {
+        int length;
+        const char *string;
+        
+        string = Tcl_GetStringFromObj(encodePtr->padObjPtr, &length);
+        numChars += numLines * length;
+        encodePtr->padLen = length;
+        encodePtr->pad = string;
     }
-    numChars++;                         /* NUL byte */
+    if (encodePtr->flags & BRACKETS) {
+        numChars += 4;
+    }
     return numChars;
 }
-
 size_t 
-Blt_Base85DecodeBufferSize(size_t numChars, BinaryDecoder *decodePtr)
+Blt_Base85_DecodeBufferSize(size_t numChars, BinaryDecoder *decodePtr)
 {
     size_t numBytes;
     /*
@@ -754,93 +821,118 @@ Blt_Base85DecodeBufferSize(size_t numChars, BinaryDecoder *decodePtr)
      * characters there can be 4 bytes per character.
      */
     numBytes = numChars * 4;
-    numBytes++;                           /* NUL byte. */
     return numBytes;
 }
 
 int
-Blt_DecodeBase85(Tcl_Interp *interp, const char *src, size_t numChars,
+Blt_Base85_Decode(Tcl_Interp *interp, const char *src, size_t numChars,
                  unsigned char *dest, size_t *numBytesPtr,
                  BinaryDecoder *decodePtr)
 {
-    unsigned char *dp;
     const char *p, *pend;
     int numBytesInBlock;
+    static int initialized = FALSE;
+    static unsigned char decode85[256];
+    unsigned char *dp;
     unsigned int byte[5];
     
+    if (!initialized) {
+        InitAscii85DecodeTable(decode85);
+        initialized = TRUE;
+    }
     dp = dest;
-    /* Suppress compiler warning. */
-    byte[0] = byte[1] = byte[2] = byte[3] = byte[4] = '\0';
+    numBytesInBlock = 0;                         
+    memset(byte, 0, sizeof(byte));
     for (p = src, pend = p + numChars; p < pend; /*empty*/) {
         unsigned int c;
-        unsigned int value;
-        unsigned int i;
         
         numBytesInBlock = 0;
         c = GetNextEncodedChar(&p, pend, decodePtr, decode85);
         if (c == '\0') {
             break;
         }
-        value = 0;
-        byte[0] = c;
-        c = GetNextEncodedChar(&p, pend, decodePtr, decode85);
-        if (c == '\0') {
-            numBytesInBlock = 1;
-            break;
-        }
-        byte[1] = c;
-        c = GetNextEncodedChar(&p, pend, decodePtr, decode85);
-        if (c == '\0') {
-            numBytesInBlock = 2;
-            break;
-        }
-        byte[2] = c;
-        c = GetNextEncodedChar(&p, pend, decodePtr, decode85);
-        if (c == '\0') {
-            numBytesInBlock = 3;
-            break;
-        }
-        byte[3] = c;
-        c = GetNextEncodedChar(&p, pend, decodePtr, decode85);
-        if (c == '\0') {
-            numBytesInBlock = 4;
-            break;
-        }
-        byte[4] = c;
-        
-        for (i = 0; i < 5; i++) {
-            if (decode85[byte[i]] == NA) {
-                return TCL_ERROR;
+        if (c == 'z') {
+            /* Start of block is 'z' */
+            dp[0] = dp[1] = dp[2] = dp[3] = '\0';
+        } else if (c == 'y') {
+            /* Start of block is 'y' */
+            dp[0] = dp[1] = dp[2] = dp[3] = ' ';
+        } else {
+            unsigned int value;
+            unsigned int i;
+
+            value = 0;
+            byte[0] = c;
+            c = GetNextEncodedChar(&p, pend, decodePtr, decode85);
+            if (c == '\0') {
+                numBytesInBlock = 1;
+                break;
             }
-            value = (value * 85) + decode85[byte[i]];
-        }
-        
+            byte[1] = c;
+            c = GetNextEncodedChar(&p, pend, decodePtr, decode85);
+            if (c == '\0') {
+                numBytesInBlock = 2;
+                break;
+            }
+            byte[2] = c;
+            c = GetNextEncodedChar(&p, pend, decodePtr, decode85);
+            if (c == '\0') {
+                numBytesInBlock = 3;
+                break;
+            }
+            byte[3] = c;
+            c = GetNextEncodedChar(&p, pend, decodePtr, decode85);
+            if (c == '\0') {
+                numBytesInBlock = 4;
+                break;
+            }
+            byte[4] = c;
+            
+            for (i = 0; i < 5; i++) {
+                if ((byte[i] < '!') || (byte[i] > 'u')) {
+                    Tcl_AppendResult(interp, "invalid character found at ",
+                        Blt_Itoa(p - src - 5 + i + 1), (char *)NULL);
+                    return TCL_ERROR;
+                }
+                value = (value * 85) + (byte[i] - '!');
+            }
+            
 #ifdef WORDS_BIGENDIAN
-        dp[0] = (value)       & 0xFF;
-        dp[1] = (value >> 8)  & 0xFF;
-        dp[2] = (value >> 16) & 0xFF;
-        dp[3] = (value >> 24) & 0xFF;
+            dp[0] = (value)       & 0xFF;
+            dp[1] = (value >> 8)  & 0xFF;
+            dp[2] = (value >> 16) & 0xFF;
+            dp[3] = (value >> 24) & 0xFF;
 #else
-        dp[0] = (value >> 24) & 0xFF;
-        dp[1] = (value >> 16) & 0xFF;
-        dp[2] = (value >> 8)  & 0xFF;
-        dp[3] = (value)       & 0xFF;
+            dp[0] = (value >> 24) & 0xFF;
+            dp[1] = (value >> 16) & 0xFF;
+            dp[2] = (value >> 8)  & 0xFF;
+            dp[3] = (value)       & 0xFF;
 #endif
+        }
         dp += 4;
     }
     if (numBytesInBlock > 0) {
         unsigned int value;
         int i;
         
+        if (numBytesInBlock == 1) {
+            if (byte[0] == 'z') {
+                /* Start of block is 'z' */
+                dp[0] = dp[1] = dp[2] = dp[3] = '\0';
+                goto done;
+            } else if (byte[0] == 'y') {
+                /* Start of block is 'y' */
+                dp[0] = dp[1] = dp[2] = dp[3] = ' ';
+                goto done;
+            }
+        }
         for (i = numBytesInBlock; i < 5; i++) {
-            byte[i] = '_';
+            byte[i] = 'u';              /* Pad block with 'u' */
         }
         value = 0;
-        value = (value * 85) + decode85[byte[0]];
-        value = (value * 85) + decode85[byte[1]];
-        value = (value * 85) + decode85[byte[2]];
-        value = (value * 85) + decode85[byte[3]];
-        value = (value * 84) + decode85[byte[4]];
+        for (i = 0; i < 5; i++) {
+            value = (value * 85) + (byte[i] - '!');
+        }
 #ifdef WORDS_BIGENDIAN
         dp[0] = (value)       & 0xFF;
         dp[1] = (value >> 8)  & 0xFF;
@@ -852,139 +944,187 @@ Blt_DecodeBase85(Tcl_Interp *interp, const char *src, size_t numChars,
         dp[2] = (value >> 8)  & 0xFF;
         dp[3] = (value)       & 0xFF;
 #endif
+ done:
         dp += 4;
     }
-    *numBytesPtr = dp - dest - (5 - numBytesInBlock);
+    *numBytesPtr = dp - dest;
+    if (numBytesInBlock > 0) {
+        *numBytesPtr -= (5 - numBytesInBlock);
+    }
     return TCL_OK;
 }
 
 int
-Blt_EncodeBase85(const unsigned char *src, size_t numBytes, char *dest,
+Blt_Base85_Encode(const unsigned char *src, size_t numBytes, char *dest,
                  size_t *numCharsPtr, BinaryEncoder *encodePtr) 
 {
     char *dp; 
-    int fill, remainder;
     const unsigned char *sp, *send;
-
+    int count, remainder;
     remainder = numBytes % 4;
     dp = dest;
-    fill = 0;
-    for (sp = src, send = sp + numBytes - remainder; sp < send; sp += 4) {
-        unsigned int value;             /* Value of next 4 bytes. */
-        unsigned int tuple[5];
-        int i;
+    count = 0;
 
-        value = 0;
+    send = src + (numBytes - remainder);
+    if (encodePtr->flags & BRACKETS) {
+        *dp++ = '<';
+        *dp++ = '-';
+    }
+    for (sp = src, send = sp + (numBytes - remainder); sp < send; sp += 4) {
+        unsigned int tuple;             /* Value of next 4 bytes. */
+
+        if ((count == 0) && (encodePtr->padObjPtr != NULL)) {
+            strncpy(dp, encodePtr->pad, encodePtr->padLen);
+            dp += encodePtr->padLen;
+        }
+
+        tuple = 0;
 #ifdef WORDS_BIGENDIAN
-        value |= (sp[3] << 24);
-        value |= (sp[2] << 16); 
-        value |= (sp[1] <<  8);
-        value |= sp[0];
+        tuple |= (sp[3] << 24);
+        tuple |= (sp[2] << 16); 
+        tuple |= (sp[1] <<  8);
+        tuple |= sp[0];
 #else 
-        value |= (sp[0] << 24);
-        value |= (sp[1] << 16); 
-        value |= (sp[2] <<  8);
-        value |= sp[3];
+        tuple |= (sp[0] << 24);
+        tuple |= (sp[1] << 16); 
+        tuple |= (sp[2] <<  8);
+        tuple |= sp[3];
 #endif
             
-        tuple[4] = (value % 85);
-        value /= 85;
-        tuple[3] = (value % 85);
-        value /= 85;
-        tuple[2] = (value % 85);
-        value /= 85;
-        tuple[1] = (value % 85);
-        value /= 85;
-        tuple[0] = (value % 85);
-        
-        for (i = 0; i < 5; i++) {
-            *dp++ = encode85[tuple[i]];
-            fill++;
-            if (fill >= 60) {
+        if (tuple == 0) {
+            *dp++ = 'z';
+            count++;
+        } else if (tuple == 0x20202020) {
+            *dp++ = 'y';
+            count++;
+        } else {
+            dp[4] = '!' + (tuple % 85);
+            tuple /= 85;
+            dp[3] = '!' + (tuple % 85);
+            tuple /= 85;
+            dp[2] = '!' + (tuple % 85);
+            tuple /= 85;
+            dp[1] = '!' + (tuple % 85);
+            tuple /= 85;
+            dp[0] = '!' + (tuple % 85);
+            dp += 5;
+            count += 5;
+        }
+        if ((encodePtr->wrapLength > 0) && (count >= encodePtr->wrapLength)) {
+            if (encodePtr->wrapObjPtr != NULL) {
+                strncpy(dp, encodePtr->wrap, encodePtr->wrapLen);
+                dp += encodePtr->wrapLen;
+            } else {                
                 *dp++ = '\n';
-                fill = 0;
             }
+            count = 0;
         }
     }
     if (remainder > 0) {
-        unsigned int value;
-        unsigned int tuple[5];
-        int i;
-
+        unsigned int tuple;
+        int n;
+        
         /* Handle remaining bytes (0-3). */
         sp = src + numBytes - remainder;
-        value = 0;
+        n = 0;
+        tuple = 0;
         switch (remainder) {
 #ifdef WORDS_BIGENDIAN
         case 3:
-            value |= (sp[2] << 24);
+            tuple |= (sp[2] << 24);
         case 2:
-            value |= (sp[1] << 16); 
+            tuple |= (sp[1] << 16); 
         case 1:
-            value |= (sp[0] <<  8);
+            tuple |= (sp[0] <<  8);
 #else
         case 3:
-            value |= (sp[2] <<  8);
+            tuple |= (sp[2] <<  8);
         case 2:
-            value |= (sp[1] << 16); 
+            tuple |= (sp[1] << 16); 
         case 1:
-            value |= (sp[0] << 24);
+            tuple |= (sp[0] << 24);
 #endif
         default:
             break;
         }
-        value /= 85;        
-        tuple[3] = (value % 85);
-        value /= 85;        
-        tuple[2] = (value % 85);
-        value /= 85;        
-        tuple[1] = (value % 85);
-        value /= 85;        
-        tuple[0] = (value % 85);
-        for (i = 0; i <= remainder; i++) {
-            *dp++ = encode85[tuple[i]];
-            fill++;
-            if (fill >= 60) {
-                *dp++ = '\n';
-                fill = 0;
-            }
+        tuple /= 85;        
+        if (remainder > 2) {
+            dp[3] = '!' + (tuple % 85);
+            n++;
         }
+        tuple /= 85;        
+        if (remainder > 1) {
+            dp[2] = '!' + (tuple % 85);
+            n++;
+        }
+        tuple /= 85;        
+        dp[1] = '!' + (tuple % 85);
+        tuple /= 85;
+        dp[0] = '!' + (tuple % 85);
+        n += 2;
+        dp += n;
+    }
+    if (encodePtr->flags & BRACKETS) {
+        *dp++ = '-';
+        *dp++ = '>';
     }
     *numCharsPtr = (dp - dest);
     return TCL_OK;
 }
 
+#ifdef HAVE_LIBZ
+
+#include <zlib.h>
+
 size_t 
-Blt_Ascii85EncodeBufferSize(size_t numBytes, BinaryEncoder *encodePtr)
+Blt_Zlib_DeflateBufferSize(size_t numBytes) 
 {
-    size_t numChars, numLines;
-    /*
-     * Compute worst-case length of buffer needed for encoding.  That is 5
-     * characters per 4 bytes.  The actual size can be smaller, depending
-     * upon the number of 0 tuples ('z' bytes).
-     */
-    numChars = ((numBytes + 3) / 4) * 5; /* 5 characters per 4 bytes. */
-    if (encodePtr->flags & BRACKETS) {
-        numChars += 4;
+    z_stream stream;
+    int size;
+    
+    memset(&stream, 0, sizeof(z_stream));
+    if (deflateInit(&stream, Z_DEFAULT_COMPRESSION) != Z_OK) {
+        return 0;
     }
-    if (encodePtr->wrapLength > 0) {  /* Newlines required. */
-        numLines = (numChars + (encodePtr->wrapLength - 1)) /
-            encodePtr->wrapLength;    
-    } else {
-        numLines = 1;
-    }
-    if (encodePtr->wrap != NULL) {
-        numChars += numLines * strlen(encodePtr->wrap);
-    } else {
-        numChars += numLines;
-    }
-    if (encodePtr->pad != NULL) {
-        numChars += numLines * strlen(encodePtr->pad);
-    }
-    numChars++;                         /* NUL byte */
-    return numChars;
+    size = deflateBound(&stream, numBytes);
+    deflateEnd(&stream);
+    return size;
 }
 
+/* Eventually will add decoder and encoder switches for compress quality. */
+
+int 
+Blt_Zlib_Deflate(const unsigned char *src, size_t srcNumBytes,
+                 unsigned char *dest, size_t *destNumBytesPtr) 
+{
+    z_stream stream;
+    int result;
+    
+    memset(&stream, 0, sizeof(z_stream));
+    if (deflateInit(&stream, Z_DEFAULT_COMPRESSION) != Z_OK) {
+        fprintf(stderr, "deflateInit failed\n");
+        return TCL_ERROR;
+    }
+    stream.avail_in = srcNumBytes;
+    stream.avail_out = *destNumBytesPtr;
+    stream.next_in = (unsigned char *)src;
+    stream.next_out = (unsigned char *)dest;
+    result = deflate(&stream, Z_FINISH);
+    if (result != Z_STREAM_END) {
+        fprintf(stderr, "deflate failed (%d)\n", result);
+        return TCL_ERROR;
+    }
+    if (deflateEnd(&stream) != Z_OK) {
+        fprintf(stderr, "deflateEnd failed\n");
+        return TCL_ERROR;
+    }
+    *destNumBytesPtr = stream.total_out;
+    return TCL_OK;
+}
+
+#endif
+
+#ifdef notdef
 size_t 
 Blt_Ascii85DecodeBufferSize(size_t numChars, BinaryDecoder *decodePtr)
 {
@@ -1107,139 +1247,9 @@ Blt_EncodeAscii85(const unsigned char *src, size_t numBytes, char *dest,
         AddCharToEncodeBuffer(&dp, '>', encodePtr);
     }
     *numCharsPtr = (dp - dest);
-    *dp++ = '\0';
     return TCL_OK;
 }
-
-int
-Blt_DecodeAscii85(Tcl_Interp *interp, const char *src, size_t numChars,
-                  unsigned char *dest, size_t *numBytesPtr,
-                  BinaryDecoder *decodePtr)
-{
-    unsigned char *dp;
-    const char *p, *pend;
-    int numBytesInBlock;
-    unsigned int byte[5];
-    static unsigned char decode85[256];
-    static int initialized = FALSE;
-    
-    if (!initialized) {
-        InitAscii85DecodeTable(decode85);
-        initialized = TRUE;
-    }
-    dp = dest;
-    numBytesInBlock = 0;                         
-    memset(byte, 0, sizeof(byte));
-    for (p = src, pend = p + numChars; p < pend; /*empty*/) {
-        unsigned int c;
-        
-        numBytesInBlock = 0;
-        c = GetNextEncodedChar(&p, pend, decodePtr, decode85);
-        if (c == '\0') {
-            break;
-        }
-        if (c == 'z') {
-            /* Start of block is 'z' */
-            dp[0] = dp[1] = dp[2] = dp[3] = '\0';
-        } else if (c == 'y') {
-            /* Start of block is 'y' */
-            dp[0] = dp[1] = dp[2] = dp[3] = ' ';
-        } else {
-            unsigned int value;
-            unsigned int i;
-
-            value = 0;
-            byte[0] = c;
-            c = GetNextEncodedChar(&p, pend, decodePtr, decode85);
-            if (c == '\0') {
-                numBytesInBlock = 1;
-                break;
-            }
-            byte[1] = c;
-            c = GetNextEncodedChar(&p, pend, decodePtr, decode85);
-            if (c == '\0') {
-                numBytesInBlock = 2;
-                break;
-            }
-            byte[2] = c;
-            c = GetNextEncodedChar(&p, pend, decodePtr, decode85);
-            if (c == '\0') {
-                numBytesInBlock = 3;
-                break;
-            }
-            byte[3] = c;
-            c = GetNextEncodedChar(&p, pend, decodePtr, decode85);
-            if (c == '\0') {
-                numBytesInBlock = 4;
-                break;
-            }
-            byte[4] = c;
-            
-            for (i = 0; i < 5; i++) {
-                if ((byte[i] < '!') || (byte[i] > 'u')) {
-                    Tcl_AppendResult(interp, "invalid character found at ",
-                        Blt_Itoa(p - src - 5 + i + 1), (char *)NULL);
-                    return TCL_ERROR;
-                }
-                value = (value * 85) + (byte[i] - '!');
-            }
-            
-#ifdef WORDS_BIGENDIAN
-            dp[0] = (value)       & 0xFF;
-            dp[1] = (value >> 8)  & 0xFF;
-            dp[2] = (value >> 16) & 0xFF;
-            dp[3] = (value >> 24) & 0xFF;
-#else
-            dp[0] = (value >> 24) & 0xFF;
-            dp[1] = (value >> 16) & 0xFF;
-            dp[2] = (value >> 8)  & 0xFF;
-            dp[3] = (value)       & 0xFF;
 #endif
-        }
-        dp += 4;
-    }
-    if (numBytesInBlock > 0) {
-        unsigned int value;
-        int i;
-        
-        if (numBytesInBlock == 1) {
-            if (byte[0] == 'z') {
-                /* Start of block is 'z' */
-                dp[0] = dp[1] = dp[2] = dp[3] = '\0';
-                goto done;
-            } else if (byte[0] == 'y') {
-                /* Start of block is 'y' */
-                dp[0] = dp[1] = dp[2] = dp[3] = ' ';
-                goto done;
-            }
-        }
-        for (i = numBytesInBlock; i < 5; i++) {
-            byte[i] = 'u';              /* Pad block with 'u' */
-        }
-        value = 0;
-        for (i = 0; i < 5; i++) {
-            value = (value * 85) + (byte[i] - '!');
-        }
-#ifdef WORDS_BIGENDIAN
-        dp[0] = (value)       & 0xFF;
-        dp[1] = (value >> 8)  & 0xFF;
-        dp[2] = (value >> 16) & 0xFF;
-        dp[3] = (value >> 24) & 0xFF;
-#else
-        dp[0] = (value >> 24) & 0xFF;
-        dp[1] = (value >> 16) & 0xFF;
-        dp[2] = (value >> 8)  & 0xFF;
-        dp[3] = (value)       & 0xFF;
-#endif
- done:
-        dp += 4;
-    }
-    *numBytesPtr = dp - dest;
-    if (numBytesInBlock > 0) {
-        *numBytesPtr -= (5 - numBytesInBlock);
-    }
-    return TCL_OK;
-}
 
 /*ARGSUSED*/
 static int
@@ -1249,12 +1259,10 @@ DecodeCmd(ClientData clientData, Tcl_Interp *interp, int objc,
     BinaryDecoder decode;
     FormatClass *classPtr;
     Tcl_Obj *objPtr;
-    const char *format, *src;
+    const char *src;
     int numChars;
-    size_t numBytes, maxBytes;
+    size_t numBytes, maxReqSize;
     unsigned char *dest;
-    int length;
-    char c;
     
     if (objc < 3) {
         Tcl_AppendResult(interp, "wrong # args: should be \"", 
@@ -1262,30 +1270,20 @@ DecodeCmd(ClientData clientData, Tcl_Interp *interp, int objc,
                 (char *)NULL);
         return TCL_ERROR;
     }
-    format = Tcl_GetStringFromObj(objv[1], &length);
-    c = format[0];
-    src = Tcl_GetStringFromObj(objv[2], &numChars);
-    if ((c == 'b') && (strncmp(format, "base64", length) == 0)) {
-        classPtr = &base64Class;
-    } else if ((c == 'h') && (strncmp(format, "hexadecimal", length) == 0)) {
-        classPtr = &hexadecimalClass;
-    } else if ((c == 'a') && (strncmp(format, "ascii85", length) == 0)) {
-        classPtr = &ascii85Class;
-    } else {
-        Tcl_AppendResult(interp, "bad format \"", format, 
-                "\": should be hexadecimal, base64, or ascii85", (char *)NULL);
+    if (GetFormatClass(interp, objv[1], &classPtr) != TCL_OK) {
         return TCL_ERROR;
     }
+    src = Tcl_GetStringFromObj(objv[2], &numChars);
     memset(&decode, 0, sizeof(BinaryDecoder));
     if (Blt_ParseSwitches(interp, classPtr->decodeSpecs, objc - 3 , objv + 3, 
         &decode, BLT_SWITCH_DEFAULTS) < 0) {
         return TCL_ERROR;
     }
     
-    maxBytes = (*classPtr->decodeSizeProc)(numChars, &decode);
-    dest = Blt_Malloc(sizeof(unsigned char) * maxBytes);
+    maxReqSize = (*classPtr->decodeSizeProc)(numChars, &decode);
+    dest = Blt_Malloc(sizeof(unsigned char) * maxReqSize);
     if (dest == NULL) {
-        Tcl_AppendResult(interp, "can't allocate ", Blt_Itoa(maxBytes),
+        Tcl_AppendResult(interp, "can't allocate ", Blt_Itoa(maxReqSize),
                 " bytes for decode buffer", (char *)NULL);
         return TCL_ERROR;
     }
@@ -1322,7 +1320,8 @@ DecodeCmd(ClientData clientData, Tcl_Interp *interp, int objc,
                 goto error;             /* Can't open file. */
             }
         }
-        if (Tcl_SetChannelOption(interp, channel, "-translation", "binary") != TCL_OK) {
+        if (Tcl_SetChannelOption(interp, channel, "-translation", "binary")
+            != TCL_OK) {
              goto error;
         } 
         Tcl_WriteObj(channel, objPtr);
@@ -1354,12 +1353,9 @@ EncodeCmd(ClientData clientData, Tcl_Interp *interp, int objc,
     FormatClass *classPtr;
     Tcl_Obj *objPtr;
     char *dest;
-    const char *format;
     const unsigned char *src;
     int numBytes;
     size_t numChars, maxChars;
-    int length;
-    char c;
     
     if (objc < 3) {
         Tcl_AppendResult(interp, "wrong # args: should be \"", 
@@ -1367,22 +1363,13 @@ EncodeCmd(ClientData clientData, Tcl_Interp *interp, int objc,
                 (char *)NULL);
         return TCL_ERROR;
     }
-    format = Tcl_GetStringFromObj(objv[1], &length);
-    c = format[0];
-    src = Tcl_GetByteArrayFromObj(objv[2], &numBytes);
-    if ((c == 'b') && (strncmp(format, "base64", length) == 0)) {
-        classPtr = &base64Class;
-    } else if ((c == 'h') && (strncmp(format, "hexadecimal", length) == 0)) {
-        classPtr = &hexadecimalClass;
-    } else if ((c == 'a') && (strncmp(format, "ascii85", length) == 0)) {
-        classPtr = &ascii85Class;
-    } else {
-        Tcl_AppendResult(interp, "bad format \"", format, 
-                "\": should be hexadecimal, base64, or ascii85", (char *)NULL);
+    if (GetFormatClass(interp, objv[1], &classPtr) != TCL_OK) {
         return TCL_ERROR;
     }
+    src = Tcl_GetByteArrayFromObj(objv[2], &numBytes);
     memset(&encode, 0, sizeof(BinaryEncoder));
     encode.wrapLength = classPtr->wrapLength;
+
     if (Blt_ParseSwitches(interp, classPtr->encodeSpecs, objc - 3 , objv + 3, 
         &encode, BLT_SWITCH_DEFAULTS) < 0) {
         return TCL_ERROR;
@@ -1396,7 +1383,8 @@ EncodeCmd(ClientData clientData, Tcl_Interp *interp, int objc,
     }
     (*classPtr->encodeProc)(src, numBytes, dest, &numChars, &encode);
 #ifdef notdef
-    fprintf(stderr, "numChars=%ld maxChars=%ld\n", numChars, maxChars);
+    fprintf(stderr, "%s numBytes=%ld, numChars=%ld, maxChars=%ld\n",
+            classPtr->name, numBytes, numChars, maxChars);
 #endif
     assert(numChars <= maxChars);
     objPtr = Tcl_NewStringObj(dest, numChars);
@@ -1459,10 +1447,9 @@ FileDecodeCmd(ClientData clientData, Tcl_Interp *interp, int objc,
     Blt_DBuffer dbuffer;
     FormatClass *classPtr;
     Tcl_Obj *objPtr;
-    char c;
-    const char *format, *fileName, *src;
-    int length, result;
+    const char *fileName, *src;
     int numChars;
+    int result;
     size_t numBytes, maxBytes;
     unsigned char *dest;
     
@@ -1472,18 +1459,8 @@ FileDecodeCmd(ClientData clientData, Tcl_Interp *interp, int objc,
                 (char *)NULL);
         return TCL_ERROR;
     }
-    format = Tcl_GetStringFromObj(objv[1], &length);
     fileName = Tcl_GetString(objv[2]);
-    c = format[0];
-    if ((c == 'b') && (strncmp(format, "base64", length) == 0)) {
-        classPtr = &base64Class;
-    } else if ((c == 'h') && (strncmp(format, "hexadecimal", length) == 0)) {
-        classPtr = &hexadecimalClass;
-    } else if ((c == 'a') && (strncmp(format, "ascii85", length) == 0)) {
-        classPtr = &ascii85Class;
-    } else {
-        Tcl_AppendResult(interp, "bad format \"", format, 
-                "\": should be hexadecimal, base64, or ascii85", (char *)NULL);
+    if (GetFormatClass(interp, objv[1], &classPtr) != TCL_OK) {
         return TCL_ERROR;
     }
     memset(&decode, 0, sizeof(BinaryDecoder));
@@ -1492,7 +1469,7 @@ FileDecodeCmd(ClientData clientData, Tcl_Interp *interp, int objc,
         return TCL_ERROR;
     }
     dbuffer = Blt_DBuffer_Create();
-    if (Blt_DBuffer_LoadFile(interp, fileName, dbuffer) != TCL_OK) {
+    if (Blt_DBuffer_ReadFile(interp, dbuffer, fileName) != TCL_OK) {
         goto error;
     }
     numChars = Blt_DBuffer_Length(dbuffer);
@@ -1502,12 +1479,12 @@ FileDecodeCmd(ClientData clientData, Tcl_Interp *interp, int objc,
     if (dest == NULL) {
         Tcl_AppendResult(interp, "can't allocate ", Blt_Itoa(maxBytes),
                 " bytes for decode buffer", (char *)NULL);
-        Blt_DBuffer_Free(dbuffer);
+        Blt_DBuffer_Destroy(dbuffer);
         goto error;
     }
     result = (*classPtr->decodeProc)(interp, src, numChars, dest, &numBytes,
         &decode);
-    Blt_DBuffer_Free(dbuffer);
+    Blt_DBuffer_Destroy(dbuffer);
     if (result != TCL_OK) {
         Blt_Free(dest);
         goto error;
@@ -1573,10 +1550,8 @@ FileEncodeCmd(ClientData clientData, Tcl_Interp *interp, int objc,
     FormatClass *classPtr;
     Tcl_Obj *objPtr;
     char *dest;
-    char c;
-    const char *format, *fileName;
+    const char *fileName;
     const unsigned char *src;
-    int length;
     int numBytes;
     size_t numChars, maxChars;
     
@@ -1587,17 +1562,7 @@ FileEncodeCmd(ClientData clientData, Tcl_Interp *interp, int objc,
         return TCL_ERROR;
     }
     fileName = Tcl_GetString(objv[2]);
-    format = Tcl_GetStringFromObj(objv[1], &length);
-    c = format[0];
-    if ((c == 'b') && (strncmp(format, "base64", length) == 0)) {
-        classPtr = &base64Class;
-    } else if ((c == 'h') && (strncmp(format, "hexadecimal", length) == 0)) {
-        classPtr = &hexadecimalClass;
-    } else if ((c == 'a') && (strncmp(format, "ascii85", length) == 0)) {
-        classPtr = &ascii85Class;
-    } else {
-        Tcl_AppendResult(interp, "bad format \"", format, 
-                "\": should be hexadecimal, base64, or ascii85", (char *)NULL);
+    if (GetFormatClass(interp, objv[1], &classPtr) != TCL_OK) {
         return TCL_ERROR;
     }
     memset(&encode, 0, sizeof(BinaryEncoder));
@@ -1607,7 +1572,7 @@ FileEncodeCmd(ClientData clientData, Tcl_Interp *interp, int objc,
         return TCL_ERROR;
     }
     dbuffer = Blt_DBuffer_Create();
-    if (Blt_DBuffer_LoadFile(interp, fileName, dbuffer) != TCL_OK) {
+    if (Blt_DBuffer_ReadFile(interp, dbuffer, fileName) != TCL_OK) {
         goto error;
     }
     numBytes = Blt_DBuffer_Length(dbuffer);
@@ -1618,11 +1583,11 @@ FileEncodeCmd(ClientData clientData, Tcl_Interp *interp, int objc,
     if (dest == NULL) {
         Tcl_AppendResult(interp, "can't allocate ", Blt_Itoa(maxChars),
                 " bytes for encode buffer", (char *)NULL);
-        Blt_DBuffer_Free(dbuffer);
+        Blt_DBuffer_Destroy(dbuffer);
         goto error;
     }
     (*classPtr->encodeProc)(src, numBytes, dest, &numChars, &encode);
-    Blt_DBuffer_Free(dbuffer);
+    Blt_DBuffer_Destroy(dbuffer);
     assert(numChars <= maxChars);
     objPtr = Tcl_NewStringObj(dest, numChars);
     Blt_Free(dest);
@@ -1676,22 +1641,22 @@ FileEncodeCmd(ClientData clientData, Tcl_Interp *interp, int objc,
 }
 
 Blt_DBuffer 
-Blt_DecodeBase64ToBuffer(Tcl_Interp *interp, const char *src, size_t numChars)
+Blt_Base64_DecodeToBuffer(Tcl_Interp *interp, const char *src, size_t numChars)
 {
+    BinaryDecoder decode;
     Blt_DBuffer dbuffer;
     size_t numBytes, maxBytes;
     unsigned char *dest;
-    BinaryDecoder decode;
 
     memset(&decode, 0, sizeof(BinaryDecoder));
-    maxBytes = Blt_Base64DecodeBufferSize(numChars, &decode);
+    maxBytes = Blt_Base64_DecodeBufferSize(numChars, &decode);
     dest = Blt_Malloc(sizeof(unsigned char) * maxBytes);
     if (dest == NULL) {
         Tcl_AppendResult(interp, "can't allocate ", Blt_Itoa(maxBytes),
                 " bytes for decode buffer", (char *)NULL);
         return NULL;
     }
-    if (Blt_DecodeHexadecimal(interp, src, numChars, dest, &numBytes, &decode)
+    if (Blt_Base16_Decode(interp, src, numChars, dest, &numBytes, &decode)
         != TCL_OK) {
         Blt_Free(dest);
         return NULL;
@@ -1703,22 +1668,22 @@ Blt_DecodeBase64ToBuffer(Tcl_Interp *interp, const char *src, size_t numChars)
 }
 
 Tcl_Obj *
-Blt_DecodeHexadecimalToObj(Tcl_Interp *interp, const char *src, size_t numChars)
+Blt_Base16_DecodeToObj(Tcl_Interp *interp, const char *src, size_t numChars)
 {
-    unsigned char *dest;
-    size_t numBytes, maxBytes;
-    Tcl_Obj *objPtr;
     BinaryDecoder decode;
+    Tcl_Obj *objPtr;
+    size_t numBytes, maxBytes;
+    unsigned char *dest;
 
     memset(&decode, 0, sizeof(BinaryDecoder));
-    maxBytes = Blt_HexadecimalDecodeBufferSize(numChars, &decode);
+    maxBytes = Blt_Base16_DecodeBufferSize(numChars, &decode);
     dest = Blt_Malloc(sizeof(unsigned char) * maxBytes);
     if (dest == NULL) {
         Tcl_AppendResult(interp, "can't allocate ", Blt_Itoa(maxBytes),
                 " bytes for decode buffer", (char *)NULL);
         return NULL;
     }
-    if (Blt_DecodeHexadecimal(interp, src, numChars, dest, &numBytes, &decode)
+    if (Blt_Base16_Decode(interp, src, numChars, dest, &numBytes, &decode)
         != TCL_OK) {
         Blt_Free(dest);
         return NULL;
@@ -1729,22 +1694,22 @@ Blt_DecodeHexadecimalToObj(Tcl_Interp *interp, const char *src, size_t numChars)
 }
 
 Tcl_Obj *
-Blt_DecodeBase64ToObj(Tcl_Interp *interp, const char *src, size_t numChars)
+Blt_Base64_DecodeToObj(Tcl_Interp *interp, const char *src, size_t numChars)
 {
+    BinaryDecoder decode;
     Tcl_Obj *objPtr;
     size_t numBytes, maxBytes;
     unsigned char *dest;
-    BinaryDecoder decode;
 
     memset(&decode, 0, sizeof(BinaryDecoder));
-    maxBytes = Blt_Base64DecodeBufferSize(numChars, &decode);
+    maxBytes = Blt_Base64_DecodeBufferSize(numChars, &decode);
     dest = Blt_Malloc(sizeof(unsigned char) * maxBytes);
     if (dest == NULL) {
         Tcl_AppendResult(interp, "can't allocate ", Blt_Itoa(maxBytes),
                 " bytes for decode buffer", (char *)NULL);
         return NULL;
     }
-    if (Blt_DecodeBase64(interp, src, numChars, dest, &numBytes, &decode)
+    if (Blt_Base64_Decode(interp, src, numChars, dest, &numBytes, &decode)
         != TCL_OK) {
         Blt_Free(dest);
         return NULL;
@@ -1755,22 +1720,22 @@ Blt_DecodeBase64ToObj(Tcl_Interp *interp, const char *src, size_t numChars)
 }
 
 Tcl_Obj *
-Blt_DecodeBase85ToObj(Tcl_Interp *interp, const char *src, size_t numChars)
+Blt_Base85_DecodeToObj(Tcl_Interp *interp, const char *src, size_t numChars)
 {
-    unsigned char *dest;
+    BinaryDecoder decode;
     Tcl_Obj *objPtr;
     size_t numBytes, maxBytes;
-    BinaryDecoder decode;
+    unsigned char *dest;
 
     memset(&decode, 0, sizeof(BinaryDecoder));
-    maxBytes = Blt_Base85DecodeBufferSize(numChars, &decode);
+    maxBytes = Blt_Base85_DecodeBufferSize(numChars, &decode);
     dest = Blt_Malloc(sizeof(unsigned char) * maxBytes);
     if (dest == NULL) {
         Tcl_AppendResult(interp, "can't allocate ", Blt_Itoa(maxBytes),
                 " bytes for decode buffer", (char *)NULL);
         return NULL;
     }
-    if (Blt_DecodeBase85(interp, src, numChars, dest, &numBytes, &decode)
+    if (Blt_Base85_Decode(interp, src, numChars, dest, &numBytes, &decode)
         != TCL_OK) {
         Blt_Free(dest);
         return NULL;
@@ -1781,7 +1746,7 @@ Blt_DecodeBase85ToObj(Tcl_Interp *interp, const char *src, size_t numChars)
 }
 
 Tcl_Obj *
-Blt_EncodeBase64ToObj(const unsigned char *src, size_t numBytes) 
+Blt_Base64_EncodeToObj(const unsigned char *src, size_t numBytes) 
 {
     Tcl_Obj *objPtr;
     char *dest;
@@ -1789,12 +1754,13 @@ Blt_EncodeBase64ToObj(const unsigned char *src, size_t numBytes)
     BinaryEncoder encode;
 
     memset(&encode, 0, sizeof(BinaryEncoder));
-    maxChars = Blt_Base64EncodeBufferSize(numBytes, &encode);
+    encode.wrapLength = base64Class.wrapLength;
+    maxChars = Blt_Base64_EncodeBufferSize(numBytes, &encode);
     dest = Blt_Malloc(sizeof(char) * maxChars);
     if (dest == NULL) {
         return NULL;
     }
-    Blt_EncodeBase64(src, numBytes, dest, &numChars, &encode);
+    Blt_Base64_Encode(src, numBytes, dest, &numChars, &encode);
     assert(numChars <= maxChars);
     objPtr = Tcl_NewStringObj(dest, numChars);
     Blt_Free(dest);
@@ -1802,7 +1768,7 @@ Blt_EncodeBase64ToObj(const unsigned char *src, size_t numBytes)
 }
 
 Tcl_Obj *
-Blt_EncodeBase85ToObj(const unsigned char *src, size_t numBytes) 
+Blt_Base85_EncodeToObj(const unsigned char *src, size_t numBytes) 
 {
     BinaryEncoder encode;
     Tcl_Obj *objPtr;
@@ -1810,20 +1776,21 @@ Blt_EncodeBase85ToObj(const unsigned char *src, size_t numBytes)
     size_t numChars, maxChars;
 
     memset(&encode, 0, sizeof(BinaryEncoder));
-    maxChars = Blt_Base85EncodeBufferSize(numBytes, &encode);
+    maxChars = Blt_Base85_EncodeBufferSize(numBytes, &encode);
     dest = Blt_Malloc(sizeof(char) * maxChars);
     if (dest == NULL) {
         return NULL;
     }
-    Blt_EncodeBase85(src, numBytes, dest, &numChars, &encode);
+    Blt_Base85_Encode(src, numBytes, dest, &numChars, &encode);
     assert(numChars <= maxChars);
     objPtr = Tcl_NewStringObj(dest, numChars);
     Blt_Free(dest);
     return objPtr;
 }
 
+
 Tcl_Obj *
-Blt_EncodeHexadecimalToObj(const unsigned char *src, size_t numBytes) 
+Blt_Base16_EncodeToObj(const unsigned char *src, size_t numBytes) 
 {
     Tcl_Obj *objPtr;
     char *dest;
@@ -1831,12 +1798,12 @@ Blt_EncodeHexadecimalToObj(const unsigned char *src, size_t numBytes)
     BinaryEncoder encode;
 
     memset(&encode, 0, sizeof(BinaryEncoder));
-    maxChars = Blt_HexadecimalEncodeBufferSize(numBytes, &encode);
+    maxChars = Blt_Base16_EncodeBufferSize(numBytes, &encode);
     dest = Blt_Malloc(sizeof(char) * maxChars);
     if (dest == NULL) {
         return NULL;
     }
-    Blt_EncodeHexadecimal(src, numBytes, dest, &numChars, &encode);
+    Blt_Base16_Encode(src, numBytes, dest, &numChars, &encode);
     assert(numChars <= maxChars);
     objPtr = Tcl_NewStringObj(dest, numChars);
     Blt_Free(dest);

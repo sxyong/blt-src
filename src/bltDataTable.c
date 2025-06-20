@@ -1031,7 +1031,9 @@ SetValueFromString(Tcl_Interp *interp, BLT_TABLE_COLUMN_TYPE type,
         valuePtr->string = Blt_Strndup(s, length);
         valuePtr->length = length;
     } else {
-        strncpy(valuePtr->store, s, length);
+        if (valuePtr->store != s) {
+            strncpy(valuePtr->store, s, length);
+        }
         valuePtr->store[length] = '\0';
         valuePtr->string = TABLE_VALUE_STORE;
         valuePtr->length = length;
@@ -2616,29 +2618,28 @@ SortRows(Rows *rowsPtr, QSortCompareProc *proc)
 static void
 ReplaceRowMap(Rows *rowsPtr, Row **map)
 {
-    size_t i;
+    if (rowsPtr->numUsed > 0) {
+        size_t i;
+        Row *rowPtr, *prevPtr;
 
-    if (rowsPtr->numUsed == 0) {
-        return;
+        /* Rethread list according to the map. */
+        prevPtr = rowsPtr->headPtr = map[0];
+        prevPtr->index = 0;
+        prevPtr->nextPtr = prevPtr->prevPtr = NULL;
+        for (i = 1; i < rowsPtr->numUsed; i++) {
+            rowPtr = map[i];
+            rowPtr->prevPtr = prevPtr;
+            prevPtr->nextPtr = rowPtr;
+            rowPtr->nextPtr = NULL;
+            rowPtr->index = i;
+            prevPtr = rowPtr;
+        }
+        rowsPtr->tailPtr = prevPtr;
+        if (rowsPtr->map != NULL) {
+            Blt_Free(rowsPtr->map);
+        }
+        rowsPtr->map = map;
     }
-    /* Rethread list according to the map. */
-    for (i = 0; i < rowsPtr->numUsed; i++) {
-        Row *rowPtr;
-        Row *prevPtr, *nextPtr;
-
-        prevPtr = (i > 0) ? map[i-1] : NULL;
-        nextPtr = ((i+i) < rowsPtr->numUsed) ? map[i+1] : NULL;
-        rowPtr = map[i];
-        rowPtr->prevPtr = prevPtr;
-        rowPtr->nextPtr = nextPtr;
-        rowPtr->index = i;
-    }
-    rowsPtr->headPtr = map[0];
-    rowsPtr->tailPtr = map[rowsPtr->numUsed-1];
-    if (rowsPtr->map != NULL) {
-        Blt_Free(rowsPtr->map);
-    }
-    rowsPtr->map = map;
 }
 
 static void
@@ -2938,7 +2939,7 @@ RestoreError(Tcl_Interp *interp, RestoreData *restorePtr)
 static int
 RestoreHeader(Tcl_Interp *interp, RestoreData *restorePtr)
 {
-    long numCols, numRows, count;
+    long count;
     int64_t time;
 
     /* i rows columns ctime mtime */
@@ -2954,15 +2955,9 @@ RestoreHeader(Tcl_Interp *interp, RestoreData *restorePtr)
         return TCL_ERROR;
     }
     /* FIXME: What are you doing w/ numRows and numCols? */
-    numRows = count;
     if (Blt_GetCount(interp, restorePtr->argv[2], COUNT_POS, &count)!=TCL_OK) {
         RestoreError(interp, restorePtr);
         return TCL_ERROR;
-    }
-    numCols = count;
-    if ((restorePtr->flags & TABLE_RESTORE_OVERWRITE) == 0) {
-        numRows += restorePtr->numRows;
-        numCols += restorePtr->numCols;
     }
     if (Blt_GetInt64(interp, restorePtr->argv[3], &time) != TCL_OK){
         RestoreError(interp, restorePtr);
@@ -3721,7 +3716,7 @@ blt_table_column_spec(BLT_TABLE table, Tcl_Obj *objPtr, const char **sp)
  *
  * Results:
  *      Returns the column location of the first item.  If no column can be
- *      found, then -1 is returned and an error message is left in the
+ *      found, then TCL_ERROR is returned and an error message is left in the
  *      interpreter.
  *
  *---------------------------------------------------------------------------
@@ -4019,7 +4014,6 @@ blt_table_get_column(Tcl_Interp *interp, BLT_TABLE table, Tcl_Obj *objPtr)
     }
     return first;
 }
-
 
 int
 blt_table_list_columns(Tcl_Interp *interp, BLT_TABLE table, int objc, 

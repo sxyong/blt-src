@@ -1385,7 +1385,8 @@ CellIsSelected(TableView *viewPtr, Cell *cellPtr)
     if ((keyPtr->rowPtr->flags|keyPtr->colPtr->flags) & SELECTED) {
         return TRUE;
     }
-    if (viewPtr->selectMode != SELECT_CELLS) {
+    if ((viewPtr->selectMode & (SELECT_SINGLE_CELL|SELECT_MULTIPLE_CELLS))
+        == 0) {
         return FALSE;
     }
     selPtr = &viewPtr->selectCells;
@@ -1769,9 +1770,12 @@ TextVarTraceProc(
      */
     if (flags & TCL_TRACE_UNSETS) {
         if (flags & TCL_TRACE_DESTROYED) {
-            Tcl_SetVar2(interp, name1, name2, stylePtr->text, TCL_GLOBAL_ONLY);
-            Tcl_TraceVar2(interp, name1, name2, TRACE_VAR_FLAGS,
-                                TextVarTraceProc, clientData);
+            const char *varName;
+
+            varName = Tcl_GetString(stylePtr->textVarObjPtr);
+            Tcl_SetVar(interp, varName, stylePtr->text, TCL_GLOBAL_ONLY);
+            Tcl_TraceVar(interp, varName, TRACE_VAR_FLAGS, TextVarTraceProc,
+                         clientData);
             stylePtr->flags |= TEXT_VAR_TRACED;
         }
         return NULL;
@@ -1832,10 +1836,13 @@ IconVarTraceProc(
      */
     if (flags & TCL_TRACE_UNSETS) {
         if (flags & TCL_TRACE_DESTROYED) {
-            Tcl_SetVar2(interp, name1, name2, IconName(stylePtr->icon),
+            const char *varName;
+
+            varName = Tcl_GetString(stylePtr->iconVarObjPtr);
+            Tcl_SetVar(interp, varName, IconName(stylePtr->icon),
                         TCL_GLOBAL_ONLY);
-            Tcl_TraceVar2(interp, name1, name2, TRACE_VAR_FLAGS,
-                          IconVarTraceProc, clientData);
+            Tcl_TraceVar(interp, varName, TRACE_VAR_FLAGS, IconVarTraceProc,
+                         clientData);
             stylePtr->flags |= ICON_VAR_TRACED;
         }
         return NULL;
@@ -2033,11 +2040,18 @@ PushButtonVarTraceProc(
      */
     if (flags & TCL_TRACE_UNSETS) {
         if (flags & TCL_TRACE_DESTROYED) {
-            Tcl_SetVar2Ex(interp, name1, name2,
-             Tcl_NewLongObj(blt_table_row_index(stylePtr->viewPtr->table,
-             stylePtr->row)), TCL_GLOBAL_ONLY);
-            Tcl_TraceVar2(interp, name1, name2, TRACE_VAR_FLAGS,
-                          PushButtonVarTraceProc, clientData);
+            const char *varName;
+            Tcl_Obj *objPtr;
+            long index;
+
+            index = blt_table_row_index(stylePtr->viewPtr->table,
+                                        stylePtr->row);
+                                
+            objPtr = Tcl_NewLongObj(index);
+            varName = Tcl_GetString(stylePtr->varObjPtr);
+            Tcl_SetVar2Ex(interp, varName, NULL, objPtr, TCL_GLOBAL_ONLY);
+            Tcl_TraceVar(interp, varName, TRACE_VAR_FLAGS,
+                         PushButtonVarTraceProc, clientData);
             stylePtr->flags |= ICON_VAR_TRACED;
         }
         return NULL;

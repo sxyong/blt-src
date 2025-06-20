@@ -80,10 +80,11 @@ library:
   and modify the its structure and data. Tree objects can also be managed
   via a C API.
 
-`blt::utils::compare`_ 
+`blt::number`_ 
+`blt::string`_ 
   These utility commands are used by the **blt::tableview** widget to filter
-  rows.  The **number** operations handle cases where the floating point
-  numbers are almost equal. The **string** operations provide switches to
+  rows.  The **blt::number** operations handle cases where the floating point
+  numbers are almost equal. The **blt::string** operations provide switches to
   compactly handle different cases.
 
 `blt::vector`_ 
@@ -420,7 +421,8 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ..  _blt::tk::toplevel: pushbutton.htm
 ..  _blt::tree: tree.htm
 ..  _blt::treeview: treeview.htm
-..  _blt::utils::compare: compare.htm
+..  _blt::string: compare.htm
+..  _blt::number: compare.htm
 ..  _blt::vector: vector.htm
 ..  _blt::watch: watch.htm
 ..  _blt::winop: winop.htm

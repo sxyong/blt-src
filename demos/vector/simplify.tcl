@@ -4,11 +4,12 @@
 # tolerance.
 #
 
+package require Tk
 package require BLT
 
 set afterId -1
 
-proc UpdateGraph {} {
+proc UpdateGraph { args } {
   global afterId
   after cancel $afterId
   set afterId [after idle Simplify]

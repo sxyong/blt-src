@@ -276,8 +276,8 @@ typedef struct Interp {
 				 * occurred (1 means first line). */
 #if (_TCL_VERSION >= _VERSION(8,1,0))
     struct TclStubs *stubTable;
-				/* Pointer to the exported Tcl stub table. On
-				 * previous versions of Tcl this is a pointer
+				/* Pointer to the exported TCL stub table. On
+				 * previous versions of TCL this is a pointer
 				 * to the objResultPtr or a pointer to a
 				 * buckets array in a hash table. We therefore
 				 * have to do some careful checking before we
@@ -407,7 +407,7 @@ typedef struct Interp {
     Tcl_HashTable *assocData;	/* Hash table for associating data with this
 				 * interpreter. Cleaned up when this
 				 * interpreter is deleted. */
-    struct ExecEnv *execEnvPtr;	/* Execution environment for Tcl bytecode
+    struct ExecEnv *execEnvPtr;	/* Execution environment for TCL bytecode
 				 * execution. Contains a pointer to the Tcl
 				 * evaluation stack. */
     Tcl_Obj *emptyObjPtr;	/* Points to an object holding an empty
@@ -509,7 +509,7 @@ typedef struct Interp {
      */
 
     Tcl_Obj *chanMsg;		/* Error message set by channel drivers, for
-				 * the propagation of arbitrary Tcl errors.
+				 * the propagation of arbitrary TCL errors.
 				 * This information, if present (chanMsg not
 				 * NULL), takes precedence over a POSIX error
 				 * code returned by a channel operation. */

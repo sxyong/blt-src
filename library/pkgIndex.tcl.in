@@ -40,6 +40,7 @@ package ifneeded blt_tcl $version \
 
 package ifneeded blt_tk $version [subst {
     package require blt_tcl $version
+    package require Tk
     blt${version}::load_library "Tk" $version "$dir" "blt_tk"
 }]
 
@@ -89,8 +90,9 @@ package ifneeded blt_picture_pbm $version \
 package ifneeded blt_picture_pdf $version \
 	[list blt::picture load pdf "$dir"]
 
-package ifneeded blt_picture_png $version \
-	[list blt::picture load png "$dir"]
+package ifneeded blt_picture_png $version [subst {
+    blt::picture load png "$dir"
+}]
 
 package ifneeded blt_picture_ps $version \
 	[list blt::picture load ps "$dir"]
@@ -104,8 +106,9 @@ package ifneeded blt_picture_tif $version \
 package ifneeded blt_picture_xbm $version \
 	[list blt::picture load xbm "$dir"]
 
-package ifneeded blt_picture_xpm $version \
-	[list blt::picture load xpm "$dir"]
+package ifneeded blt_picture_xpm $version [subst {
+    blt::picture load xpm "$dir"
+}]
 
 package ifneeded blt_picture_photo $version \
 	[list blt::picture load photo "$dir"]
@@ -122,8 +125,6 @@ package ifneeded blt_tree_json $version \
 	[list blt::tree load json "$dir"]
 
 package ifneeded blt_sftp $version [subst {
-    package require blt_tcl $version
-    package provide blt_sftp 3.0
     blt${version}::load_library "Sftp" $version "$dir" "blt_sftp"
 }]
 

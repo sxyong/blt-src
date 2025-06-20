@@ -45,38 +45,53 @@ typedef struct _Legend Legend;
 typedef struct _Axis Axis;
 typedef struct _Graph Graph;
 typedef struct _Isoline Isoline;
+#ifndef _BLT_PDF_H
+typedef struct _Blt_Pdf *Blt_Pdf;
+#endif  /* BLT_PDF_H */
+#ifndef _BLT_SVG_H
+typedef struct _Blt_Svg *Blt_Svg;
+#endif  /* BLT_SVG_H */
+#ifndef _BLT_PS_H
+typedef struct _Blt_Ps *Blt_Ps;
+#endif  /* BLT_PS_H */
+typedef unsigned int ClassId;
 
-typedef enum {
-    CID_NONE,                           /* 0 */
-    CID_AXIS_X,                         /* 1 */
-    CID_AXIS_Y,                         /* 2 */
-    CID_AXIS_Z,                         /* 3 */
-    CID_LEGEND,                         /* 4 */
-    CID_ELEM_BAR,                       /* 5 */
-    CID_ELEM_CONTOUR,                   /* 6 */
-    CID_ELEM_LINE,                      /* 7 */
-    CID_ELEM_STRIP,                     /* 8 */
-    CID_MARKER_BITMAP,                  /* 9 */
-    CID_MARKER_IMAGE,                   /* 10 */
-    CID_MARKER_LINE,                    /* 11 */
-    CID_MARKER_POLYGON,                 /* 12 */
-    CID_MARKER_RECTANGLE,               /* 13 */
-    CID_MARKER_TEXT,                    /* 14 */
-    CID_MARKER_WINDOW,                  /* 15 */
-    CID_LEGEND_ENTRY,                   /* 16 */
-    CID_ISOLINE,                        /* 17 */
-} ClassId;
+#define CID_NONE                (0)
+#define CID_AXIS_X              (1<<0)
+#define CID_AXIS_Y              (1<<1)
+#define CID_AXIS_Z              (1<<2)
+#define CID_AXIS_ZOOM           (CID_AXIS_X|CID_AXIS_Y)
+#define CID_AXIS_MASK           (CID_AXIS_X|CID_AXIS_Y|CID_AXIS_Z)
+#define CID_ELEM_BAR            (1<<3)
+#define CID_ELEM_CONTOUR        (1<<4)
+#define CID_ELEM_LINE           (1<<5)
+#define CID_ELEM_STRIP          (1<<6)
+#define CID_ELEM_MASK   \
+    (CID_ELEM_BAR|CID_ELEM_CONTOUR|CID_ELEM_LINE|CID_ELEM_STRIP)
+#define CID_ISOLINE             (1<<7)                        
+#define CID_LEGEND              (1<<8)                         
+#define CID_LEGEND_ENTRY        (1<<9)                        
+#define CID_MARKER_IMAGE        (1<<10)
+#define CID_MARKER_LINE         (1<<11)
+#define CID_MARKER_OVAL         (1<<12)
+#define CID_MARKER_POLYGON      (1<<13)
+#define CID_MARKER_RECTANGLE    (1<<14)
+#define CID_MARKER_TEXT         (1<<15)
+#define CID_MARKER_WINDOW       (1<<16)
+#define CID_MARKER_MASK   \
+    (CID_MARKER_IMAGE|CID_MARKER_LINE|CID_MARKER_OVAL|CID_MARKER_POLYGON|\
+     CID_MARKER_RECTANGLE|CID_MARKER_TEXT|CID_MARKER_WINDOW)
+#define CID_LAST                (1<<17)
 
 /* Generic fields common to all graph objects. */
 typedef struct {
-    ClassId classId;                    /* Class type of object. */
+    Graph *graphPtr;                    /* Graph containing of the object. */
     const char *name;                   /* Identifier to refer the object. */
     const char *className;              /* Class name of object. */
-
-    Graph *graphPtr;                    /* Graph containing of the object. */
-    int deleted;                        /* If non-zero, object has been
+    unsigned int classId;               /* Class type of object. */
+    int isDeleted;                      /* If non-zero, object has been
                                          * deleted. */
-} GraphObj;
+} GraphObject;
 
 #define MARKER_UNDER    1               /* Draw markers designated to lie
                                          * underneath elements, grids,
@@ -215,9 +230,7 @@ typedef int (PenConfigureProc)(Graph *graphPtr, Pen *penPtr);
 typedef void (PenDestroyProc)(Graph *graphPtr, Pen *penPtr);
 
 struct _Pen {
-    const char *name;                   /* Pen style identifier.  If NULL
-                                         * pen was statically allocated. */
-    ClassId classId;                    /* Type of pen. */
+    GraphObject obj;
     const char *typeId;                 /* String token identifying the
                                          * type of pen. */
     unsigned int flags;                 /* Indicates if the pen element is
@@ -225,32 +238,29 @@ struct _Pen {
     int refCount;                       /* Reference count for elements
                                          * using this pen. */
     Blt_HashEntry *hashPtr;
-
     Blt_ConfigSpec *configSpecs;        /* Configuration specifications */
-
     PenConfigureProc *configProc;
     PenDestroyProc *destroyProc;
-    Graph *graphPtr;                    /* Graph that the pen is associated
-                                         * with. */
+    XColor *disabledColor;
 };
 
 /*
- * Playback --
+ * Subset --
  *
- *      Contains the line segments positions and graphics context used to
- *      simulate play (by XORing) on the graph.
+ *      Specifies a selection of elements and data indices to be displayed.
  *
  */
 typedef struct {
     int enabled;
-    int from, to;                       /* The two time points defining the
-                                         * section of points to be
-                                         * displayed.  -1 indicates to use
-                                         * the default value.  */
-    int t1, t2;                         /* The first and last time points
-                                         * in increasing order. */
-    Blt_Chain elements;
-} Playback;
+    int from, to;                       /* The two indices (time points)
+                                         * defining the section of points
+                                         * to be displayed.  -1 indicates
+                                         * to use the default value.  */
+    int t1, t2;                         /* The first and last indices (time
+                                         * points) in increasing order. */
+    Blt_Chain elements;                 /* List of element that are
+                                         * affected. */
+} DataSubset;
 
 /*
  *---------------------------------------------------------------------------
@@ -345,6 +355,7 @@ struct _Graph {
                                          * draw around widget when it has
                                          * the focus.  <= 0 means don't
                                          * draw a highlight. */
+    int nextColorIndex;
     XColor *highlightBgColor;           /* Color for drawing traversal
                                          * highlight area when highlight is
                                          * off. */
@@ -379,17 +390,22 @@ struct _Graph {
         Blt_HashTable nameTable;        /* Hash table of ids. */
         Blt_HashTable bindTagTable;     /* Table of bind tags. */
         struct _Blt_Tags tags;          /* Table of tags. */
-    } elements, markers, axes, isolines;
+    } elements, markers, axes, isolines, legend;
 
     Blt_HashTable dataTables;           /* Hash table of datatable
                                          * clients. */
-    ClassId classId;                    /* Default element type */
+    unsigned int classId;               /* Default element type */
     Blt_BindTable bindTable;
     int nextMarkerId;                   /* Tracks next marker identifier
                                          * available */
     int nextIsolineId;                  /* Tracks next isoline identifier
                                          * available */
     int axisSpacing;
+
+    Page psPage;
+    Page pdfPage;
+    SvgPage svgPage;
+
     Margin margins[4];
     Margin *topPtr, *bottomPtr;
     Margin *leftPtr, *rightPtr;
@@ -403,9 +419,8 @@ struct _Graph {
     int reqRightMarginSize;
     int reqTopMarginSize;
     int reqBottomMarginSize;
-    PageSetup *pageSetup;               /* Page layout options: see
-                                         * bltGrPS.c */
-    Legend *legend;                     /* Legend information: see
+
+    Legend *legendPtr;                  /* Legend information: see
                                          * bltGrLegd.c */
     Crosshairs *crosshairs;             /* Crosshairs information: see
                                          * bltGrHairs.c */
@@ -455,7 +470,7 @@ struct _Graph {
     Blt_HashTable colormapTable;        /* Table of colormaps. */
     int nextColormapId;
 
-    Playback play;
+    DataSubset subset;
 
     /*
      * Barchart-specific information
@@ -500,13 +515,16 @@ struct _Graph {
  *      Same goes for maintaining a pixmap to double buffer graph elements.
  *      Need to mark when the pixmap needs to updated.
  *
+ *      GEOMETRY                Compute the sizes of the items in the graph.
+ *      LAYOUT                  Compute the positions of the items in the graph.
+ *      VISIBILIY               Compute what items are visible in the viewport.
  *
- *      MAP_ITEM                Indicates that the element/marker/axis 
+ *      MAP_PENDING                Indicates that the element/marker/axis 
  *                              configuration has changed such that its
  *                              layout of the item (i.e. its position in
  *                              the graph window) needs to be recalculated.
  *
- *      MAP_ALL                 Indicates that the layout of the axes and 
+ *      FULL_MAP               Indicates that the layout of the axes and 
  *                              all elements and markers and the graph need
  *                              to be recalculated. Otherwise, the layout
  *                              of only those markers and elements that
@@ -515,7 +533,7 @@ struct _Graph {
  *      GET_AXIS_GEOMETRY       Indicates that the size of the axes needs 
  *                              to be recalculated. 
  *
- *      RESET_AXES              Flag to call to Blt_ResetAxes routine.
+ *      RESET_AXES              Flag to call to Blt_Graph_ResetAxes routine.
  *                              This routine recalculates the scale offset
  *                              (used for mapping coordinates) of each
  *                              axis.  If an axis limit has changed, then
@@ -524,9 +542,9 @@ struct _Graph {
  *                              the axis can compute transformations
  *                              between graph and screen coordinates.
  *
- *      LAYOUT_NEEDED           
+ *      LAYOUT           
  *
- *      CACHE_DIRTY             If set redraw all elements into the pixmap 
+ *      ELEMENT_CACHE_DIRTY     Redraw all elements into the pixmap 
  *                              used for buffering elements. 
  *
  *      REDRAW_PENDING          Non-zero means a DoWhenIdle handler has 
@@ -537,15 +555,6 @@ struct _Graph {
  *                              routine is called instead of the graph
  *                              display routine.
  *
- *      DRAW_MARGINS            Indicates that the margins bordering 
- *                              the plotting area need to be redrawn. 
- *                              The possible reasons are:
- *
- *                              1) an axis configuration changed
- *                              2) an axis limit changed
- *                              3) titles have changed
- *                              4) window was resized. 
- *
  *      GRAPH_FOCUS     
  */
 
@@ -555,28 +564,32 @@ struct _Graph {
                                          * has already been queued to
                                          * redraw this window.  */
 
-#define ACTIVE_PENDING          (1<<3)
-#define MAP_ITEM                (1<<4)  /* Indicates that the
-                                         * element/marker/axis
-                                         * configuration has changed such
-                                         * that its layout of the item
-                                         * (i.e. its position in the graph
-                                         * window) needs to be
-                                         * recalculated. */
+#define ACTIVE_PENDING          (1<<3)  /* Element flag that indicates the
+                                         * */
+#define MAP_PENDING             (1<<4)  /* For the graph itself, this
+                                         * indicates the something in the
+                                         * graph needed to be mapped and
+                                         * the map routine needs to be
+                                         * called.  For graph components
+                                         * (element/marker/axis) this means
+                                         * a configuration has changed such
+                                         * that its layout of the
+                                         * particular item (i.e. its
+                                         * position in the graph window)
+                                         * needs to be recalculated. */
 #define DIRTY                   (1<<5)
 #define ACTIVE                  (1<<6)
 #define FOCUS                   (1<<7)
 
-#define MAP_ALL                 (1<<8)  /* Indicates that the layout of the
-                                         * axes and all elements and
-                                         * markers and the graph need to be
-                                         * recalculated. Otherwise, the
-                                         * layout of only those markers and
+#define FULL_MAP                (1<<8)  /* Compute the positions and layout
+                                         * of the graph and all its
+                                         * components: axes, elements, and
+                                         * markers.  Otherwise, the layout
+                                         * of only those markers and
                                          * elements that have changed will
                                          * be reset. */
 
-#define LAYOUT_NEEDED           (1<<9)
-#define RESET_AXES              (1<<10) /* Flag to call to Blt_ResetAxes
+#define RESET_AXES              (1<<10) /* Flag to call to Blt_Graph_ResetAxes
                                          * routine.  This routine
                                          * recalculates the scale offset
                                          * (used for mapping coordinates)
@@ -591,12 +604,18 @@ struct _Graph {
 #define GET_AXIS_GEOMETRY       (1<<11)
 
 #define DRAW_LEGEND             (1<<12)
-#define DRAW_MARGINS            (1<<13)
-#define CACHE_DIRTY             (1<<14)
-#define REQ_BACKING_STORE       (1<<15)
-#define MAP_VISIBLE             (1<<16)
+#define ELEMENT_CACHE_DIRTY     (1<<14)
+#define DONT_MAP_HIDDEN_ELEMENTS (1<<16) /* When computing extents of the
+                                          * data, use only visible elements
+                                          * (those that are not hidden). */
 
-#define MAP_WORLD               (MAP_ALL|RESET_AXES|GET_AXIS_GEOMETRY)
+#define LAYOUT                  (1<<9)  /* Indicates to layout the
+                                         * graph. This happens when the
+                                         * geometry has changes, something
+                                         * was moved. */
+
+#define MAP_WORLD               (MAP_PENDING|FULL_MAP|RESET_AXES|\
+                                 GET_AXIS_GEOMETRY)
 #define REDRAW_WORLD            (DRAW_LEGEND)
 #define RESET_WORLD             (REDRAW_WORLD | MAP_WORLD)
 
@@ -605,190 +624,190 @@ struct _Graph {
 #define STACK_AXES              (1<<20)
 #define INVERTED                (1<<21)
 #define STRETCH_TO_FIT          (1<<22)
-#define REGION_ENABLED          (1<<23)
+#define SUBSET_ENABLED          (1<<23)
 
 /*
  * ---------------------- Forward declarations ------------------------
  */
-BLT_EXTERN int Blt_CreatePageSetup(Graph *graphPtr);
 
-BLT_EXTERN int Blt_CreateCrosshairs(Graph *graphPtr);
 
-BLT_EXTERN double Blt_InvHMap(Axis *axisPtr, double x);
+BLT_EXTERN int Blt_Graph_CreateCrosshairs(Graph *graphPtr);
 
-BLT_EXTERN double Blt_InvVMap(Axis *axisPtr, double x);
+BLT_EXTERN Graph *Blt_Graph_GetFromWindowData(Tk_Window tkwin);
 
-BLT_EXTERN double Blt_HMap(Axis *axisPtr, double x);
+BLT_EXTERN void Blt_Graph_AdjustAxisPointers(Graph *graphPtr);
 
-BLT_EXTERN double Blt_VMap(Axis *axisPtr, double y);
+BLT_EXTERN void Blt_Graph_ComputeStacks(Graph *graphPtr);
 
-BLT_EXTERN Point2d Blt_InvMap2D(Graph *graphPtr, double x, double y, 
-        Axis2d *pairPtr);
+BLT_EXTERN void Blt_Graph_ConfigureCrosshairs(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_ConfigureLegend(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_ConfigureElements(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_ConfigureAxes(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_ConfigureMarkers(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_Reconfigure(Graph *graphPtr);
 
-BLT_EXTERN Point2d Blt_Map2D(Graph *graphPtr, double x, double y, 
-        Axis2d *pairPtr);
+BLT_EXTERN void Blt_Graph_DestroyCrosshairs(Graph *graphPtr);
 
-BLT_EXTERN Graph *Blt_GetGraphFromWindowData(Tk_Window tkwin);
+BLT_EXTERN void Blt_Graph_DestroyElements(Graph *graphPtr);
 
-BLT_EXTERN void Blt_AdjustAxisPointers(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DestroyMarkers(Graph *graphPtr);
 
-BLT_EXTERN void Blt_ComputeStacks(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DrawAxes(Graph *graphPtr, Drawable drawable);
 
-BLT_EXTERN void Blt_ConfigureCrosshairs(Graph *graphPtr);
-BLT_EXTERN void Blt_ConfigureLegend(Graph *graphPtr);
-BLT_EXTERN void Blt_ConfigureElements(Graph *graphPtr);
-BLT_EXTERN void Blt_ConfigureAxes(Graph *graphPtr);
-BLT_EXTERN void Blt_ConfigureMarkers(Graph *graphPtr);
-BLT_EXTERN void Blt_ReconfigureGraph(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DrawAxisLimits(Graph *graphPtr, Drawable drawable);
 
-BLT_EXTERN void Blt_DestroyAxes(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DrawElements(Graph *graphPtr, Drawable drawable);
 
-BLT_EXTERN void Blt_DestroyCrosshairs(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DrawActiveElements(Graph *graphPtr,
+        Drawable drawable);
 
-BLT_EXTERN void Blt_DestroyElements(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DrawMarkers(Graph *graphPtr, Drawable drawable,
+        int under);
 
-BLT_EXTERN void Blt_DestroyMarkers(Graph *graphPtr);
+BLT_EXTERN void Blt_DrawSegments2d(Display *display, Drawable drawable,
+        GC gc, Segment2d *segments, int numSegments);
 
-BLT_EXTERN void Blt_DestroyPageSetup(Graph *graphPtr);
-
-BLT_EXTERN void Blt_DrawAxes(Graph *graphPtr, Drawable drawable);
-
-BLT_EXTERN void Blt_DrawAxisLimits(Graph *graphPtr, Drawable drawable);
-
-BLT_EXTERN void Blt_DrawElements(Graph *graphPtr, Drawable drawable);
-
-BLT_EXTERN void Blt_DrawActiveElements(Graph *graphPtr, Drawable drawable);
-
-BLT_EXTERN void Blt_DrawMarkers(Graph *graphPtr, Drawable drawable, int under);
-
-BLT_EXTERN void Blt_DrawSegments2d(Display *display, Drawable drawable, GC gc, 
-        Segment2d *segments, int numSegments);
-
-BLT_EXTERN int Blt_GetCoordinate(Tcl_Interp *interp, const char *string, 
+BLT_EXTERN int Blt_Graph_GetCoordinate(Tcl_Interp *interp, const char *string, 
         double *valuePtr);
 
-BLT_EXTERN void Blt_InitBarGroups(Graph *graphPtr);
-BLT_EXTERN void Blt_DestroyBarGroups(Graph *graphPtr);
-BLT_EXTERN void Blt_ResetBarGroups(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_InitBarGroups(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DestroyBarGroups(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_ResetBarGroups(Graph *graphPtr);
 
-BLT_EXTERN void Blt_LayoutGraph(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_Layout(Graph *graphPtr);
 
-BLT_EXTERN void Blt_EventuallyRedrawGraph(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_EventuallyRedraw(Graph *graphPtr);
 
-BLT_EXTERN void Blt_ResetAxes(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_ResetAxes(Graph *graphPtr);
 
 
-BLT_EXTERN void Blt_DisableCrosshairs(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DisableCrosshairs(Graph *graphPtr);
 
-BLT_EXTERN void Blt_EnableCrosshairs(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_EnableCrosshairs(Graph *graphPtr);
 
-BLT_EXTERN void Blt_MapGraph(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_Map(Graph *graphPtr);
 
-BLT_EXTERN void Blt_MapAxes(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_MapAxes(Graph *graphPtr);
 
-BLT_EXTERN void Blt_MapElements(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_MapElements(Graph *graphPtr);
 
-BLT_EXTERN void Blt_MapMarkers(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_MapMarkers(Graph *graphPtr);
 
-BLT_EXTERN void Blt_UpdateCrosshairs(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_UpdateCrosshairs(Graph *graphPtr);
 
-BLT_EXTERN void Blt_DestroyPens(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DestroyPens(Graph *graphPtr);
 
-BLT_EXTERN int Blt_GetPenFromObj(Tcl_Interp *interp, Graph *graphPtr, 
-        Tcl_Obj *objPtr, ClassId classId, Pen **penPtrPtr);
+BLT_EXTERN int Blt_Graph_GetPenFromObj(Tcl_Interp *interp, Graph *graphPtr, 
+        Tcl_Obj *objPtr, unsigned int classId, Pen **penPtrPtr);
 
-BLT_EXTERN Pen *Blt_CreateBarPen(Graph *graphPtr, Blt_HashEntry *hPtr);
-BLT_EXTERN Pen *Blt_CreateLinePen(Graph *graphPtr, ClassId id, 
+BLT_EXTERN Pen *Blt_Graph_CreateBarPen(Graph *graphPtr, Blt_HashEntry *hPtr);
+BLT_EXTERN Pen *Blt_Graph_CreateLinePen(Graph *graphPtr, unsigned int id, 
         Blt_HashEntry *hPtr);
-BLT_EXTERN Pen *Blt_CreateLinePen2(Graph *graphPtr, ClassId id, 
+BLT_EXTERN Pen *Blt_Graph_CreateLinePen2(Graph *graphPtr, unsigned int id, 
         Blt_HashEntry *hPtr);
-BLT_EXTERN Pen *Blt_CreateContourPen(Graph *graphPtr, ClassId id, 
+BLT_EXTERN Pen *Blt_Graph_CreateContourPen(Graph *graphPtr, unsigned int id, 
         Blt_HashEntry *hPtr);
 
-BLT_EXTERN Pen *Blt_CreatePen(Graph *graphPtr, const char *penName, 
+BLT_EXTERN Pen *Blt_Graph_CreatePen(Graph *graphPtr, const char *penName, 
         ClassId classId, int objc, Tcl_Obj *const *objv);
 
-BLT_EXTERN int Blt_InitLinePens(Graph *graphPtr);
+BLT_EXTERN int Blt_Graph_InitLinePens(Graph *graphPtr);
 
-BLT_EXTERN int Blt_InitBarPens(Graph *graphPtr);
+BLT_EXTERN int Blt_Graph_InitBarPens(Graph *graphPtr);
 
-BLT_EXTERN void Blt_FreePen(Pen *penPtr);
+BLT_EXTERN void Blt_Graph_FreePen(Pen *penPtr);
 
-BLT_EXTERN Tcl_ObjCmdProc Blt_VirtualAxisOp;
+BLT_EXTERN Tcl_ObjCmdProc Blt_Graph_VirtualAxisOp;
 
-BLT_EXTERN int Blt_AxisOp(ClientData clientData, Tcl_Interp *interp,
-        int margin, int objc, Tcl_Obj *const *objv);
+BLT_EXTERN int Blt_Graph_ElementOp(Graph *graphPtr, Tcl_Interp *interp,
+        int objc, Tcl_Obj *const *objv, ClassId classId);
 
-BLT_EXTERN int Blt_ElementOp(Graph *graphPtr, Tcl_Interp *interp, int objc, 
-        Tcl_Obj *const *objv, ClassId classId);
+BLT_EXTERN Tcl_ObjCmdProc Blt_Graph_CrosshairsOp;
+BLT_EXTERN Tcl_ObjCmdProc Blt_Graph_MarkerOp;
+BLT_EXTERN Tcl_ObjCmdProc Blt_Graph_PdfOp;
+BLT_EXTERN Tcl_ObjCmdProc Blt_Graph_PenOp;
+BLT_EXTERN Tcl_ObjCmdProc Blt_Graph_PostScriptOp;
+BLT_EXTERN Tcl_ObjCmdProc Blt_Graph_SubsetOp;
+BLT_EXTERN Tcl_ObjCmdProc Blt_Graph_SvgOp;
 
-BLT_EXTERN Tcl_ObjCmdProc Blt_IsolineOp;
-BLT_EXTERN Tcl_ObjCmdProc Blt_CrosshairsOp;
-BLT_EXTERN Tcl_ObjCmdProc Blt_GraphRegionOp;
-BLT_EXTERN Tcl_ObjCmdProc Blt_MarkerOp;
-BLT_EXTERN Tcl_ObjCmdProc Blt_PenOp;
-BLT_EXTERN Tcl_ObjCmdProc Blt_PostScriptOp;
+BLT_EXTERN int Blt_Graph_UpdateNeeded(Graph *graphPtr);
 
-BLT_EXTERN int Blt_GraphUpdateNeeded(Graph *graphPtr);
 
-BLT_EXTERN int Blt_DefaultAxes(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_UpdateAxisBackgrounds(Graph *graphPtr);
 
-BLT_EXTERN Axis *Blt_GetFirstAxis(Blt_Chain chain);
+BLT_EXTERN Marker *Blt_Graph_NearestMarker(Graph *graphPtr, int x, int y,
+        int under);
 
-BLT_EXTERN void Blt_UpdateAxisBackgrounds(Graph *graphPtr);
-
-BLT_EXTERN Marker *Blt_NearestMarker(Graph *graphPtr, int x, int y, int under);
-
-BLT_EXTERN Element *Blt_NearestElement(Graph *graphPtr, int x, int y);
-
-BLT_EXTERN Axis *Blt_NearestAxis(Graph *graphPtr, int x, int y);
-
-BLT_EXTERN Isoline *Blt_NearestIsoline(Graph *graphPtr, int x, int y);
+BLT_EXTERN Element *Blt_Graph_NearestElement(Graph *graphPtr, int x, int y);
 
 typedef ClientData (MakeTagProc)(Graph *graphPtr, const char *tagName);
 
-BLT_EXTERN MakeTagProc Blt_MakeElementTag;
-BLT_EXTERN MakeTagProc Blt_MakeMarkerTag;
-BLT_EXTERN MakeTagProc Blt_MakeAxisTag;
-BLT_EXTERN MakeTagProc Blt_MakeIsolineTag;
-BLT_EXTERN Blt_BindAppendTagsProc Blt_GraphTags;
-BLT_EXTERN Blt_BindAppendTagsProc Blt_AxisTags;
+BLT_EXTERN MakeTagProc Blt_Graph_MakeElementTag;
+BLT_EXTERN MakeTagProc Blt_Graph_MakeLegendTag;
+BLT_EXTERN MakeTagProc Blt_Graph_MakeMarkerTag;
+BLT_EXTERN MakeTagProc Blt_Graph_MakeAxisTag;
+BLT_EXTERN MakeTagProc Blt_Graph_MakeIsolineTag;
+BLT_EXTERN Blt_BindAppendTagsProc Blt_Graph_Tags;
+BLT_EXTERN Blt_BindAppendTagsProc Blt_Graph_AxisTags;
 
-BLT_EXTERN int Blt_GraphType(Graph *graphPtr);
+BLT_EXTERN int Blt_Graph_Type(Graph *graphPtr);
 
-BLT_EXTERN void Blt_UpdateGraph(ClientData clientData);
+BLT_EXTERN void Blt_Graph_Update(ClientData clientData);
 
-BLT_EXTERN void Blt_GraphSetObjectClass(GraphObj *graphObjPtr,ClassId classId);
+BLT_EXTERN void Blt_Graph_SetObjectClass(GraphObject *graphObjPtr,
+        ClassId classId);
 
-BLT_EXTERN void Blt_MarkersToPostScript(Graph *graphPtr, Blt_Ps ps, int under);
-BLT_EXTERN void Blt_ElementsToPostScript(Graph *graphPtr, Blt_Ps ps);
-BLT_EXTERN void Blt_ActiveElementsToPostScript(Graph *graphPtr, Blt_Ps ps);
-BLT_EXTERN void Blt_LegendToPostScript(Graph *graphPtr, Blt_Ps ps);
-BLT_EXTERN void Blt_AxesToPostScript(Graph *graphPtr, Blt_Ps ps);
-BLT_EXTERN void Blt_AxisLimitsToPostScript(Graph *graphPtr, Blt_Ps ps);
+BLT_EXTERN void Blt_Graph_MarkersToPostScript(Graph *graphPtr, Blt_Ps ps,
+        int under);
+BLT_EXTERN void Blt_Graph_ElementsToPostScript(Graph *graphPtr, Blt_Ps ps);
+BLT_EXTERN void Blt_Graph_ActiveElementsToPostScript(Graph *graphPtr, Blt_Ps ps);
+BLT_EXTERN void Blt_Graph_LegendToPostScript(Graph *graphPtr, Blt_Ps ps);
+BLT_EXTERN void Blt_Graph_GridsToPostScript(Graph *graphPtr, Blt_Ps ps);
+BLT_EXTERN void Blt_Graph_AxisLimitsToPostScript(Graph *graphPtr, Blt_Ps ps);
 
-BLT_EXTERN Element *Blt_BarElement(Graph *graphPtr, Blt_HashEntry *hPtr);
-BLT_EXTERN Element *Blt_LineElement(Graph *graphPtr, ClassId id,
+BLT_EXTERN void Blt_Graph_MarkersToPdf(Graph *graphPtr, Blt_Pdf pdf,
+        int under);
+BLT_EXTERN void Blt_Graph_ElementsToPdf(Graph *graphPtr, Blt_Pdf pdf);
+BLT_EXTERN void Blt_Graph_ActiveElementsToPdf(Graph *graphPtr, Blt_Pdf pdf);
+BLT_EXTERN void Blt_Graph_LegendToPdf(Graph *graphPtr, Blt_Pdf pdf);
+BLT_EXTERN void Blt_Graph_GridsToPdf(Graph *graphPtr, Blt_Pdf pdf);
+BLT_EXTERN void Blt_Graph_AxisLimitsToPdf(Graph *graphPtr, Blt_Pdf pdf);
+BLT_EXTERN void Blt_Graph_AxesToPdf(Graph *graphPtr, Blt_Pdf pdf);
+
+BLT_EXTERN void Blt_Graph_MarkersToSvg(Graph *graphPtr, Blt_Svg svg,
+        int under);
+BLT_EXTERN void Blt_Graph_ElementsToSvg(Graph *graphPtr, Blt_Svg svg);
+BLT_EXTERN void Blt_Graph_ActiveElementsToSvg(Graph *graphPtr, Blt_Svg svg);
+BLT_EXTERN void Blt_Graph_LegendToSvg(Graph *graphPtr, Blt_Svg svg);
+BLT_EXTERN void Blt_Graph_GridsToSvg(Graph *graphPtr, Blt_Svg svg);
+BLT_EXTERN void Blt_Graph_AxisLimitsToSvg(Graph *graphPtr, Blt_Svg svg);
+BLT_EXTERN void Blt_Graph_AxesToSvg(Graph *graphPtr, Blt_Svg svg);
+
+
+BLT_EXTERN Element *Blt_Graph_BarElement(Graph *graphPtr, Blt_HashEntry *hPtr);
+BLT_EXTERN Element *Blt_Graph_LineElement(Graph *graphPtr, ClassId id,
         Blt_HashEntry *hPtr);
-BLT_EXTERN Element *Blt_LineElement2(Graph *graphPtr, ClassId id,
+BLT_EXTERN Element *Blt_Graph_LineElement2(Graph *graphPtr, ClassId id,
         Blt_HashEntry *hPtr);
-BLT_EXTERN Element *Blt_ContourElement(Graph *graphPtr, ClassId id,
+BLT_EXTERN Element *Blt_Graph_ContourElement(Graph *graphPtr, ClassId id,
         Blt_HashEntry *hPtr);
 
-BLT_EXTERN void Blt_ClearIsolines(Graph *graphPtr, Element *elemPtr);
-BLT_EXTERN void Blt_DestroyIsolines(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DrawGrids(Graph *graphPtr, Drawable drawable);
 
-BLT_EXTERN void Blt_DrawGrids(Graph *graphPtr, Drawable drawable);
+BLT_EXTERN void Blt_Graph_DestroyDataSubset(Graph *graphPtr);
+BLT_EXTERN int Blt_Graph_CreateDataSubset(Graph *graphPtr);
 
-BLT_EXTERN void Blt_GridsToPostScript(Graph *graphPtr, Blt_Ps ps);
+BLT_EXTERN Blt_Ps Blt_Graph_CreatePostScript(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_InitPostScript(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DestroyPostScript(Graph *graphPtr);
 
-BLT_EXTERN void Blt_HoldPlayback(Graph *graphPtr);
-BLT_EXTERN void Blt_ContinuePlayback(Graph *graphPtr);
-BLT_EXTERN void Blt_DestroyPlayback(Graph *graphPtr);
-BLT_EXTERN int Blt_CreatePlayback(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_InitPdf(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DestroyPdf(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_InitSvg(Graph *graphPtr);
+BLT_EXTERN void Blt_Graph_DestroySvg(Graph *graphPtr);
 
 /* ---------------------- Global declarations ------------------------ */
 
-BLT_EXTERN const char *Blt_GraphClassName(ClassId classId);
+BLT_EXTERN const char *Blt_Graph_ClassName(ClassId classId);
 
 #endif /* _BLT_GRAPH_H */

@@ -174,7 +174,7 @@
 #define FMOD(x,y)       ((x)-(((int64_t)((x)/(y)))*(y)))
 
 #undef ROUND
-#define ROUND(x)        (((int64_t)((x) + 1.0)) - 1)
+#define ROUND(x)        (((x) < 0.0) ? ((int64_t)((x) - 0.5)) : ((int64_t)((x) + 0.5)))
 
 #ifdef HAVE_FINITE
 #define FINITE(x)       (finite(x))

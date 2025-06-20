@@ -4,12 +4,12 @@
  *
  * This module implements rotated/scaled fonts for the BLT toolkit.  
  *
- * This is different from the Unix fonts. Here, we're really just
- * augmenting the existing Tk font, not replacing it with a secondary
- * implementation (like Xft).
+ * This is different from the bltUnixFont.c. Here, we're not replacing
+ * the Tk text routines but merely augmenting them to allow rotated
+ * fonts and scaling.
  *
- * For rotated fonts, the idea is to create a super Blt_Font structure that
- * subsumes the Tk font structure but also can display a single font at
+ * For rotated fonts, the idea is to create a wrapper Blt_Font structure
+ * that uses the Tk font structure but also can display a single font at
  * various angles.  Rotated fonts are created by digging out the Windows
  * font handle from the Tk font and then calling CreateFontIndirect to
  * generate a new font for that angle.  The rotated fonts are stored/cached
@@ -70,12 +70,14 @@
 #define DEBUG_FONT_SELECTION    0
 #define DEBUG_FONT_SELECTION2   0
 
+#define FONT_THREAD_KEY "BLT Font Command Interface"
+
 typedef struct _Blt_Font _Blt_Font;
 
 enum FontsetTypes { 
     FONTSET_UNKNOWN=1,                  /* Unknown font type. */
     FONTSET_STD,                        /* Normal Tk font. */
-    FONTSET_EXT                         /* Extended Tk font. */
+    FONTSET_WIN                         /* Extended Tk font. */
 };
 
 #define FC_WEIGHT_THIN              0
@@ -160,7 +162,7 @@ typedef struct {
     Tk_Font tkFont;                     /* The zero degree Tk font.  We use
                                          * it to get the Win32 font handle
                                          * to generate rotated fonts. */
-} ExtFontset;
+} TkFontEx;
 
 typedef struct {
     const char *family;
@@ -174,88 +176,111 @@ typedef struct {
 typedef struct {
     const char *name;
     int minChars;
-    const char *key;
+    int type;
     int value;
     const char *oldvalue;
 } FontSpec;
     
+
+enum specIds {
+    FT_UNDERLINE,
+    FT_HINT_STYLE,
+    FT_OVERSTRIKE,
+    FT_RGBA,
+    FT_SLANT,
+    FT_SPACING,
+    FT_UNKNOWN,
+    FT_WEIGHT,
+    FT_WIDTH
+};
+
+static const char *specNames[] = {
+    "unknown",
+    "overstrike",
+    FC_SLANT,
+    FC_SPACING,
+    "underline",
+    FC_WEIGHT,
+    FC_WIDTH
+};
+
 static FontSpec fontSpecs[] = {
-    { "black",        2, FC_WEIGHT,  FC_WEIGHT_BLACK,     "*"},
-    { "bold",         3, FC_WEIGHT,  FC_WEIGHT_BOLD,      "bold"},
-    { "book",         3, FC_WEIGHT,  FC_WEIGHT_MEDIUM,    "medium"},
-    { "charcell",     2, FC_SPACING, FC_CHARCELL,         "c"},
-    { "condensed",    2, FC_WIDTH,   FC_WIDTH_CONDENSED,  "condensed"},
-    { "demi",         4, FC_WEIGHT,  FC_WEIGHT_BOLD,      "semi"},
-    { "demibold",     5, FC_WEIGHT,  FC_WEIGHT_DEMIBOLD,  "semibold"},
-    { "dual",         2, FC_SPACING, FC_DUAL,             "*"},
-    { "i",            1, FC_SLANT,   FC_SLANT_ITALIC,     "italic"},
-    { "italic",       2, FC_SLANT,   FC_SLANT_ITALIC,     "italic"},
-    { "light",        1, FC_WEIGHT,  FC_WEIGHT_LIGHT,     "light"},
-    { "medium",       2, FC_WEIGHT,  FC_WEIGHT_MEDIUM,    "medium"},
-    { "mono",         2, FC_SPACING, FC_MONO,             "m"},
-    { "normal",       1, FC_WIDTH,   FC_WIDTH_NORMAL,     "normal"},
-    { "o",            1, FC_SLANT,   FC_SLANT_OBLIQUE,    "oblique"},
-    { "obilque",      2, FC_SLANT,   FC_SLANT_OBLIQUE,    "oblique"},
-    { "overstrike",   2, NULL,       0,                   "*"},
-    { "proportional", 1, FC_SPACING, FC_PROPORTIONAL,     "p"},
-    { "r",            1, FC_SLANT,   FC_SLANT_ROMAN,      "roman"},
-    { "roman",        2, FC_SLANT,   FC_SLANT_ROMAN,      "roman"},
-    { "semibold",     5, FC_WEIGHT,  FC_WEIGHT_DEMIBOLD,  "semibold"},
-    { "semicondensed",5, FC_WIDTH,   FC_WIDTH_SEMICONDENSED,  "semicondensed"},
-    { "underline",    1, NULL,       0,                   "*"},
+    { "black",        2, FT_WEIGHT,  FC_WEIGHT_BLACK,     "*"},
+    { "bold",         3, FT_WEIGHT,  FC_WEIGHT_BOLD,      "bold"},
+    { "book",         3, FT_WEIGHT,  FC_WEIGHT_MEDIUM,    "medium"},
+    { "charcell",     2, FT_SPACING, FC_CHARCELL,         "c"},
+    { "condensed",    2, FT_WIDTH,   FC_WIDTH_CONDENSED,  "condensed"},
+    { "demi",         4, FT_WEIGHT,  FC_WEIGHT_BOLD,      "semi"},
+    { "demibold",     5, FT_WEIGHT,  FC_WEIGHT_DEMIBOLD,  "semibold"},
+    { "dual",         2, FT_SPACING, FC_DUAL,             "*"},
+    { "i",            1, FT_SLANT,   FC_SLANT_ITALIC,     "italic"},
+    { "italic",       2, FT_SLANT,   FC_SLANT_ITALIC,     "italic"},
+    { "light",        1, FT_WEIGHT,  FC_WEIGHT_LIGHT,     "light"},
+    { "medium",       2, FT_WEIGHT,  FC_WEIGHT_MEDIUM,    "medium"},
+    { "mono",         2, FT_SPACING, FC_MONO,             "m"},
+    { "normal",       1, FT_WIDTH,   FC_WIDTH_NORMAL,     "normal"},
+    { "o",            1, FT_SLANT,   FC_SLANT_OBLIQUE,    "oblique"},
+    { "obilque",      2, FT_SLANT,   FC_SLANT_OBLIQUE,    "oblique"},
+    { "overstrike",   2, FT_OVERSTRIKE,       0,                   "*"},
+    { "proportional", 1, FT_SPACING, FC_PROPORTIONAL,     "p"},
+    { "r",            1, FT_SLANT,   FC_SLANT_ROMAN,      "roman"},
+    { "roman",        2, FT_SLANT,   FC_SLANT_ROMAN,      "roman"},
+    { "semibold",     5, FT_WEIGHT,  FC_WEIGHT_DEMIBOLD,  "semibold"},
+    { "semicondensed",5, FT_WIDTH,   FC_WIDTH_SEMICONDENSED,  "semicondensed"},
+    { "underline",    1, FT_UNDERLINE,       0,                   "*"},
 };
 static int numFontSpecs = sizeof(fontSpecs) / sizeof(FontSpec);
 
 static FontSpec weightSpecs[] ={
-    { "black",          2, FC_WEIGHT, FC_WEIGHT_BLACK,      "bold"},
-    { "bold",           3, FC_WEIGHT, FC_WEIGHT_BOLD,       "bold"},
-    { "book",           3, FC_WEIGHT, FC_WEIGHT_MEDIUM,     "*"},
-    { "demi",           4, FC_WEIGHT, FC_WEIGHT_BOLD,       "*"},
-    { "demibold",       5, FC_WEIGHT, FC_WEIGHT_DEMIBOLD,   "*"},
-    { "extrablack",     6, FC_WEIGHT, FC_WEIGHT_EXTRABLACK, "*"},
-    { "extralight",     6, FC_WEIGHT, FC_WEIGHT_EXTRALIGHT, "*"},
-    { "heavy",          1, FC_WEIGHT, FC_WEIGHT_HEAVY,      "*"},
-    { "light",          1, FC_WEIGHT, FC_WEIGHT_LIGHT,      "light"},
-    { "medium",         1, FC_WEIGHT, FC_WEIGHT_MEDIUM,     "medium"},
-    { "normal",         1, FC_WEIGHT, FC_WEIGHT_MEDIUM,     "normal"},
-    { "regular",        1, FC_WEIGHT, FC_WEIGHT_REGULAR,    "medium"},
-    { "semibold",       1, FC_WEIGHT, FC_WEIGHT_SEMIBOLD,   "semibold"},
-    { "thin",           1, FC_WEIGHT, FC_WEIGHT_THIN,       "thin"},
-    { "ultrablack",     7, FC_WEIGHT, FC_WEIGHT_ULTRABLACK, "*"},
-    { "ultrabold",      7, FC_WEIGHT, FC_WEIGHT_ULTRABOLD,  "*"},
-    { "ultralight",     6, FC_WEIGHT, FC_WEIGHT_ULTRALIGHT, "*"},
+    { "black",          2, FT_WEIGHT, FC_WEIGHT_BLACK,      "bold"},
+    { "bold",           3, FT_WEIGHT, FC_WEIGHT_BOLD,       "bold"},
+    { "book",           3, FT_WEIGHT, FC_WEIGHT_MEDIUM,     "*"},
+    { "demi",           4, FT_WEIGHT, FC_WEIGHT_BOLD,       "*"},
+    { "demibold",       5, FT_WEIGHT, FC_WEIGHT_DEMIBOLD,   "*"},
+    { "extrablack",     6, FT_WEIGHT, FC_WEIGHT_EXTRABLACK, "*"},
+    { "extralight",     6, FT_WEIGHT, FC_WEIGHT_EXTRALIGHT, "*"},
+    { "heavy",          1, FT_WEIGHT, FC_WEIGHT_HEAVY,      "*"},
+    { "light",          1, FT_WEIGHT, FC_WEIGHT_LIGHT,      "light"},
+    { "medium",         1, FT_WEIGHT, FC_WEIGHT_MEDIUM,     "medium"},
+    { "normal",         1, FT_WEIGHT, FC_WEIGHT_MEDIUM,     "normal"},
+    { "regular",        1, FT_WEIGHT, FC_WEIGHT_REGULAR,    "medium"},
+    { "semibold",       1, FT_WEIGHT, FC_WEIGHT_SEMIBOLD,   "semibold"},
+    { "thin",           1, FT_WEIGHT, FC_WEIGHT_THIN,       "thin"},
+    { "ultrablack",     7, FT_WEIGHT, FC_WEIGHT_ULTRABLACK, "*"},
+    { "ultrabold",      7, FT_WEIGHT, FC_WEIGHT_ULTRABOLD,  "*"},
+    { "ultralight",     6, FT_WEIGHT, FC_WEIGHT_ULTRALIGHT, "*"},
 };
 static int numWeightSpecs = sizeof(weightSpecs) / sizeof(FontSpec);
 
 static FontSpec slantSpecs[] ={
-    { "i",              1, FC_SLANT, FC_SLANT_ITALIC,   "italic"},
-    { "italic",         2, FC_SLANT, FC_SLANT_ITALIC,   "italic"},
-    { "o",              1, FC_SLANT, FC_SLANT_OBLIQUE,  "oblique"},
-    { "obilque",        3, FC_SLANT, FC_SLANT_OBLIQUE,  "oblique"},
-    { "r",              1, FC_SLANT, FC_SLANT_ROMAN,    "roman"},
-    { "roman",          2, FC_SLANT, FC_SLANT_ROMAN,    "roman"},
+    { "i",              1, FT_SLANT, FC_SLANT_ITALIC,   "italic"},
+    { "italic",         2, FT_SLANT, FC_SLANT_ITALIC,   "italic"},
+    { "o",              1, FT_SLANT, FC_SLANT_OBLIQUE,  "oblique"},
+    { "obilque",        3, FT_SLANT, FC_SLANT_OBLIQUE,  "oblique"},
+    { "r",              1, FT_SLANT, FC_SLANT_ROMAN,    "roman"},
+    { "roman",          2, FT_SLANT, FC_SLANT_ROMAN,    "roman"},
 };
 static int numSlantSpecs = sizeof(slantSpecs) / sizeof(FontSpec);
 
 static FontSpec spacingSpecs[] = {
-    { "charcell",     2, FC_SPACING, FC_CHARCELL,         "c"},
-    { "dual",         2, FC_SPACING, FC_DUAL,             "*"},
-    { "mono",         2, FC_SPACING, FC_MONO,             "m"},
-    { "proportional", 1, FC_SPACING, FC_PROPORTIONAL,     "p"},
+    { "charcell",     2, FT_SPACING, FC_CHARCELL,         "c"},
+    { "dual",         2, FT_SPACING, FC_DUAL,             "*"},
+    { "mono",         2, FT_SPACING, FC_MONO,             "m"},
+    { "proportional", 1, FT_SPACING, FC_PROPORTIONAL,     "p"},
 };
 static int numSpacingSpecs = sizeof(spacingSpecs) / sizeof(FontSpec);
 
 static FontSpec widthSpecs[] ={
-    { "condensed",      1, FC_WIDTH, FC_WIDTH_CONDENSED,      "condensed"},
-    { "expanded",       3, FC_WIDTH, FC_WIDTH_EXPANDED,       "*"},
-    { "extracondensed", 6, FC_WIDTH, FC_WIDTH_EXTRACONDENSED, "*"},
-    { "extraexpanded",  6, FC_WIDTH, FC_WIDTH_EXTRAEXPANDED,  "*"},
-    { "narrow",         2, FC_WIDTH, FC_WIDTH_CONDENSED,      "narrow"},
-    { "normal",         2, FC_WIDTH, FC_WIDTH_NORMAL,         "normal"},
-    { "semicondensed",  5, FC_WIDTH, FC_WIDTH_SEMICONDENSED,  "semicondensed"},
-    { "semiexpanded",   5, FC_WIDTH, FC_WIDTH_SEMIEXPANDED,   "*"},
-    { "ultracondensed", 6, FC_WIDTH, FC_WIDTH_ULTRACONDENSED, "*"},
-    { "ultraexpanded",  6, FC_WIDTH, FC_WIDTH_ULTRAEXPANDED,  "*"},
+    { "condensed",      1, FT_WIDTH, FC_WIDTH_CONDENSED,      "condensed"},
+    { "expanded",       3, FT_WIDTH, FC_WIDTH_EXPANDED,       "*"},
+    { "extracondensed", 6, FT_WIDTH, FC_WIDTH_EXTRACONDENSED, "*"},
+    { "extraexpanded",  6, FT_WIDTH, FC_WIDTH_EXTRAEXPANDED,  "*"},
+    { "narrow",         2, FT_WIDTH, FC_WIDTH_CONDENSED,      "narrow"},
+    { "normal",         2, FT_WIDTH, FC_WIDTH_NORMAL,         "normal"},
+    { "semicondensed",  5, FT_WIDTH, FC_WIDTH_SEMICONDENSED,  "semicondensed"},
+    { "semiexpanded",   5, FT_WIDTH, FC_WIDTH_SEMIEXPANDED,   "*"},
+    { "ultracondensed", 6, FT_WIDTH, FC_WIDTH_ULTRACONDENSED, "*"},
+    { "ultraexpanded",  6, FT_WIDTH, FC_WIDTH_ULTRAEXPANDED,  "*"},
 };
 static int numWidthSpecs = sizeof(widthSpecs) / sizeof(FontSpec);
 
@@ -288,9 +313,53 @@ static FontAlias xlfdFontAliases[] = {
     { NULL }
 };
 
-static int font_initialized = 0;
-static Blt_HashTable aliasTable;
-static Blt_HashTable fontSetTable;
+
+/* 
+ * TkFontEx --
+ *
+ *      Set of routines specific to the TkFontEx.  Many of them are
+ *      simply wrappers for Tk font routines. The differences are the
+ *      CanRotateProc, DuplicateProc, DrawProc (for rotated fonts).
+ *
+ */
+
+static Blt_Font_CanRotateProc           TkFontEx_CanRotateProc;
+static Blt_Font_DrawProc                TkFontEx_DrawProc;
+static Blt_Font_DuplicateProc           TkFontEx_DupProc;
+static Blt_Font_FamilyProc              TkFontEx_FamilyProc;
+static Blt_Font_FreeProc                TkFontEx_FreeProc;
+static Blt_Font_GetMetricsProc          TkFontEx_GetMetricsProc;
+static Blt_Font_IdProc                  TkFontEx_IdProc;
+static Blt_Font_MeasureProc             TkFontEx_MeasureProc;
+static Blt_Font_NameProc                TkFontEx_NameProc;
+static Blt_Font_PixelSizeProc           TkFontEx_PixelSizeProc;
+static Blt_Font_PointSizeProc           TkFontEx_PointSizeProc;
+static Blt_Font_PostscriptNameProc      TkFontEx_PostscriptNameProc;
+static Blt_Font_SlantProc               TkFontEx_SlantProc;
+static Blt_Font_TextWidthProc           TkFontEx_TextWidthProc;
+static Blt_Font_UnderlineCharsProc      TkFontEx_UnderlineCharsProc;
+static Blt_Font_WeightProc              TkFontEx_WeightProc;
+
+static Blt_FontClass tkFontExFontClass = {
+    FONTSET_WIN,
+    "tkFontEx",
+    TkFontEx_CanRotateProc,               /* Blt_Font_CanRotateProc */
+    TkFontEx_DrawProc,                    /* Blt_Font_DrawProc */
+    TkFontEx_DupProc,                     /* Blt_Font_DuplicateProc */
+    TkFontEx_FamilyProc,                  /* Blt_Font_FamilyProc */
+    TkFontEx_FreeProc,                    /* Blt_Font_FreeProc */
+    TkFontEx_GetMetricsProc,              /* Blt_Font_GetMetricsProc */
+    TkFontEx_IdProc,                      /* Blt_Font_IdProc */
+    TkFontEx_MeasureProc,                 /* Blt_Font_MeasureProc */
+    TkFontEx_NameProc,                    /* Blt_Font_NameProc */
+    TkFontEx_PixelSizeProc,               /* Blt_Font_PixelSizeProc */
+    TkFontEx_PointSizeProc,               /* Blt_Font_PointSizeProc */
+    TkFontEx_PostscriptNameProc,          /* Blt_Font_PostscriptNameProc */
+    TkFontEx_SlantProc,                   /* Blt_Font_SlantProc */
+    TkFontEx_TextWidthProc,               /* Blt_Font_TextWidthProc */
+    TkFontEx_UnderlineCharsProc,          /* Blt_Font_UnderlineCharsProc */
+    TkFontEx_WeightProc,                  /* Blt_Font_WeightProc */
+};
 
 static void GetFontFamilies(Tk_Window tkwin, Blt_HashTable *tablePtr);
 
@@ -386,14 +455,16 @@ FindSpec(Tcl_Interp *interp, FontSpec *tablePtr, int numSpecs,
     if (n < 0) {
         if (n == -1) {
             if (interp != NULL) {
-                Tcl_AppendResult(interp, "unknown ", tablePtr[0].key,
-                             " specification \"", string, "\"", (char *)NULL); 
+                Tcl_AppendResult(interp, "unknown ",
+                        specNames[tablePtr[0].type], " specification \"",
+                        string, "\"", (char *)NULL); 
             }
         }
         if (n == -2) {
             if (interp != NULL) {
-                Tcl_AppendResult(interp, "ambiguous ", tablePtr[0].key,
-                             " specification \"", string, "\"", (char *)NULL); 
+                Tcl_AppendResult(interp, "ambiguous ", 
+                        specNames[tablePtr[0].type], " specification \"",
+                        string, "\"", (char *)NULL); 
             }
         }
         return NULL;
@@ -402,15 +473,15 @@ FindSpec(Tcl_Interp *interp, FontSpec *tablePtr, int numSpecs,
 }
 
 static void
-MakeAliasTable(Tk_Window tkwin)
+MakeAliasTable(Blt_FontInterpData *dataPtr, Tk_Window tkwin)
 {
     Blt_HashTable familyTable;
     FontAlias *faPtr;
     FontAlias *table;
 
-    Blt_InitHashTable(&familyTable, TCL_STRING_KEYS);
+    Blt_InitHashTable(&familyTable, BLT_STRING_KEYS);
     GetFontFamilies(tkwin, &familyTable);
-    Blt_InitHashTable(&aliasTable, TCL_STRING_KEYS);
+    Blt_InitHashTable(&dataPtr->aliasTable, BLT_STRING_KEYS);
     table = xlfdFontAliases;
     for (faPtr = table; faPtr->name != NULL; faPtr++) {
         const char **alias;
@@ -422,7 +493,8 @@ MakeAliasTable(Tk_Window tkwin)
             if (hPtr != NULL) {
                 int isNew;
                 
-                hPtr = Blt_CreateHashEntry(&aliasTable, faPtr->name, &isNew);
+                hPtr = Blt_CreateHashEntry(&dataPtr->aliasTable, faPtr->name,
+                        &isNew);
                 Blt_SetHashValue(hPtr, *alias);
                 break;
             }
@@ -431,15 +503,71 @@ MakeAliasTable(Tk_Window tkwin)
     Blt_DeleteHashTable(&familyTable);
 }
 
+/*
+ *---------------------------------------------------------------------------
+ *
+ * FontInterpDeleteProc --
+ *
+ *      This is called when the interpreter registering the "afm" command
+ *      is deleted.
+ *
+ * Results:
+ *      None.
+ *
+ * Side Effects:
+ *      Removes the hash table managing all font names.
+ *
+ *---------------------------------------------------------------------------
+ */
+/* ARGSUSED */
+static void
+FontInterpDeleteProc(ClientData clientData, Tcl_Interp *interp)
+{
+    Blt_FontInterpData *dataPtr = clientData;
+
+    /* All table instances should already have been destroyed when their
+     * respective TCL commands were deleted. */
+    Blt_DeleteHashTable(&dataPtr->fontSetTable);
+    Blt_DeleteHashTable(&dataPtr->aliasTable);
+    Tcl_DeleteAssocData(interp, FONT_THREAD_KEY);
+    Blt_Free(dataPtr);
+}
+
+/*
+ *
+ * GetFontInterpData --
+ *
+ */
+static Blt_FontInterpData *
+GetFontInterpData(Tcl_Interp *interp)
+{
+    Blt_FontInterpData *dataPtr;
+    Tcl_InterpDeleteProc *proc;
+
+    dataPtr = (Blt_FontInterpData *)
+        Tcl_GetAssocData(interp, FONT_THREAD_KEY, &proc);
+    if (dataPtr == NULL) {
+        dataPtr = Blt_AssertCalloc(1, sizeof(Blt_FontInterpData));
+        dataPtr->interp = interp;
+        Tcl_SetAssocData(interp, FONT_THREAD_KEY, FontInterpDeleteProc, 
+                dataPtr);
+        Blt_InitHashTable(&dataPtr->fontSetTable, BLT_STRING_KEYS);
+        MakeAliasTable(dataPtr, Tk_MainWindow(interp));
+    }
+    return dataPtr;
+}
+
 static const char *
-GetAlias(const char *family)
+GetAlias(Tcl_Interp *interp, const char *family)
 {
     Blt_HashEntry *hPtr;
     const char *lower;
+    Blt_FontInterpData *dataPtr;
 
+    dataPtr = GetFontInterpData(interp);
     lower = Blt_AssertStrdup(family);
     Blt_LowerCase((char *)lower);
-    hPtr = Blt_FindHashEntry(&aliasTable, lower);
+    hPtr = Blt_FindHashEntry(&dataPtr->aliasTable, lower);
     Blt_Free(lower);
     if (hPtr != NULL) {
         return Blt_GetHashValue(hPtr);
@@ -618,6 +746,7 @@ ParseXLFDDesc(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
         specPtr = FindSpec(interp, weightSpecs, numWeightSpecs, 
                            argv[XLFD_WEIGHT], -1);
         if (specPtr == NULL) {
+            fprintf(stderr, "can't find weight (%s)\n", argv[XLFD_WEIGHT]);
             goto error;
         }
         patternPtr->weight = specPtr->oldvalue;
@@ -742,7 +871,7 @@ ParseTkDesc(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
         if (dash != NULL) {
             *dash = '\0';
         }
-        patternPtr->family = Blt_AssertStrdup(GetAlias(family));
+        patternPtr->family = Blt_AssertStrdup(GetAlias(interp, family));
         if (dash != NULL) {
             *dash = '-';
         }
@@ -774,19 +903,18 @@ ParseTkDesc(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
         key = Tcl_GetStringFromObj(aobjv[i], &length);
         specPtr = FindSpec(interp, fontSpecs, numFontSpecs, key, length);
         if (specPtr == NULL) {
+            fprintf(stderr, "2can't find weight (%s)\n", key);
             goto error;
         }
-        if (specPtr->key == NULL) {
-            continue;
-        }
-        if (strcmp(specPtr->key, FC_WEIGHT) == 0) {
-            patternPtr->weight = specPtr->oldvalue;
-        } else if (strcmp(specPtr->key, FC_SLANT) == 0) {
-            patternPtr->slant = specPtr->oldvalue;
-        } else if (strcmp(specPtr->key, FC_SPACING) == 0) {
-            patternPtr->spacing = specPtr->oldvalue;
-        } else if (strcmp(specPtr->key, FC_WIDTH) == 0) {
-            patternPtr->width = specPtr->oldvalue;
+        switch (specPtr->type) {
+        case FT_WEIGHT:
+            patternPtr->weight = specPtr->oldvalue;     break;
+        case FT_SLANT:
+            patternPtr->slant = specPtr->oldvalue;      break;
+        case FT_SPACING:
+            patternPtr->spacing = specPtr->oldvalue;    break;
+        case FT_WIDTH:
+            patternPtr->width = specPtr->oldvalue;      break;
         }
     }
     return patternPtr;
@@ -846,7 +974,7 @@ ParseNameValuePairs(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
             if (patternPtr->family != NULL) {
                 Blt_Free(patternPtr->family);
             }
-            patternPtr->family = Blt_AssertStrdup(GetAlias(value));
+            patternPtr->family = Blt_AssertStrdup(GetAlias(interp, value));
         } else if (strcmp(key, "-size") == 0) {
             int size;
 
@@ -864,6 +992,7 @@ ParseNameValuePairs(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
             specPtr = FindSpec(interp, weightSpecs, numWeightSpecs, value, 
                 length);
             if (specPtr == NULL) {
+                fprintf(stderr, "3can't find weight (%s)\n", value);
                 goto error;
             }
             patternPtr->weight = specPtr->oldvalue;
@@ -1063,7 +1192,8 @@ FontPatternToDString(Tk_Window tkwin, FontPattern *patternPtr,
         Tcl_DStringAppendElement(resultPtr, patternPtr->family);
     }
     /* Weight */
-    if (patternPtr->weight != NULL) {
+    if ((patternPtr->weight != NULL) &&
+		    (strcmp(patternPtr->weight, "medium") != 0)) {
         Tcl_DStringAppendElement(resultPtr, "-weight");
         Tcl_DStringAppendElement(resultPtr, patternPtr->weight);
     }
@@ -1102,32 +1232,33 @@ GetFontFromPattern(Tcl_Interp *interp, Tk_Window tkwin, FontPattern *patternPtr)
 }
 
 /* 
- * NewExtFontset --
+ * TkFontEx_NewFont --
  *
  *      Allocates and fills a new fontset structure. The name of the
  *      fontset is detemined from the hash entry pointer passed in.
  *
  *  Results:
- *      Returns a pointer to the newly allocated ExtFontset structure.
+ *      Returns a pointer to the newly allocated tkFontEx structure.
  *
  */
-static ExtFontset *
-NewExtFontset(Tk_Font tkFont, Blt_HashEntry *hPtr)
+static TkFontEx *
+TkFontEx_NewFont(Blt_FontInterpData *dataPtr, Tk_Font tkFont,
+                 Blt_HashEntry *hPtr)
 {
-    ExtFontset *setPtr;
+    TkFontEx *fontPtr;
 
-    setPtr = Blt_AssertCalloc(1, sizeof(ExtFontset));
-    setPtr->refCount = 1;
-    setPtr->tkFont = tkFont;
-    setPtr->name = Blt_GetHashKey(&fontSetTable, hPtr);
-    setPtr->hashPtr = hPtr;
-    Blt_InitHashTable(&setPtr->fontTable, BLT_ONE_WORD_KEYS);
-    Blt_SetHashValue(hPtr, setPtr);
-    return setPtr;
+    fontPtr = Blt_AssertCalloc(1, sizeof(TkFontEx));
+    fontPtr->refCount = 1;
+    fontPtr->tkFont = tkFont;
+    fontPtr->name = Blt_GetHashKey(&dataPtr->fontSetTable, hPtr);
+    fontPtr->hashPtr = hPtr;
+    Blt_InitHashTable(&fontPtr->fontTable, BLT_ONE_WORD_KEYS);
+    Blt_SetHashValue(hPtr, fontPtr);
+    return fontPtr;
 }
 
 /* 
- * GetFontsetFromObj --
+ * TkFontEx_GetFontFromObj --
  *
  *      Tries to allocate a new fontset. The name of the fontset is
  *      standardized and then used to open the font. If the font already
@@ -1135,25 +1266,22 @@ NewExtFontset(Tk_Font tkFont, Blt_HashEntry *hPtr)
  *      new fontset is allocated.
  *
  *  Results:
- *      Returns a pointer to the ExtFontset structure or NULL if an 
+ *      Returns a pointer to the TkFontEx structure or NULL if an 
  *      error occurred.
  *
  */
-static ExtFontset *
-GetFontsetFromObj(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
+static TkFontEx *
+TkFontEx_GetFontFromObj(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
 {
     FontPattern *patternPtr;
-    ExtFontset *setPtr;
+    TkFontEx *fontPtr;
     const char *fontName;
     int isNew;
     Tcl_DString ds;
     Blt_HashEntry *hPtr;
+    Blt_FontInterpData *dataPtr;
 
-    if (!font_initialized) {
-        Blt_InitHashTable(&fontSetTable, BLT_STRING_KEYS);
-        MakeAliasTable(tkwin);
-        font_initialized++;
-    }
+    dataPtr = GetFontInterpData(interp);
     patternPtr = GetFontPattern(interp, tkwin, objPtr);
     if (patternPtr == NULL) {
         Tcl_AppendResult(interp, "can't parse font description \"", 
@@ -1165,7 +1293,8 @@ GetFontsetFromObj(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
     fontName = Tcl_DStringValue(&ds);
 
     /* See if we already have this fontset. */
-    hPtr = Blt_CreateHashEntry(&fontSetTable, (char *)fontName, &isNew);
+    hPtr = Blt_CreateHashEntry(&dataPtr->fontSetTable, (char *)fontName,
+                               &isNew);
     Tcl_DStringFree(&ds);
     if (isNew) {
         Tk_Font tkFont;
@@ -1173,22 +1302,34 @@ GetFontsetFromObj(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
         tkFont = GetFontFromPattern(interp, tkwin, patternPtr);
         FreeFontPattern(patternPtr);
         if (tkFont == NULL) {
-            Blt_DeleteHashEntry(&fontSetTable, hPtr);
+            Blt_DeleteHashEntry(&dataPtr->fontSetTable, hPtr);
             return NULL;
         }
         /* Attach it to the fontset as the base font. */
-        setPtr = NewExtFontset(tkFont, hPtr);
+        fontPtr = TkFontEx_NewFont(dataPtr, tkFont, hPtr);
     } else {
-        setPtr = Tcl_GetHashValue(hPtr);
-	setPtr->refCount++;
+        fontPtr = Tcl_GetHashValue(hPtr);
+	fontPtr->refCount++;
     }
-    return setPtr;
+    return fontPtr;
+}
+
+
+static int
+GetLogFont(Tk_Font tkFont, LOGFONT *lfPtr)
+{
+    int result;
+    WinFont *winFontPtr = (WinFont *)tkFont;
+    SubFont *lastSubFontPtr = &winFontPtr->subFontArray[0];
+    HFONT hFont = lastSubFontPtr->hFont0;
+    result = GetObject(hFont, sizeof(LOGFONT), lfPtr);
+    return result;
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * MakeRotatedFont --
+ * TkFontEx_MakeRotatedFont --
  *
  *      Creates a rotated copy of the given font.  This only works for
  *      TrueType fonts.
@@ -1200,7 +1341,7 @@ GetFontsetFromObj(Tcl_Interp *interp, Tk_Window tkwin, Tcl_Obj *objPtr)
  *---------------------------------------------------------------------------
  */
 static HFONT
-MakeRotatedFont(
+TkFontEx_MakeRotatedFont(
     Tk_Font tkFont,                     /* Font identifier (actually a
                                          * Tk_Font) */
     LONG angle10)                       /* # of degrees to rotate font */
@@ -1208,11 +1349,14 @@ MakeRotatedFont(
     TkFontAttributes *faPtr;            /* Set of attributes to match. */
     HFONT hFont;
     LOGFONTW lf;
+    LOGFONT olf;
     TkFont *tkFontPtr = (TkFont *)tkFont;
     double numPixels;
     
     faPtr = &tkFontPtr->fa;
     ZeroMemory(&lf, sizeof(LOGFONT));
+    GetLogFont(tkFont, &olf);
+
     /* If size is negative, it's the number of pixels. If positive, it's
      * the number of points. */
     if (faPtr->size > 0) {
@@ -1220,7 +1364,7 @@ MakeRotatedFont(
 
         hDC = GetDC(NULL);
         /* Convert from points to integral (rounded) # of pixels. */
-        numPixels = faPtr->size * GetDeviceCaps(hDC, LOGPIXELSY) / 72.0;
+        numPixels = -faPtr->size * GetDeviceCaps(hDC, LOGPIXELSY) / 72.0;
         ReleaseDC(NULL, hDC);
     } else {
         numPixels = -faPtr->size;
@@ -1307,23 +1451,74 @@ MakeRotatedFont(
     return hFont;
 }
 
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TkFontEx_MakeRotatedFont2 --
+ *
+ *      Creates a rotated copy of the given font.  This only works for
+ *      TrueType fonts.
+ *
+ * Results:
+ *      Returns the newly create font or NULL if the font could not be
+ *      created.
+ *
+ *---------------------------------------------------------------------------
+ */
+static HFONT
+TkFontEx_MakeRotatedFont2(
+    Tk_Font tkFont,                     /* Font identifier (actually a
+                                         * Tk_Font) */
+    LONG angle10)                       /* # of degrees to rotate font */
+{                                       
+    HFONT hFont;
+    LOGFONT lf;
+    
+    GetLogFont(tkFont, &lf);
+
+    lf.lfEscapement = lf.lfOrientation = angle10;
+
+    hFont = CreateFontIndirect((LOGFONT *)&lf);
+
+    if (hFont != NULL) {
+        HFONT oldFont;
+        TEXTMETRIC tm;
+        HDC hDC;
+        int result;
+
+        /* Verify if the rotated font is really a TrueType font. */
+
+        hDC = GetDC(NULL);             /* Get the desktop device context */
+        oldFont = SelectFont(hDC, hFont);
+        result = ((GetTextMetrics(hDC, &tm)) && 
+                  (tm.tmPitchAndFamily & TMPF_TRUETYPE));
+        (void)SelectFont(hDC, oldFont);
+        ReleaseDC(NULL, hDC);
+        if (!result) {
+            DeleteFont(hFont);
+            return NULL;
+        }
+    }
+    return hFont;
+}
+
 static void
-DestroyExtFontset(ExtFontset *setPtr)
+TkFontEx_DestroyFont(Blt_FontInterpData *dataPtr, TkFontEx *fontPtr)
 {
     Blt_HashEntry *hPtr;
     Blt_HashSearch cursor;
     
-    for (hPtr = Blt_FirstHashEntry(&setPtr->fontTable, &cursor); 
+    for (hPtr = Blt_FirstHashEntry(&fontPtr->fontTable, &cursor); 
          hPtr != NULL; hPtr = Blt_NextHashEntry(&cursor)) {
         HFONT hFont;
         
         hFont = Blt_GetHashValue(hPtr);
         DeleteFont(hFont);
     }
-    Tk_FreeFont(setPtr->tkFont);
-    Blt_DeleteHashTable(&setPtr->fontTable);
-    Blt_DeleteHashEntry(&fontSetTable, setPtr->hashPtr);
-    Blt_Free(setPtr);
+    Tk_FreeFont(fontPtr->tkFont);
+    Blt_DeleteHashTable(&fontPtr->fontTable);
+    Blt_DeleteHashEntry(&dataPtr->fontSetTable, fontPtr->hashPtr);
+    Blt_Free(fontPtr);
 }
 
 static int
@@ -1420,80 +1615,32 @@ GetFile(Tcl_Interp *interp, const char *fontName, Tcl_DString *namePtr,
     return TCL_OK;
 }
 
-
-/* 
- * ExtFontset --
- *
- *      Set of routines specific to the ExtFontset.  Many of them are
- *      simply wrappers for Tk font routines. The differences are the
- *      CanRotateProc, DuplicateProc, DrawProc (for rotated fonts).
- *
- */
-
-static Blt_Font_CanRotateProc           ExtFontCanRotateProc;
-static Blt_Font_DrawProc                ExtFontDrawProc;
-static Blt_Font_DuplicateProc           ExtFontDupProc;
-static Blt_Font_FamilyProc              ExtFontFamilyProc;
-static Blt_Font_FreeProc                ExtFontFreeProc;
-static Blt_Font_GetMetricsProc          ExtFontGetMetricsProc;
-static Blt_Font_IdProc                  ExtFontIdProc;
-static Blt_Font_MeasureProc             ExtFontMeasureProc;
-static Blt_Font_NameProc                ExtFontNameProc;
-static Blt_Font_PixelSizeProc           ExtFontPixelSizeProc;
-static Blt_Font_PointSizeProc           ExtFontPointSizeProc;
-static Blt_Font_PostscriptNameProc      ExtFontPostscriptNameProc;
-static Blt_Font_SlantProc               ExtFontSlantProc;
-static Blt_Font_TextWidthProc           ExtFontTextWidthProc;
-static Blt_Font_UnderlineCharsProc      ExtFontUnderlineCharsProc;
-static Blt_Font_WeightProc              ExtFontWeightProc;
-
-static Blt_FontClass extFontClass = {
-    FONTSET_EXT,
-    "extfont",
-    ExtFontCanRotateProc,               /* Blt_Font_CanRotateProc */
-    ExtFontDrawProc,                    /* Blt_Font_DrawProc */
-    ExtFontDupProc,                     /* Blt_Font_DuplicateProc */
-    ExtFontFamilyProc,                  /* Blt_Font_FamilyProc */
-    ExtFontFreeProc,                    /* Blt_Font_FreeProc */
-    ExtFontGetMetricsProc,              /* Blt_Font_GetMetricsProc */
-    ExtFontIdProc,                      /* Blt_Font_IdProc */
-    ExtFontMeasureProc,                 /* Blt_Font_MeasureProc */
-    ExtFontNameProc,                    /* Blt_Font_NameProc */
-    ExtFontPixelSizeProc,               /* Blt_Font_PixelSizeProc */
-    ExtFontPointSizeProc,               /* Blt_Font_PointSizeProc */
-    ExtFontPostscriptNameProc,          /* Blt_Font_PostscriptNameProc */
-    ExtFontSlantProc,                   /* Blt_Font_SlantProc */
-    ExtFontTextWidthProc,               /* Blt_Font_TextWidthProc */
-    ExtFontUnderlineCharsProc,          /* Blt_Font_UnderlineCharsProc */
-    ExtFontWeightProc,                  /* Blt_Font_WeightProc */
-};
-
 static const char *
-ExtFontNameProc(_Blt_Font *fontPtr) 
+TkFontEx_NameProc(_Blt_Font *bltFontPtr) 
 {
-    ExtFontset *setPtr = fontPtr->clientData;
+    TkFontEx *fontPtr = bltFontPtr->clientData;
 
-    return Tk_NameOfFont(setPtr->tkFont);
+    return Tk_NameOfFont(fontPtr->tkFont);
 }
 
 static const char *
-ExtFontFamilyProc(_Blt_Font *fontPtr) 
+TkFontEx_FamilyProc(_Blt_Font *bltFontPtr) 
 {
-    ExtFontset *setPtr = fontPtr->clientData;
+    TkFontEx *fontPtr = bltFontPtr->clientData;
 
-    return ((TkFont *)setPtr->tkFont)->fa.family;
+    return ((TkFont *)fontPtr->tkFont)->fa.family;
 }
 
 static double
-ExtFontPointSizeProc(_Blt_Font *fontPtr) 
+TkFontEx_PointSizeProc(_Blt_Font *bltFontPtr) 
 {
-    ExtFontset *setPtr = fontPtr->clientData;
+    TkFontEx *fontPtr = bltFontPtr->clientData;
     TkFont *tkFontPtr;
     double numPoints;
     
-    tkFontPtr = (TkFont *)setPtr->tkFont;
+    tkFontPtr = (TkFont *)fontPtr->tkFont;
     if (tkFontPtr->fa.size < 0.0) { 
-        numPoints = PixelsToPoints(fontPtr->display, -tkFontPtr->fa.size);
+        numPoints = PixelsToPoints(bltFontPtr->display, -tkFontPtr->fa.size);
     } else {
         numPoints = (double)tkFontPtr->fa.size;
     }
@@ -1501,27 +1648,27 @@ ExtFontPointSizeProc(_Blt_Font *fontPtr)
 }
 
 static double
-ExtFontPixelSizeProc(_Blt_Font *fontPtr) 
+TkFontEx_PixelSizeProc(_Blt_Font *bltFontPtr) 
 {
-    ExtFontset *setPtr = fontPtr->clientData;
+    TkFontEx *fontPtr = bltFontPtr->clientData;
     TkFont *tkFontPtr;
     double numPixels;
     
-    tkFontPtr = (TkFont *)setPtr->tkFont;
+    tkFontPtr = (TkFont *)fontPtr->tkFont;
     if (tkFontPtr->fa.size < 0.0) { 
         numPixels = -tkFontPtr->fa.size; 
     } else {
-        numPixels = (double)PointsToPixels(fontPtr->display,tkFontPtr->fa.size);
+        numPixels = (double)PointsToPixels(bltFontPtr->display,tkFontPtr->fa.size);
     }
     return numPixels;
 }
 
 static const char *
-ExtFontWeightProc(_Blt_Font *fontPtr) 
+TkFontEx_WeightProc(_Blt_Font *bltFontPtr) 
 {
     int weight; 
 
-    weight = ((TkFont *)fontPtr->clientData)->fa.weight;
+    weight = ((TkFont *)bltFontPtr->clientData)->fa.weight;
     switch (weight) {
     case TK_FW_NORMAL:          return "normal";
     case TK_FW_BOLD:            return "bold";
@@ -1530,11 +1677,11 @@ ExtFontWeightProc(_Blt_Font *fontPtr)
 }
 
 static const char *
-ExtFontSlantProc(_Blt_Font *fontPtr) 
+TkFontEx_SlantProc(_Blt_Font *bltFontPtr) 
 {
     int slant; 
 
-    slant = ((TkFont *)fontPtr->clientData)->fa.slant;
+    slant = ((TkFont *)bltFontPtr->clientData)->fa.slant;
     switch (slant) {
     case TK_FS_ROMAN:           return "roman";
     case TK_FS_ITALIC:          return "italic";
@@ -1544,26 +1691,30 @@ ExtFontSlantProc(_Blt_Font *fontPtr)
 
 
 static Blt_Font
-ExtFontDupProc(Tk_Window tkwin, _Blt_Font *fontPtr, double numPoints) 
+TkFontEx_DupProc(Tcl_Interp *interp, Tk_Window tkwin, _Blt_Font *bltFontPtr,
+               double numPoints) 
 {
     Blt_HashEntry *hPtr;
-    ExtFontset *newPtr;
-    ExtFontset *setPtr = fontPtr->clientData;
+    TkFontEx *newPtr;
+    TkFontEx *fontPtr = bltFontPtr->clientData;
     FontPattern *patternPtr;
     Tcl_DString ds;
     _Blt_Font *dupPtr;
     const char *fontName;
     int isNew;
+    Blt_FontInterpData *dataPtr;
 
+    dataPtr = GetFontInterpData(interp);
     /* Create a font description with the new requested size. Use it to see
      * if we've already created a font this size. */
-    patternPtr = GetPatternFromFont(Tk_Display(tkwin), setPtr->tkFont);
+    patternPtr = GetPatternFromFont(Tk_Display(tkwin), fontPtr->tkFont);
     patternPtr->numPoints = numPoints;   /* Override the size. */
     FontPatternToDString(tkwin, patternPtr, &ds);
     fontName = Tcl_DStringValue(&ds);
 
     /* See if we already have this fontset. */
-    hPtr = Blt_CreateHashEntry(&fontSetTable, (char *)fontName, &isNew);
+    hPtr = Blt_CreateHashEntry(&dataPtr->fontSetTable, (char *)fontName,
+                               &isNew);
     Tcl_DStringFree(&ds);
     if (!isNew) {
         newPtr = Blt_GetHashValue(hPtr);
@@ -1571,15 +1722,15 @@ ExtFontDupProc(Tk_Window tkwin, _Blt_Font *fontPtr, double numPoints)
     } else {
 	Tk_Font tkFont;
 
-        tkFont = GetFontFromPattern(fontPtr->interp, tkwin, patternPtr);
+        tkFont = GetFontFromPattern(interp, tkwin, patternPtr);
         if (tkFont == NULL) {
-            Blt_DeleteHashEntry(&fontSetTable, hPtr);
+            Blt_DeleteHashEntry(&dataPtr->fontSetTable, hPtr);
             return NULL;
         }
         /* Attach it to the fontset as the base font. */
-        newPtr = NewExtFontset(tkFont, hPtr);
+        newPtr = TkFontEx_NewFont(dataPtr, tkFont, hPtr);
         if (newPtr == NULL) {
-            Blt_DeleteHashEntry(&fontSetTable, hPtr);
+            Blt_DeleteHashEntry(&dataPtr->fontSetTable, hPtr);
             return NULL;
         }
     }
@@ -1588,28 +1739,28 @@ ExtFontDupProc(Tk_Window tkwin, _Blt_Font *fontPtr, double numPoints)
     if (dupPtr == NULL) {
         return NULL;                    /* Out of memory. */
     }
-    dupPtr->classPtr = &extFontClass;
-    dupPtr->interp = fontPtr->interp;
-    dupPtr->display = fontPtr->display;
+    dupPtr->classPtr = &tkFontExFontClass;
+    dupPtr->dataPtr = dataPtr;
+    dupPtr->display = bltFontPtr->display;
     dupPtr->clientData = newPtr;
     return dupPtr;             
 }
 
 static Font
-ExtFontIdProc(_Blt_Font *fontPtr) 
+TkFontEx_IdProc(_Blt_Font *bltFontPtr) 
 {
-    ExtFontset *setPtr = fontPtr->clientData;
+    TkFontEx *fontPtr = bltFontPtr->clientData;
 
-    return Tk_FontId(setPtr->tkFont);
+    return Tk_FontId(fontPtr->tkFont);
 }
 
 static void
-ExtFontGetMetricsProc(_Blt_Font *fontPtr, Blt_FontMetrics *fmPtr)
+TkFontEx_GetMetricsProc(_Blt_Font *bltFontPtr, Blt_FontMetrics *fmPtr)
 {
-    ExtFontset *setPtr = fontPtr->clientData;
+    TkFontEx *fontPtr = bltFontPtr->clientData;
     TkFont *tkFontPtr;
 
-    tkFontPtr = (TkFont *)setPtr->tkFont;
+    tkFontPtr = (TkFont *)fontPtr->tkFont;
     fmPtr->ascent = tkFontPtr->fm.ascent;
     fmPtr->descent = tkFontPtr->fm.descent;
     fmPtr->linespace = tkFontPtr->fm.ascent + tkFontPtr->fm.descent;
@@ -1619,31 +1770,31 @@ ExtFontGetMetricsProc(_Blt_Font *fontPtr, Blt_FontMetrics *fmPtr)
 }
 
 static int
-ExtFontMeasureProc(_Blt_Font *fontPtr, const char *text, int numBytes,
+TkFontEx_MeasureProc(_Blt_Font *bltFontPtr, const char *text, int numBytes,
                    int max, int flags, int *lengthPtr)
 {
-    ExtFontset *setPtr = fontPtr->clientData;
-    return Tk_MeasureChars(setPtr->tkFont, text, numBytes, max, flags, 
+    TkFontEx *fontPtr = bltFontPtr->clientData;
+    return Tk_MeasureChars(fontPtr->tkFont, text, numBytes, max, flags, 
                 lengthPtr);
 }
 
 static int
-ExtFontTextWidthProc(_Blt_Font *fontPtr, const char *text, int numBytes)
+TkFontEx_TextWidthProc(_Blt_Font *bltFontPtr, const char *text, int numBytes)
 {
-    ExtFontset *setPtr = fontPtr->clientData;
+    TkFontEx *fontPtr = bltFontPtr->clientData;
 
-    return Tk_TextWidth(setPtr->tkFont, text, numBytes);
+    return Tk_TextWidth(fontPtr->tkFont, text, numBytes);
 }    
 
 
 static void
-ExtFontDrawProc(
+TkFontEx_DrawProc(
     Display *display,                   /* Display on which to draw. */
     Drawable drawable,                  /* Window or pixmap in which to
                                          * draw. */
     GC gc,                              /* Graphics context for drawing
                                          * characters. */
-    _Blt_Font *fontPtr,                 /* Font in which characters will be
+    _Blt_Font *bltFontPtr,                 /* Font in which characters will be
                                          * drawn; must be the same as font
                                          * used in GC. */
     int depth,                          /* Not used. */
@@ -1664,22 +1815,25 @@ ExtFontDrawProc(
                                          * origin of string when
                                          * drawing. */
 {
-    ExtFontset *setPtr = fontPtr->clientData;
+    TkFontEx *fontPtr = bltFontPtr->clientData;
 
     if (angle != 0.0) {
         LONG angle10;
         Blt_HashEntry *hPtr;
-    
+        int isNew;
+        
         angle *= 10.0f;
         angle10 = ROUND(angle);
-        hPtr = Blt_FindHashEntry(&setPtr->fontTable, (intptr_t)angle10);
-        if (hPtr == NULL) { 
+        hPtr = Blt_CreateHashEntry(&fontPtr->fontTable, (intptr_t)angle10,
+                                   &isNew);
+        if (isNew) { 
             HFONT hFont;
 
-            hFont = MakeRotatedFont(setPtr->tkFont, angle10);
+            hFont = TkFontEx_MakeRotatedFont2(fontPtr->tkFont, angle10);
             if (hFont == NULL) {
                 Blt_Warn("can't find font \"%s\" at %ld rotated\n",
-                         setPtr->name, angle10);
+                         fontPtr->name, angle10);
+                Blt_DeleteHashEntry(&fontPtr->fontTable, hPtr);
                 return;                 /* Can't find instance at requested
                                          * angle. */
             } 
@@ -1694,22 +1848,22 @@ ExtFontDrawProc(
             
             hFont = Blt_GetHashValue(hPtr);
             hDC = TkWinGetDrawableDC(display, drawable, &state);
-            if (fontPtr->rgn != NULL) {
-                Blt_PushClipRegion(display, gc, fontPtr->rgn, INTERSECT_REGIONS);
+            if (bltFontPtr->rgn != NULL) {
+                Blt_PushClipRegion(display, gc, bltFontPtr->rgn, INTERSECT_REGIONS);
             }
             Blt_TextOut(hDC, gc, hFont, text, numBytes, x, y);
             TkWinReleaseDrawableDC(drawable, hDC, &state);
-            if (fontPtr->rgn != NULL) {
+            if (bltFontPtr->rgn != NULL) {
                 Blt_PopClipRegion(display, gc);
             }
         }
     } else {
-        if (fontPtr->rgn != NULL) {
-            Blt_PushClipRegion(display, gc, fontPtr->rgn, INTERSECT_REGIONS);
+        if (bltFontPtr->rgn != NULL) {
+            Blt_PushClipRegion(display, gc, bltFontPtr->rgn, INTERSECT_REGIONS);
         }
-        Tk_DrawChars(display, drawable, gc, setPtr->tkFont, text, numBytes, 
+        Tk_DrawChars(display, drawable, gc, fontPtr->tkFont, text, numBytes, 
                      x, y);
-        if (fontPtr->rgn != NULL) {
+        if (bltFontPtr->rgn != NULL) {
             Blt_PopClipRegion(display, gc);
         }
     }
@@ -1717,19 +1871,19 @@ ExtFontDrawProc(
 
 
 static int
-ExtFontPostscriptNameProc(_Blt_Font *fontPtr, Tcl_DString *resultPtr) 
+TkFontEx_PostscriptNameProc(_Blt_Font *bltFontPtr, Tcl_DString *resultPtr) 
 {
-    ExtFontset *setPtr = fontPtr->clientData;
+    TkFontEx *fontPtr = bltFontPtr->clientData;
 
-    return Tk_PostscriptFontName(setPtr->tkFont, resultPtr);
+    return Tk_PostscriptFontName(fontPtr->tkFont, resultPtr);
 }
 
 static int
-ExtFontCanRotateProc(_Blt_Font *fontPtr, float angle) 
+TkFontEx_CanRotateProc(_Blt_Font *bltFontPtr, float angle) 
 {
     Blt_HashEntry *hPtr;
     HFONT hFont;
-    ExtFontset *setPtr = fontPtr->clientData;
+    TkFontEx *fontPtr = bltFontPtr->clientData;
     int isNew;
     intptr_t angle10;
 
@@ -1738,14 +1892,14 @@ ExtFontCanRotateProc(_Blt_Font *fontPtr, float angle)
     if (angle == 0L) {
         return TRUE;
     }
-    hPtr = Blt_CreateHashEntry(&setPtr->fontTable, (char *)angle10, &isNew);
+    hPtr = Blt_CreateHashEntry(&fontPtr->fontTable, (char *)angle10, &isNew);
     if (!isNew) {
         return TRUE;                    /* Rotated font already exists. */
     }
     /* Create the rotated font and add it to the fontset. */
-    hFont = MakeRotatedFont(setPtr->tkFont, (LONG)angle10);
+    hFont = TkFontEx_MakeRotatedFont2(fontPtr->tkFont, (LONG)angle10);
     if (hFont == NULL) {
-        Blt_DeleteHashEntry(&setPtr->fontTable, hPtr);
+        Blt_DeleteHashEntry(&fontPtr->fontTable, hPtr);
         return FALSE;
     }
     Blt_SetHashValue(hPtr, hFont);
@@ -1753,27 +1907,27 @@ ExtFontCanRotateProc(_Blt_Font *fontPtr, float angle)
 }
 
 /* 
- * ExtFontFreeProc --
+ * TkFontEx_FreeProc --
  *
  *      Free the fontset. The fontset if destroyed if its reference count
  *      is zero.
  */
 static void
-ExtFontFreeProc(_Blt_Font *fontPtr) 
+TkFontEx_FreeProc(_Blt_Font *bltFontPtr) 
 {
-    ExtFontset *setPtr = fontPtr->clientData;
+    TkFontEx *fontPtr = bltFontPtr->clientData;
 
-    setPtr->refCount--;
-    if (setPtr->refCount <= 0) {
-        DestroyExtFontset(setPtr);
-        fontPtr->clientData = NULL;
+    fontPtr->refCount--;
+    if (fontPtr->refCount <= 0) {
+        TkFontEx_DestroyFont(bltFontPtr->dataPtr, fontPtr);
+        bltFontPtr->clientData = NULL;
     }
 }
 
 /*
  *---------------------------------------------------------------------------
  *
- * ExtFontUnderlineCharsProc --
+ * TkFontEx_UnderlineCharsProc --
  *
  *      This procedure draws an underline for a given range of characters
  *      in a given string.  It doesn't draw the characters (which are
@@ -1789,13 +1943,13 @@ ExtFontFreeProc(_Blt_Font *fontPtr)
  *---------------------------------------------------------------------------
  */
 static void
-ExtFontUnderlineCharsProc(
+TkFontEx_UnderlineCharsProc(
     Display *display,                   /* Display on which to draw. */
     Drawable drawable,                  /* Window or pixmap in which to
                                          * draw. */
     GC gc,                              /* Graphics context for actually
                                          * drawing line. */
-    _Blt_Font *fontPtr,                 /* Font used in GC; must have been
+    _Blt_Font *bltFontPtr,              /* Font used in GC; must have been
                                          * allocated by Tk_GetFont().  Used
                                          * for character dimensions, etc. */
     const char *string,                 /* String containing characters to be
@@ -1809,12 +1963,12 @@ ExtFontUnderlineCharsProc(
                                          * character. */
     int xMax)
 {
-    ExtFontset *setPtr = fontPtr->clientData;
+    TkFontEx *fontPtr = bltFontPtr->clientData;
 
     if (last == -1) {
 	last = textLen;
     }
-    Tk_UnderlineChars(display, drawable, gc, setPtr->tkFont, string, x, y, 
+    Tk_UnderlineChars(display, drawable, gc, fontPtr->tkFont, string, x, y, 
         first, last);
 }
 
@@ -1851,27 +2005,22 @@ Blt_GetFontFromObj(
                                          * font, native format, or parseable 
                                          * string. */
 {
-    _Blt_Font *fontPtr; 
-    ExtFontset *setPtr;
+    _Blt_Font *bltFontPtr; 
+    TkFontEx *fontPtr;
 
-    if (!font_initialized) {
-        Blt_InitHashTable(&fontSetTable, BLT_STRING_KEYS);
-        MakeAliasTable(tkwin);
-        font_initialized++;
-    }
-    setPtr = GetFontsetFromObj(interp, tkwin, objPtr);
-    if (setPtr == NULL) {
+    fontPtr = TkFontEx_GetFontFromObj(interp, tkwin, objPtr);
+    if (fontPtr == NULL) {
 #if DEBUG_FONT_SELECTION
         Blt_Warn("FAILED to find Tk font \"%s\"\n", Tcl_GetString(objPtr));
 #endif
         return NULL;
     }
-    fontPtr = Blt_AssertCalloc(1, sizeof(_Blt_Font));
-    fontPtr->interp = interp;
-    fontPtr->display = Tk_Display(tkwin);
-    fontPtr->clientData = setPtr;
-    fontPtr->classPtr = &extFontClass;
-    return fontPtr;
+    bltFontPtr = Blt_AssertCalloc(1, sizeof(_Blt_Font));
+    bltFontPtr->dataPtr = GetFontInterpData(interp);
+    bltFontPtr->display = Tk_Display(tkwin);
+    bltFontPtr->clientData = fontPtr;
+    bltFontPtr->classPtr = &tkFontExFontClass;
+    return bltFontPtr;
 }
 
 
@@ -1931,34 +2080,34 @@ Blt_GetFont(
 }
 
 Tcl_Interp *
-Blt_Font_GetInterp(_Blt_Font *fontPtr) 
+Blt_Font_GetInterp(_Blt_Font *bltFontPtr) 
 {
-    return fontPtr->interp;
+    return bltFontPtr->dataPtr->interp;
 }
 
 int
-Blt_TextWidth(_Blt_Font *fontPtr, const char *string, int length)
+Blt_TextWidth(_Blt_Font *bltFontPtr, const char *string, int length)
 {
-    if (Blt_Afm_IsPrinting()) {
+    if (Blt_Afm_IsPrinting(bltFontPtr->dataPtr->interp)) {
         int width;
 
-        width = Blt_Afm_TextWidth(fontPtr, string, length);
+        width = Blt_Afm_TextWidth(bltFontPtr, string, length);
         if (width >= 0) {
             return width;
         }
     }
-    return (*fontPtr->classPtr->textWidthProc)(fontPtr, string, length);
+    return (*bltFontPtr->classPtr->textWidthProc)(bltFontPtr, string, length);
 }
 
 void
-Blt_Font_GetMetrics(_Blt_Font *fontPtr, Blt_FontMetrics *fmPtr)
+Blt_Font_GetMetrics(_Blt_Font *bltFontPtr, Blt_FontMetrics *fmPtr)
 {
-    if (Blt_Afm_IsPrinting()) {
-        if (Blt_Afm_GetMetrics(fontPtr, fmPtr) == TCL_OK) {
+    if (Blt_Afm_IsPrinting(bltFontPtr->dataPtr->interp)) {
+        if (Blt_Afm_GetMetrics(bltFontPtr, fmPtr) == TCL_OK) {
             return;
         }
     }
-    (*fontPtr->classPtr->getMetricsProc)(fontPtr, fmPtr);
+    (*bltFontPtr->classPtr->getMetricsProc)(bltFontPtr, fmPtr);
 }
 
 Tcl_Obj *
@@ -1969,11 +2118,6 @@ Blt_Font_GetFile(Tcl_Interp *interp, Tcl_Obj *objPtr, double *numPointsPtr)
     FontPattern *patternPtr;
     int result;
 
-    if (!font_initialized) {
-        Blt_InitHashTable(&fontSetTable, BLT_STRING_KEYS);
-        MakeAliasTable(Tk_MainWindow(interp));
-        font_initialized++;
-    }
     patternPtr = GetFontPattern(interp, Tk_MainWindow(interp), objPtr);
     if (patternPtr == NULL) {
         return NULL;

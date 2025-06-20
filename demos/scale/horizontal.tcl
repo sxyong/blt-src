@@ -1,9 +1,11 @@
+
+package require Tk
 package require BLT
 
 set normalBg [blt::background create linear \
 		  -highcolor grey75 -lowcolor grey98 -jitter 3]
 blt::palette create myPalette -colorformat name -cdata {
-    white lightblue2 green3 yellow red
+    white lightblue2 green3 yellow  red
 }
 blt::scale .s -orient horizontal \
     -loose no -min -23.3 -max 43.2 \

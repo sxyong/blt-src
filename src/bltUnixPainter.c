@@ -164,32 +164,6 @@ typedef struct {
 static Tcl_FreeProc FreePainter;
 int bltEnableXShm = FALSE;
 
-#ifdef notdef
-static void
-PrintFlags(unsigned int flags)
-{
-    if (flags & BLT_PIC_GREYSCALE) {
-        fprintf(stderr, " greyscale");
-    }
-    if (flags & BLT_PIC_PREMULT_COLORS) {
-        fprintf(stderr, " premultcolors");
-    }
-    if (flags & BLT_PIC_DIRTY) {
-        fprintf(stderr, " dirty");
-    }
-    if (flags & BLT_PIC_COMPOSITE) {
-         fprintf(stderr, " composite");
-    }
-    if (flags & BLT_PIC_MASK) {
-         fprintf(stderr, " mask");
-    }
-    if (flags & BLT_PIC_UNINITIALIZED) {
-         fprintf(stderr, " uninitialized");
-    }
-    fprintf(stderr, "\n");
-}
-#endif
-
 /*
  *---------------------------------------------------------------------------
  *
@@ -270,12 +244,11 @@ CountBits(unsigned long mask)           /* 32  1-bit tallies */
  *---------------------------------------------------------------------------
  */
 static void
-ComputeGammaTables(Painter *p)
+ComputeGammaTables(Painter *p, double gamma)
 {
     int i;
-    double igamma, gamma;
+    double igamma;
     
-    gamma = (double)p->gamma;
     igamma = 1.0 / gamma;
     for (i = 0; i < 256; i++) {
         double value, y;
@@ -852,7 +825,7 @@ NewPainter(PainterKey *keyPtr)
             p->bAdjust = 8 - numBlueBits;
         }
     }
-    ComputeGammaTables(p);
+    ComputeGammaTables(p, p->gamma);
     AllocatePalette(p);
     return p;
 }
@@ -1423,6 +1396,23 @@ XImageToPicture(Painter *p, XImage *imgPtr)
                 }
                 destRowPtr += destPtr->pixelsPerRow;
                 srcRowPtr += imgPtr->bytes_per_line;
+            }
+            break;
+        case 1:
+            for (y = 0; y < imgPtr->height; y++) {
+                Blt_Pixel *dp;
+                int x;
+                
+                dp = destRowPtr;
+                for (x = 0; x < imgPtr->width; x++) {
+                    unsigned long pixel;
+                    
+                    /* Get the next pixel from the image. */
+                    pixel = XGetPixel(imgPtr, x, y);
+                    dp->u32 = (pixel) ? 0xFF000000 : 0x00;
+                    dp++;
+                }
+                destRowPtr += destPtr->pixelsPerRow;
             }
             break;
         }
@@ -2029,17 +2019,21 @@ CompositePictureWithXRender(
     
     for (y = 0; y < h; y++) {
         Blt_Pixel *sp, *send;
-        unsigned int *dp;
+        uint32_t *dp;
         
         dp = (unsigned int *)destRowPtr;
         for (sp = srcRowPtr, send = sp + w; sp < send; sp++) {
-            unsigned int a, r, g, b;
+            uint32_t a, r, g, b;
             /* Format is ARGB */
             a = sp->Alpha << 24;
             r = p->igammaTable[sp->Red] << 16;
             g = p->igammaTable[sp->Green] << 8;
             b = p->igammaTable[sp->Blue];
-            *dp = r | g | b | a;
+            if (a == 0) {
+                *dp = 0;                /* Don't know why I have to do this. */
+            } else {
+                *dp = r | g | b | a;
+            }
             dp++;
         }
         destRowPtr += imgPtr->bytes_per_line;
@@ -2115,9 +2109,11 @@ CompositePicture(
                                          * region in the drawable.  */
 {
 #ifdef notdef
-    fprintf(stderr, "CompositePicture: drawable=%x, sx=%d,sy=%d,w=%d,h=%d,dx=%d,dy=%d fg=%p\n",
+    fprintf(stderr, "CompositePicture: drawable=%x, sx=%d,sy=%d,w=%d,h=%d,dx=%d,dy=%d picture=%p\n",
             drawable, sx, sy, w, h, dx, dy, fg);
+    Blt_PictureFlags(fg);
 #endif
+
     if (dx < 0) {
         w += dx;                        /* Shrink the width. */
         sx += -dx;                      /* Change the left of the source
@@ -2245,9 +2241,9 @@ Blt_PaintPicture(
     int x1, y1, x2, y2;
 
 #ifdef notdef
-    fprintf(stderr, "Blt_PaintPicture: drawable=%x, picture=%x, x=%d,y=%d,w=%d,h=%d,dx=%d,dy=%d picture flags=%x, opaque=%x\n",
+    fprintf(stderr, "Blt_PaintPicture: drawable=%x, picture=%x, x=%d,y=%d,w=%d,h=%d,dx=%d,dy=%d picture flags=%x, flags=%x\n",
             drawable, picture, x, y, w, h, dx, dy, Blt_Picture_Flags(picture),
-            Blt_Picture_IsOpaque(picture));
+            Blt_Picture_Flags(picture));
 #endif
     /* 
      * Nothing to draw. The selected region is outside of the picture.
@@ -2684,3 +2680,26 @@ Blt_FreePixmap(Display *display, Pixmap pixmap)
     Tk_FreePixmap(display, pixmap);
 }
 #endif
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * Blt_BitmapToPicture --
+ *
+ *---------------------------------------------------------------------------
+ */
+Blt_Picture
+Blt_BitmapToPicture(Tk_Window tkwin, Pixmap bitmap, int w, int h)
+{
+    XImage *imagePtr;
+    Blt_Painter painter;
+    Pict *srcPtr;
+
+    /* Convert the bitmap to an X image */
+    imagePtr = XGetImage(Tk_Display(tkwin), bitmap, 0, 0, w, h, 1L, XYPixmap);
+    painter = Blt_GetPainter(tkwin, 1.0);
+    srcPtr = XImageToPicture(painter, imagePtr);
+    srcPtr->flags |= BLT_PIC_BITMAP | BLT_PIC_BITMASK;
+    XDestroyImage(imagePtr);
+    return srcPtr;
+}

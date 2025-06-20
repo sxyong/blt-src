@@ -45,23 +45,24 @@ typedef struct _Blt_Font *Blt_Font;
 typedef struct _Blt_FontClass Blt_FontClass;
 
 typedef struct {
-    int ascent;                         /* The amount in pixels that the
+    float ascent;                         /* The amount in pixels that the
                                          * tallest letter sticks up above
                                          * the baseline, plus any extra
                                          * blank space added by the
                                          * designer of the font. */
-    int descent;                        /* The largest amount in pixels
+    float descent;                      /* The largest amount in pixels
                                          * that any letter sticks below the
                                          * baseline, plus any extra blank
                                          * space added by the designer of
                                          * the font. */
-    int linespace;                      /* The sum of the ascent and
+    float linespace;                    /* The sum of the ascent and
                                          * descent.  How far apart two
                                          * lines of text in the same font
                                          * should be placed so that none of
                                          * the characters in one line
                                          * overlap any of the characters in
                                          * the other line. */
+    float capHeight;
     int tabWidth;                       /* Width of tabs in this font
                                          * (pixels). */
     int underlinePos;                   /* Offset from baseline to origin
@@ -94,8 +95,8 @@ typedef void (Blt_Font_UnderlineCharsProc)(Display *display, Drawable drawable,
         int first, int last, int xMax);
 typedef double (Blt_Font_PointSizeProc)(Blt_Font font);
 typedef double (Blt_Font_PixelSizeProc)(Blt_Font font);
-typedef Blt_Font (Blt_Font_DuplicateProc)(Tk_Window tkwin, Blt_Font font, 
-             double size);
+typedef Blt_Font (Blt_Font_DuplicateProc)(Tcl_Interp *interp, Tk_Window tkwin,
+        Blt_Font font, double size);
 typedef const char *(Blt_Font_WeightProc)(Blt_Font font);
 typedef const char *(Blt_Font_SlantProc)(Blt_Font font);
 
@@ -120,12 +121,27 @@ struct _Blt_FontClass {
     Blt_Font_WeightProc *weightProc;
 };
 
+/*
+ * Blt_FontInterpData --
+ *
+ *      Structure containing global data, used on a interpreter by
+ *      interpreter basis.
+ *
+ *      This structure holds the hash table of instances of fonts
+ *      associated with a particular interpreter.
+ */
+typedef struct {
+    Blt_HashTable fontSetTable;
+    Blt_HashTable aliasTable;
+    Tcl_Interp *interp;
+} Blt_FontInterpData;
+
 /* 
  * Blt_Font --
  *
- *     The Blt_Font is basically a jacked up version of the Tk_Font with
- *     font rotation.  It also supports antialiased fonts for versions of
- *     Tk that don't (such as 8.4).
+ *     The Blt_Font is basically is a wrapper around Tk_Font, adding font
+ *     rotation.  It also supports antialiased fonts for versions of Tk
+ *     that don't (such as 8.4) and font scaling.
  */
 struct _Blt_Font {
     Blt_FontClass *classPtr;
@@ -133,6 +149,7 @@ struct _Blt_Font {
     Display *display;
     TkRegion rgn;
     void *clientData;
+    Blt_FontInterpData *dataPtr;
 };
 
 #define Blt_Font_Name(f)        (*(f)->classPtr->nameProc)(f)
@@ -148,8 +165,8 @@ struct _Blt_Font {
 #define Blt_Font_PixelSize(f)   (*(f)->classPtr->pixelSizeProc)(f)
 #define Blt_Font_CanRotate(f,a) (*(f)->classPtr->canRotateProc)(f,a)
 #define Blt_Font_Free(f)        (*(f)->classPtr->freeProc)(f)
-#define Blt_Font_Duplicate(t,f,s) \
-        (*(f)->classPtr->dupProc)(t,f,s)
+#define Blt_Font_Duplicate(i,t,f,s)             \
+        (*(f)->classPtr->dupProc)(i,t,f,s)
 #define Blt_Font_UnderlineChars(d,w,g,f,s,l,x,y,a,b,m)               \
         (*(f)->classPtr->underlineCharsProc)(d,w,g,f,s,l,x,y,a,b,m)
 #define Blt_Font_SetClipRegion(f,r) \

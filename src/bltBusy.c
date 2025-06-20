@@ -344,7 +344,7 @@ ObjToImage(ClientData clientData, Tcl_Interp *interp, Tk_Window tkwin,
     busyPtr->chain = NULL;
     busyPtr->tkImage = tkImage;
     if (Blt_IsPicture(tkImage)) {
-        /* A picture or picture sequences don't need to be reference
+        /* A picture or set of picture sequences don't need to be reference
          * counted.  It's good enough that the Tk image notifies us of
          * changes or deletions.  That's different from pictures converted
          * from photos or bitmaps. They need to be freed.

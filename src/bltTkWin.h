@@ -127,6 +127,8 @@ typedef struct {
 #define XDrawString             Blt_EmulateXDrawString
 #undef XFillArcs                
 #define XFillArcs               Blt_EmulateXFillArcs
+#undef XFillArc                
+#define XFillArc                Blt_EmulateXFillArc
 #undef XFillPolygon             
 #define XFillPolygon            Blt_EmulateXFillPolygon
 #undef XFillRectangle           
@@ -166,9 +168,9 @@ extern void Blt_EmulateXDrawArcs(Display *display, Drawable drawable, GC gc,
 extern void Blt_EmulateXDrawLine(Display *display, Drawable drawable, GC gc,
     int x1, int y1, int x2, int y2);
 extern void Blt_EmulateXDrawLines(Display *display, Drawable drawable, 
-        GC gc, XPoint *points, int numPoints, int mode);
+    GC gc, XPoint *points, int numPoints, int mode);
 extern void Blt_EmulateXDrawPoints(Display *display, Drawable drawable, 
-        GC gc, XPoint *points, int numPoints, int mode);
+    GC gc, XPoint *points, int numPoints, int mode);
 extern void Blt_EmulateXDrawRectangle(Display *display, Drawable drawable,
     GC gc, int x, int y, unsigned int width, unsigned int height);
 extern void Blt_EmulateXDrawRectangles(Display *display, Drawable drawable,
@@ -178,7 +180,9 @@ extern void Blt_EmulateXDrawSegments(Display *display, Drawable drawable,
 extern void Blt_EmulateXDrawSegments(Display *display, Drawable drawable,
     GC gc, XSegment *segments, int numSegments);
 extern void Blt_EmulateXDrawString(Display *display, Drawable drawable, 
-        GC gc, int x, int y, _Xconst char *string, int length);
+    GC gc, int x, int y, _Xconst char *string, int length);
+extern void Blt_EmulateXFillArc(Display *display, Drawable drawable, GC gc,
+    int x, int y, int w, int h, unsigned int angle1, unsigned int angle2);
 extern void Blt_EmulateXFillArcs(Display *display, Drawable drawable, GC gc,
     XArc *arcs, int numArcs);
 extern void Blt_EmulateXFillPolygon(Display *display, Drawable drawable,
@@ -193,7 +197,8 @@ extern int Blt_EmulateXGetWindowAttributes(Display *display, Window window,
 extern void Blt_EmulateXLowerWindow(Display *display, Window window);
 extern void Blt_EmulateXMapWindow(Display *display, Window window);
 extern long Blt_EmulateXMaxRequestSize(Display *display);
-extern Region Blt_EmulateXPolygonRegion(XPoint *points, int numPoints,  int mode);
+extern Region Blt_EmulateXPolygonRegion(XPoint *points, int numPoints,
+    int mode);
 extern void Blt_EmulateXRaiseWindow(Display *display, Window window);
 extern void Blt_EmulateXReparentWindow(Display *display, Window window,
     Window parent, int x, int y);
@@ -208,18 +213,18 @@ BLT_EXTERN void Blt_DrawLine2D(Display *display, Drawable drawable, GC gc,
     POINT *points, int numPoints);
 
 BLT_EXTERN unsigned char *Blt_GetBitmapData(Display *display, Pixmap bitmap, 
-        int width, int height, int *pitchPtr);
+    int width, int height, int *pitchPtr);
 
 extern HPALETTE Blt_GetSystemPalette(void);
 typedef struct _DCState DCState;
 
 extern HDC Blt_GetDCAndState(Display *display, Drawable drawable, GC gc,
-        DCState *statePtr);
+    DCState *statePtr);
 extern void Blt_ReleaseDCAndState(DCState *statePtr);
 
 BLT_EXTERN HPEN Blt_GCToPen(HDC dc, GC gc);
 BLT_EXTERN void Blt_TextOut(HDC dc, GC gc, HFONT hfont, const char *text, 
-        int length, int x, int y);
+    int length, int x, int y);
 
 BLT_EXTERN const char *Blt_PrintError(int error);
 BLT_EXTERN int Blt_GetOpenPrinter(Tcl_Interp *interp, const char *id,
@@ -232,9 +237,9 @@ BLT_EXTERN int Blt_StartPrintJob(Tcl_Interp *interp, Drawable drawable);
 BLT_EXTERN int Blt_EndPrintJob(Tcl_Interp *interp, Drawable drawable);
 
 typedef int (Blt_DrawCmdProc)(ClientData clientData, int width, int height,
-        Drawable drawable);
+    Drawable drawable);
 BLT_EXTERN int Blt_DrawToMetaFile(Tcl_Interp *interp, Tk_Window tkwin, int emf,
-        const char *fileName, Blt_DrawCmdProc *proc, ClientData clientData,
-        int w, int h);
+    const char *fileName, Blt_DrawCmdProc *proc, ClientData clientData,
+    int w, int h);
 
 #endif /*_BLT_TK_WIN_H*/

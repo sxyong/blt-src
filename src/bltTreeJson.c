@@ -139,10 +139,10 @@ static Blt_SwitchSpec importSpecs[] =
         Blt_Offset(JsonReader, dataObjPtr),     0, 0},
     {BLT_SWITCH_OBJ,      "-file",              "fileName", (char *)NULL,
         Blt_Offset(JsonReader, fileObjPtr),     0, 0},
-    {BLT_SWITCH_CUSTOM,   "-root",              "node", (char *)NULL,
-        Blt_Offset(JsonReader, root),   0, 0, &nodeSwitch},
     {BLT_SWITCH_BITS_NOARG, "-makevaluenodes", "", (char *)NULL,
         Blt_Offset(JsonReader, flags), 0, IMPORT_MAKE_NODES},
+    {BLT_SWITCH_CUSTOM,   "-root",              "node", (char *)NULL,
+        Blt_Offset(JsonReader, root),   0, 0, &nodeSwitch},
     {BLT_SWITCH_END}
 };
 
@@ -169,6 +169,9 @@ typedef struct {
 #define JSON_TREE       (1<<0)          /* Indicates that the tree has
                                          * special characteristics of tree
                                          * that was imported. */
+#define STRING_VALUES (1<<1)            /* Format values as strings, regardless
+                                         * of their current Tcl_Obj type. */
+
 
 static Blt_SwitchSpec exportSpecs[] = 
 {
@@ -176,10 +179,12 @@ static Blt_SwitchSpec exportSpecs[] =
         Blt_Offset(JsonWriter, dataObjPtr), 0, 0},
     {BLT_SWITCH_OBJ,      "-file",              "fileName", (char *)NULL,
         Blt_Offset(JsonWriter, fileObjPtr), 0, 0},
-    {BLT_SWITCH_CUSTOM,   "-root",              "node",     (char *)NULL,
-        Blt_Offset(JsonWriter, root),   0, 0, &nodeSwitch},
     {BLT_SWITCH_BITS_NOARG, "-jsontree", "", (char *)NULL,
         Blt_Offset(JsonWriter, flags), 0, JSON_TREE},
+    {BLT_SWITCH_CUSTOM,   "-root",              "node",     (char *)NULL,
+        Blt_Offset(JsonWriter, root),   0, 0, &nodeSwitch},
+    {BLT_SWITCH_BITS_NOARG, "-stringvalues", "", (char *)NULL,
+        Blt_Offset(JsonWriter, flags), 0, STRING_VALUES},
     {BLT_SWITCH_END}
 };
 
@@ -900,18 +905,6 @@ JsonWriteNull(JsonWriter *writerPtr)
 }
 
 static int
-JsonWriteNumber(Tcl_Interp *interp, JsonWriter *writerPtr, Tcl_Obj *objPtr)
-{
-    double d;
-    
-    if (Tcl_GetDoubleFromObj(interp, objPtr, &d) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    JsonFormat(writerPtr, "%.15g", d);
-    return TCL_OK;
-}
-
-static int
 JsonWriteString(Tcl_Interp *interp, JsonWriter *writerPtr, 
                 Tcl_Obj *objPtr)
 {
@@ -923,10 +916,60 @@ JsonWriteString(Tcl_Interp *interp, JsonWriter *writerPtr,
 }
 
 static int
+JsonWriteInteger(Tcl_Interp *interp, JsonWriter *writerPtr, Tcl_Obj *objPtr)
+{
+    int i;
+    
+    if (writerPtr->flags & STRING_VALUES) {
+        return JsonWriteString(interp, writerPtr, objPtr);
+    }
+    if (Tcl_GetIntFromObj(interp, objPtr, &i) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    JsonFormat(writerPtr, "%d", i);
+    return TCL_OK;
+}
+
+static int
+JsonWriteLong(Tcl_Interp *interp, JsonWriter *writerPtr, Tcl_Obj *objPtr)
+{
+    long l;
+    
+    if (writerPtr->flags & STRING_VALUES) {
+        return JsonWriteString(interp, writerPtr, objPtr);
+    }
+    if (Tcl_GetLongFromObj(interp, objPtr, &l) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    JsonFormat(writerPtr, "%ld", l);
+    return TCL_OK;
+}
+
+static int
+JsonWriteDouble(Tcl_Interp *interp, JsonWriter *writerPtr, Tcl_Obj *objPtr)
+{
+    double d;
+    char string[TCL_DOUBLE_SPACE];
+
+    if (writerPtr->flags & STRING_VALUES) {
+        return JsonWriteString(interp, writerPtr, objPtr);
+    }
+    if (Tcl_GetDoubleFromObj(interp, objPtr, &d) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    Tcl_PrintDouble(interp, d, string);
+    JsonAppend(writerPtr, string);
+    return TCL_OK;
+}
+
+static int
 JsonWriteBoolean(Tcl_Interp *interp, JsonWriter *writerPtr, Tcl_Obj *objPtr)
 {
     int b;
                 
+    if (writerPtr->flags & STRING_VALUES) {
+        return JsonWriteString(interp, writerPtr, objPtr);
+    }
     if (Tcl_GetBooleanFromObj(interp, objPtr, &b) != TCL_OK) {
         return TCL_ERROR;
     }
@@ -966,11 +1009,11 @@ JsonWriteList(Tcl_Interp *interp, JsonWriter *writerPtr, Tcl_Obj *objPtr)
             if ((c == 's') && (strcmp(type, "string") == 0)) {
                 result = JsonWriteString(interp, writerPtr, objPtr);
             } else if ((c == 'l') && (strcmp(type, "long") == 0)) {
-                result = JsonWriteNumber(interp, writerPtr, objPtr);
+                result = JsonWriteLong(interp, writerPtr, objPtr);
             } else if ((c == 'i') && (strcmp(type, "int") == 0)) {
-                result = JsonWriteNumber(interp, writerPtr, objPtr);
+                result = JsonWriteInteger(interp, writerPtr, objPtr);
             } else if ((c == 'd') && (strcmp(type, "double") == 0)) {
-                result = JsonWriteNumber(interp, writerPtr, objPtr);
+                result = JsonWriteDouble(interp, writerPtr, objPtr);
             } else if ((c == 'b') && (strcmp(type, "boolean") == 0)) {
                 result = JsonWriteBoolean(interp, writerPtr, objPtr);
             } else if ((c == 'l') && (strcmp(type, "list") == 0)) {
@@ -1011,11 +1054,11 @@ JsonWriteValue(Tcl_Interp *interp, JsonWriter *writerPtr, Tcl_Obj *objPtr)
         if ((c == 's') && (strcmp(type, "string") == 0)) {
             result = JsonWriteString(interp, writerPtr, objPtr);
         } else if ((c == 'l') && (strcmp(type, "long") == 0)) {
-            result = JsonWriteNumber(interp, writerPtr, objPtr);
+            result = JsonWriteLong(interp, writerPtr, objPtr);
         } else if ((c == 'i') && (strcmp(type, "int") == 0)) {
-            result = JsonWriteNumber(interp, writerPtr, objPtr);
+            result = JsonWriteInteger(interp, writerPtr, objPtr);
         } else if ((c == 'd') && (strcmp(type, "double") == 0)) {
-            result = JsonWriteNumber(interp, writerPtr, objPtr);
+            result = JsonWriteDouble(interp, writerPtr, objPtr);
         } else if ((c == 'b') && (strcmp(type, "boolean") == 0)) {
             result = JsonWriteBoolean(interp, writerPtr, objPtr);
         } else if ((c == 'l') && (strcmp(type, "list") == 0)) {
@@ -1320,7 +1363,7 @@ Blt_TreeJsonInit(Tcl_Interp *interp)
     };
 #endif
 #ifdef USE_BLT_STUBS
-    if (Blt_InitTclStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
+    if (Blt_InitTclPackageStubs(interp, BLT_VERSION, PKG_EXACT) == NULL) {
         return TCL_ERROR;
     };
 #else

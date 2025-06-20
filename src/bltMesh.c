@@ -539,18 +539,9 @@ EventuallyConfigureMeshObject(ClientData clientData)
 static void
 FreeDataSource(DataSource *srcPtr)
 {
-    MeshObject *meshObjPtr = srcPtr->clientData;
-
     if ((srcPtr->classPtr != NULL) && (srcPtr->classPtr->freeProc != NULL)) {
         (*srcPtr->classPtr->freeProc)(srcPtr);
     }
-    if (meshObjPtr->x == srcPtr) {
-        meshObjPtr->x = NULL;
-    } else if (meshObjPtr->y == srcPtr) {
-        meshObjPtr->y = NULL;
-    }
-    memset(srcPtr, 0, sizeof(*srcPtr));
-    Blt_Free(srcPtr);
 }
 
 static Tcl_Obj *
@@ -562,13 +553,25 @@ VectorDataSourcePrintProc(DataSource *basePtr)
 }
 
 static void
+FreeVectorDataSource(VectorDataSource *srcPtr)
+{
+    MeshObject *meshObjPtr;
+
+    meshObjPtr = srcPtr->clientData;
+    if ((VectorDataSource*)meshObjPtr->x == srcPtr) {
+        meshObjPtr->x = NULL;
+    } else if ((VectorDataSource *)meshObjPtr->y == srcPtr) {
+        meshObjPtr->y = NULL;
+    }
+    Blt_Free(srcPtr);
+}
+
+static void
 VectorDataSourceFreeProc(DataSource *basePtr)
 {
     VectorDataSource *srcPtr = (VectorDataSource *)basePtr;
 
-    if (srcPtr->token != NULL) { 
-        Blt_FreeVectorToken(srcPtr->token); 
-    }
+    FreeVectorDataSource(srcPtr);
 }
 
 /*
@@ -604,7 +607,8 @@ NewVectorDataSource(Tcl_Interp *interp, MeshObject *meshObjPtr,
     srcPtr->classPtr = &vectorDataSourceClass;
     srcPtr->token = Blt_GetVectorToken(interp, vecName);
     if (Blt_GetVectorFromToken(interp, srcPtr->token, &vecPtr) != TCL_OK) {
-        Blt_Free(srcPtr);
+        FreeVectorDataSource(srcPtr);
+
         return NULL;
     }
     Blt_SetVectorChangedProc(srcPtr->token, VectorChangedProc, srcPtr);
@@ -676,14 +680,28 @@ ListDataSourcePrintProc(DataSource *basePtr)
 }
 
 static void
+FreeListDataSource(ListDataSource *srcPtr)
+{
+    MeshObject *meshObjPtr;
+
+    meshObjPtr = srcPtr->clientData;
+    if ((ListDataSource *)meshObjPtr->x == srcPtr) {
+        meshObjPtr->x = NULL;
+    } else if ((ListDataSource *)meshObjPtr->y == srcPtr) {
+        meshObjPtr->y = NULL;
+    }
+    if (srcPtr->values != NULL) {
+        Blt_Free(srcPtr->values);
+    }
+    Blt_Free(srcPtr);
+}
+
+static void
 ListDataSourceFreeProc(DataSource *basePtr)
 {
     ListDataSource *srcPtr = (ListDataSource *)basePtr;
 
-    if (srcPtr->values != NULL) {
-        Blt_Free(srcPtr->values);
-        srcPtr->values = NULL;
-    }
+    FreeListDataSource(srcPtr);
 }
 
 static DataSource *
@@ -707,8 +725,7 @@ NewListDataSource(Tcl_Interp *interp, MeshObject *meshObjPtr, int objc,
         }
         for (i = 0; i < objc; i++) {
             if (Blt_ExprDoubleFromObj(interp, objv[i], values + i) != TCL_OK) {
-                Blt_Free(values);
-                Blt_Free(srcPtr);
+                FreeListDataSource(srcPtr);
                 return NULL;
             }
         }
@@ -747,12 +764,17 @@ ListDataSourceGetProc(Tcl_Interp *interp, DataSource *basePtr,
     return TCL_OK;
 }
 
-
 static void
-TableDataSourceFreeProc(DataSource *basePtr)
+FreeTableDataSource(TableDataSource *srcPtr)
 {
-    TableDataSource *srcPtr = (TableDataSource *)basePtr;
+    MeshObject *meshObjPtr;
 
+    meshObjPtr = srcPtr->clientData;
+    if ((TableDataSource *)meshObjPtr->x == srcPtr) {
+        meshObjPtr->x = NULL;
+    } else if ((TableDataSource *)meshObjPtr->y == srcPtr) {
+        meshObjPtr->y = NULL;
+    }
     /* Shouldn't be here if column was destroyed. Need to mark source
      * as deleted. */
     if (srcPtr->trace != NULL) {
@@ -779,6 +801,14 @@ TableDataSourceFreeProc(DataSource *basePtr)
     }
 }
 
+static void
+TableDataSourceFreeProc(DataSource *basePtr)
+{
+    TableDataSource *srcPtr = (TableDataSource *)basePtr;
+
+    FreeTableDataSource(srcPtr);
+}
+
 /*
  *---------------------------------------------------------------------------
  *
@@ -793,17 +823,12 @@ TableDataSourceFreeProc(DataSource *basePtr)
 static int
 TableNotifyProc(ClientData clientData, BLT_TABLE_NOTIFY_EVENT *eventPtr)
 {
-    DataSource *srcPtr = clientData;
+    TableDataSource *srcPtr = clientData;
     MeshObject *meshObjPtr;
 
     meshObjPtr = srcPtr->clientData;
     if (eventPtr->type == TABLE_NOTIFY_COLUMNS_DELETED) {
-        FreeDataSource(srcPtr);
-        if (meshObjPtr->x == srcPtr) {
-            meshObjPtr->x = NULL;
-        } else if (meshObjPtr->y == srcPtr) {
-            meshObjPtr->y = NULL;
-        }
+        FreeTableDataSource(srcPtr);
     } 
     EventuallyConfigureMeshObject(meshObjPtr);
     return TCL_OK;
@@ -1043,6 +1068,12 @@ DestroyMeshObject(MeshObject *meshObjPtr)
     }
     if (meshObjPtr->notifiers != NULL) {
         Blt_Chain_Destroy(meshObjPtr->notifiers);
+    }
+    if (meshObjPtr->x != NULL) {
+        FreeDataSource(meshObjPtr->x);
+    }
+    if (meshObjPtr->y != NULL) {
+        FreeDataSource(meshObjPtr->y);
     }
     Blt_DeleteHashTable(&meshObjPtr->hideTable);
     Blt_Free(meshObjPtr);

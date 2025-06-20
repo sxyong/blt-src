@@ -9,9 +9,10 @@ libdir =	@libdir@
 prefix =	@prefix@
 srcdir =	@srcdir@
 
+
 version =	@BLT_VERSION@
 scriptdir =	$(prefix)/lib/blt$(version)
-destdir =	$(scriptdir)/demos
+demosdir =	$(datarootdir)/blt/demos
 
 SHELL =		/bin/sh
 RM =		rm -rf
@@ -19,110 +20,56 @@ INSTALL =	@INSTALL@
 INSTALL_DATA =	@INSTALL_DATA@
 MKDIR_P	= 	@MKDIR_P@
 
-FILES 	= \
-		background1.tcl \
-		barchart1.tcl \
-		barchart2.tcl \
-		barchart3.tcl \
-		barchart4.tcl \
-		barchart5.tcl \
-		bgexec1.tcl \
-		bgexec2.tcl \
-		bgexec3.tcl \
-		bgexec4.tcl \
-		bgexec5.tcl \
-		bitmap.tcl \
-		bitmap2.tcl \
-		cbutton1.tcl \
-		cbutton2.tcl \
-		cbutton3.tcl \
-		cedit1.tcl \
-		centry1.tcl \
-		clist1.tcl \
-		cmenu1.tcl \
-		container.tcl \
-		container3.tcl \
-		contour1.tcl \
-		contour10.tcl \
-		contour2.tcl \
-		contour3.tcl \
-		contour4.tcl \
-		contour5.tcl \
-		contour6.tcl \
-		contour7.tcl \
-		contour8.tcl \
-		contour9.tcl \
-		ctree1.tcl \
-		ctree2.tcl \
-		dnd1.tcl \
-		dnd2.tcl \
-		dragdrop1.tcl \
-		dragdrop2.tcl \
-		drawerset1.tcl \
-		drawerset2.tcl \
-		eps.tcl \
-		filmstrip1.tcl \
-		graph1.tcl \
-		graph2.tcl \
-		graph3.tcl \
-		graph4.tcl \
-		graph4a.tcl \
-		graph4b.tcl \
-		graph5.tcl \
-		graph6.tcl \
-		graph7.tcl \
-		graph8.tcl \
-		htext1.tcl \
-		listview1.tcl \
-		listview2.tcl \
-		mbar1.tcl \
-		paneset5.tcl \
-		paneset6.tcl \
-		paneset7.tcl \
-		picture3.tcl \
-		picture6.tcl \
-		pkgs.tcl \
-		ptyexec1.tcl \
-		ptyexec3.tcl \
-		pushbutton1.tcl \
-		scrollset1.tcl \
-		scrollset2.tcl \
-		scrollset3.tcl \
-		scrollset4.tcl \
-		sftp.tcl \
-		sftp2.tcl \
-		spline.tcl \
-		stripchart1.tcl \
-		stripchart2.tcl \
-		tableview1.tcl \
-		tableview2.tcl \
-		tableview3.tcl \
-		tabnotebook1.tcl \
-		tabnotebook2.tcl \
-		tabnotebook3.tcl \
-		tabset1.tcl \
-		tabset2.tcl \
-		tabset3.tcl \
-		tabset4.tcl \
-		tabset5.tcl \
-		tour.tcl \
-		treeview1.tcl \
-		treeview2.tcl \
-		winop5.tcl \
-		winop6.tcl 
-
-subdirs =	scripts images bitmaps data
+subdirs1 =	images bitmaps data
+subdirs2 = \
+		background \
+		barchart \
+		bgexec \
+		busy \
+		canvas \
+		combobutton \
+		comboeditor \
+		comboentry \
+		comboframe \
+		combomenu \
+		combotree \
+		comboview \
+		contour \
+		drawerset \
+		filmstrip \
+		graph \
+		listview \
+		paneset \
+		parseargs \
+		picture \
+		resample2 \
+		scale \
+		scripts \
+		scrollset \
+		sftp \
+		stripchart \
+		styledtext \
+		tableview \
+		tabset \
+		treeview \
+		vector 
 
 all:
 
 install: 
-	$(MKDIR_P) $(DESTDIR)$(destdir)
-	for i in $(FILES) ; do \
-            $(INSTALL) $(srcdir)/$$i $(DESTDIR)$(destdir)/$$i ; \
-	done 
-	for i in $(subdirs); do \
-	   $(MAKE) -C $$i install || exit 1 ; \
+	$(MKDIR_P) $(DESTDIR)$(demosdir)
+	for d in $(subdirs1); do \
+	    $(MKDIR_P) $(DESTDIR)$(demosdir)/$$d; \
+	    for f in $(srcdir)/$$d/*; do \
+	        $(INSTALL_DATA) $$f $(DESTDIR)$(demosdir)/$$d ; \
+	    done ;\
 	done
+	for d in $(subdirs2); do \
+	    $(MKDIR_P) $(DESTDIR)$(demosdir)/$$d; \
+	    for f in $(srcdir)/$$d/*.tcl; do \
+	        $(INSTALL_DATA) $$f $(DESTDIR)$(demosdir)/$$d ; \
+	    done ;\
+        done
 
 clean:
 	$(RM) $(srcdir)/*.bak $(srcdir)/*\~ $(srcdir)/"#"* 

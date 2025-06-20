@@ -47,317 +47,311 @@ commands have similar functions but read the data from files.
 SYNTAX
 ------
 
-**blt::decode ascii85** *encodedString*  ?\ *switches*\ ...?
-  Decodes *encodedString* returning the decoded string.  *EncodeString* is
-  an ascii85 encoded string.  It may contain whitespace.  Invalid
-  characters normally return an error unless the **-ignorebadchars** switch
-  is present.  The special 'z' and 'y' encode characters are expanded
-  automatically.  The following switches are available:
+  **blt::decode ascii85** *encodedString*  ?\ *switches*\ ...?
+    Decodes *encodedString* returning the decoded string.  *EncodeString* is
+    an ascii85 encoded string.  It may contain whitespace.  Invalid
+    characters normally return an error unless the **-ignorebadchars** switch
+    is present.  The special 'z' and 'y' encode characters are expanded
+    automatically.  The following switches are available:
 
-  **-data** *varName*
-    Specifies a TCL variable to contain the decoded string.
-    If *varName* is "", then no variable is written.
+      **-data** *varName*
+	Specifies a TCL variable to contain the decoded string.
+	If *varName* is "", then no variable is written.
 
-  **-file** *fileName*
-    Specifies the name of a file or channel to contain the decoded string.
-    If *fileName* is "", then no file is written. The default is "".
-  
-  **-ignorebadchars** 
-    Indicates to ignore invalid characters in *encodedString*.
-    The default is to return an error when an invalid character is found.
+      **-file** *fileName*
+	Specifies the name of a file or channel to contain the decoded string.
+	If *fileName* is "", then no file is written. The default is "".
 
-**blt::decode base64** *encodedString*  ?\ *switches*\ ...?
-  Decodes *encodedString* returning the decoded string. *EncodeString* is a
-  base64 encoded string. It may contain whitespace, but the number of
-  encoded characters must be a mulitple of 4.  Invalid characters normally
-  return an error unless the **-ignorebadchars** switch is present. The
-  following switches are available:
+      **-ignorebadchars** 
+	Indicates to ignore invalid characters in *encodedString*.
+	The default is to return an error when an invalid character is found.
 
-  **-data** *varName*
-    Specifies a TCL variable to contain the decoded string.
-    If *varName* is "", then no variable is written.  The default is "".
+  **blt::decode base64** *encodedString*  ?\ *switches*\ ...?
+    Decodes *encodedString* returning the decoded string. *EncodeString* is a
+    base64 encoded string. It may contain whitespace, but the number of
+    encoded characters must be a mulitple of 4.  Invalid characters normally
+    return an error unless the **-ignorebadchars** switch is present. The
+    following switches are available:
 
-  **-file** *fileName*
-    Specifies the name of a file or channel to contain the decoded string.
-    If *fileName* is "", then no file is written. The default is "".
-  
-  **-ignorebadchars** 
-    Indicates to ignore invalid characters in *encodedString*.
-    The default is to return an error when an invalid character is found.
+      **-data** *varName*
+	Specifies a TCL variable to contain the decoded string.
+	If *varName* is "", then no variable is written.  The default is "".
 
-**blt::decode hexadecimal** *encodedString*  ?\ *switches*\ ...?
-  Decodes *encodedString* returning the decoded string. *EncodeString* is a
-  hexadecimal encoded string.  It may contain whitespace, but the number of
-  encoded characters must be a mulitple of 2.  Invalid characters normally
-  return an error unless the **-ignorebadchars** switch is present.  The
-  following switches are available:
+      **-file** *fileName*
+	Specifies the name of a file or channel to contain the decoded string.
+	If *fileName* is "", then no file is written. The default is "".
 
-  **-data** *varName*
-    Specifies a TCL variable to contain the decoded string.
-    If *varName* is "", then no variable is written. The default is "".
+      **-ignorebadchars** 
+	Indicates to ignore invalid characters in *encodedString*.
+	The default is to return an error when an invalid character is found.
 
-  **-file** *fileName*
-    Specifies the name of a file or channel to contain the decoded string.
-    If *fileName* is "", then no file is written. The default is "".
-  
-  **-ignorebadchars** 
-    Indicates to ignore invalid characters in *encodedString*.
-    The default is to return an error when an invalid character is found.
-    
-**blt::encode ascii85** *binaryString*  ?\ *switches*\ ...?
-  Encodes *binaryString* with base64 encoding.  The encoded string is
-  returned. The following switches are available:
+  **blt::decode hexadecimal** *encodedString*  ?\ *switches*\ ...?
+    Decodes *encodedString* returning the decoded string. *EncodeString* is a
+    hexadecimal encoded string.  It may contain whitespace, but the number of
+    encoded characters must be a mulitple of 2.  Invalid characters normally
+    return an error unless the **-ignorebadchars** switch is present.  The
+    following switches are available:
 
-  **-brackets**
-     Indicates to add beginning and ending brackets "<-" and "->"  to
-     the resulting encoded string
-     
-  **-data** *varName*
-    Specifies a TCL variable to contain the encoded string.
-    If *varName* is "", then no variable is written. The default is "".
+      **-data** *varName*
+	Specifies a TCL variable to contain the decoded string.
+	If *varName* is "", then no variable is written. The default is "".
 
-  **-file** *fileName*
-    Specifies the name of a file or channel to contain the encoded string.
-    If *fileName* is "", then no file is written. The default is "".
+      **-file** *fileName*
+	Specifies the name of a file or channel to contain the decoded string.
+	If *fileName* is "", then no file is written. The default is "".
 
-  **-foldzeros**
-    Indicates to encode a 4-byte block of zeros as a single 'z' character.
-    By default, no compression is performed.
+      **-ignorebadchars** 
+	Indicates to ignore invalid characters in *encodedString*.
+	The default is to return an error when an invalid character is found.
 
-  **-foldspaces**
-    Indicates to encode a 4-byte block of spaces as a single 'y' character.
-    By default, no compression is performed.
+  **blt::encode ascii85** *binaryString*  ?\ *switches*\ ...?
+    Encodes *binaryString* with base64 encoding.
+    By default a 4-byte block of zeros is encoded as a single 'z' character.
+    By default a 4-byte block of spaces is encoded as a single 'y' character.
 
-  **-pad** *padString*
-    Specifies a string to prefix to each line of encoded characters.
-    The default is "".
-    
-  **-wrapchars** *wrapString*
-    Specifies a string to append to each line of encoded characters.
-    The default is "\n".
-  
-  **-wraplength** *numChars*
-    Specifies the number of encoded characters on each line.  This does not
-    include the padding or wrap chararacters (see the **-pad** and
-    **-wrapchars** switches). If *numChars* is 0, then no line wrapping
-    is performed. The default is 60.
+    The encoded string is returned. The following switches are available:
 
-**blt::encode base64** *binaryString*  ?\ *switches*\ ...?
-  Encodes *binaryString* with base64 encoding.  The encoded string is
-  returned. The following switches are available:
+      **-brackets**
+	 Indicates to add beginning and ending brackets "<-" and "->"  to
+	 the resulting encoded string
 
-  **-data** *varName*
-    Specifies a TCL variable to contain the encoded string.
-    If *varName* is "", then no variable is written. The default is "".
+      **-data** *varName*
+	Specifies a TCL variable to contain the encoded string.
+	If *varName* is "", then no variable is written. The default is "".
 
-  **-file** *fileName*
-    Specifies the name of a file or channel to contain the encoded string.
-    If *fileName* is "", then no file is written. The default is "".
-  
-  **-pad** *padString*
-    Specifies a string to prefix to each line of encoded characters.
-    The default is "".
-    
-  **-wrapchars** *wrapString*
-    Specifies a string to append to each line of encoded characters.
-    The default is "\n".
-  
-  **-wraplength** *numChars*
-    Specifies the number of encoded characters on each line.  This does not
-    include the padding or wrap chararacters (see the **-pad** and
-    **-wrapchars** switches). If *numChars* is 0, then no line wrapping
-    is performed. The default is 76.
+      **-file** *fileName*
+	Specifies the name of a file or channel to contain the encoded string.
+	If *fileName* is "", then no file is written. The default is "".
 
-**blt::encode hexadecimal** *binaryString*  ?\ *switches*\ ...?
-  Encodes *binaryString* with base64 encoding.  The encoded string is
-  returned. The following switches are available:
+      **-pad** *padString*
+	Specifies a string to prefix to each line of encoded characters.
+	The default is "".
 
-  **-data** *varName*
-    Specifies a TCL variable to contain the encoded string.
-    If *varName* is "", then no variable is written. The default is "".
+      **-wrapchars** *wrapString*
+	Specifies a string to append to each line of encoded characters.
+	The default is "\n".
 
-  **-file** *fileName*
-    Specifies the name of a file or channel to contain the encoded string.
-    If *fileName* is "", then no file is written. The default is "".
-  
-  **-lowercase**
-    Indicates to encode characters A through F as a through f respectively.
-    The default is use upper case characters.
-    
-  **-pad** *padString*
-    Specifies a string to prefix to each line of encoded characters.
-    The default is "".
-    
-  **-wrapchars** *wrapString*
-    Specifies a string to append to each line of encoded characters.
-    The default is "\n".
-  
-  **-wraplength** *numChars*
-    Specifies the number of encoded characters on each line.  This does not
-    include the padding or wrap chararacters (see the **-pad** and
-    **-wrapchars** switches). If *numChars* is 0, then no line wrapping
-    is performed. The default is 60.
+      **-wraplength** *numChars*
+	Specifies the number of encoded characters on each line.  This does not
+	include the padding or wrap chararacters (see the **-pad** and
+	**-wrapchars** switches). If *numChars* is 0, then no line wrapping
+	is performed. The default is 65.
 
-**blt::fdecode ascii85** *fileName*  ?\ *switches*\ ...?
-  Decodes the contents of *fileName* returning the decoded ascii85 string.
-  *FileName* is a file whose contents are ascii85 encoded.  The file may
-  contain whitespace.  Invalid characters normally return an error unless
-  the **-ignorebadchars** switch is present.  The special 'z' and 'y'
-  encode characters are expanded automatically.  The following switches are
-  available:
+  **blt::encode base64** *binaryString*  ?\ *switches*\ ...?
+    Encodes *binaryString* with base64 encoding.  The encoded string is
+    returned. The following switches are available:
 
-  **-data** *varName*
-    Specifies a TCL variable to contain the decoded string.
-    If *varName* is "", then no variable is written.
+      **-data** *varName*
+	Specifies a TCL variable to contain the encoded string.
+	If *varName* is "", then no variable is written. The default is "".
 
-  **-file** *fileName*
-    Specifies the name of a file or channel to contain the decoded string.
-    If *fileName* is "", then no file is written. The default is "".
-  
-  **-ignorebadchars** 
-    Indicates to ignore invalid characters in *encodedString*.
-    The default is to return an error when an invalid character is found.
+      **-file** *fileName*
+	Specifies the name of a file or channel to contain the encoded string.
+	If *fileName* is "", then no file is written. The default is "".
 
-**blt::fdecode base64** *fileName*  ?\ *switches*\ ...?
-  Decodes the contents of *fileName* returning the decoded base64 string.
-  *FileName* is a file whose contents are base64 encoded.  The file may
-  contain whitespace, but the number of encoded characters must be a
-  mulitple of 4.  Invalid characters normally return an error unless the
-  **-ignorebadchars** switch is present. The following switches are
-  available:
+      **-pad** *padString*
+	Specifies a string to prefix to each line of encoded characters.
+	The default is "".
 
-  **-data** *varName*
-    Specifies a TCL variable to contain the decoded string.
-    If *varName* is "", then no variable is written.  The default is "".
+      **-wrapchars** *wrapString*
+	Specifies a string to append to each line of encoded characters.
+	The default is "\n".
 
-  **-file** *fileName*
-    Specifies the name of a file or channel to contain the decoded string.
-    If *fileName* is "", then no file is written. The default is "".
-  
-  **-ignorebadchars** 
-    Indicates to ignore invalid characters in *encodedString*.
-    The default is to return an error when an invalid character is found.
+      **-wraplength** *numChars*
+	Specifies the number of encoded characters on each line.  This does not
+	include the padding or wrap chararacters (see the **-pad** and
+	**-wrapchars** switches). If *numChars* is 0, then no line wrapping
+	is performed. The default is 76.
 
-**blt::fdecode hexadecimal** *fileName*  ?\ *switches*\ ...?
-  Decodes the contents of *fileName* returning the decoded hexadecimal string.
-  *FileName* is a file whose contents are hexadecimal encoded.  The file
-  may contain whitespace, but the number of encoded characters must be a
-  mulitple of 2.  Invalid characters normally return an error unless the
-  **-ignorebadchars** switch is present.  The following switches are
-  available:
+  **blt::encode hexadecimal** *binaryString*  ?\ *switches*\ ...?
+    Encodes *binaryString* with base64 encoding.  The encoded string is
+    returned. The following switches are available:
 
-  **-data** *varName*
-    Specifies a TCL variable to contain the decoded string.
-    If *varName* is "", then no variable is written. The default is "".
+      **-data** *varName*
+	Specifies a TCL variable to contain the encoded string.
+	If *varName* is "", then no variable is written. The default is "".
 
-  **-file** *fileName*
-    Specifies the name of a file or channel to contain the decoded string.
-    If *fileName* is "", then no file is written. The default is "".
-  
-  **-ignorebadchars** 
-    Indicates to ignore invalid characters in *encodedString*.
-    The default is to return an error when an invalid character is found.
-    
-**blt::fencode ascii85** *fileName*  ?\ *switches*\ ...?
-  Encodes the contents of *fileName* with ascii85 encoding returning the
-  encoded string.  *FileName* is a file whose contents are treated as
-  binary.  The encoded string is returned. The following switches are
-  available:
+      **-file** *fileName*
+	Specifies the name of a file or channel to contain the encoded string.
+	If *fileName* is "", then no file is written. The default is "".
 
-  **-brackets**
-     Indicates to add beginning and ending brackets "<-" and "->"  to
-     the resulting encoded string
-     
-  **-data** *varName*
-    Specifies a TCL variable to contain the encoded string.
-    If *varName* is "", then no variable is written. The default is "".
+      **-lowercase**
+	Indicates to encode characters A through F as a through f respectively.
+	The default is use upper case characters.
 
-  **-file** *fileName*
-    Specifies the name of a file or channel to contain the encoded string.
-    If *fileName* is "", then no file is written. The default is "".
+      **-pad** *padString*
+	Specifies a string to prefix to each line of encoded characters.
+	The default is "".
 
-  **-foldzeros**
-    Indicates to encode a 4-byte block of zeros as a single 'z' character.
-    By default, no compression is performed.
+      **-wrapchars** *wrapString*
+	Specifies a string to append to each line of encoded characters.
+	The default is "\n".
 
-  **-foldspaces**
-    Indicates to encode a 4-byte block of spaces as a single 'y' character.
-    By default, no compression is performed.
+      **-wraplength** *numChars*
+	Specifies the number of encoded characters on each line.  This does not
+	include the padding or wrap chararacters (see the **-pad** and
+	**-wrapchars** switches). If *numChars* is 0, then no line wrapping
+	is performed. The default is 60.
 
-  **-pad** *padString*
-    Specifies a string to prefix to each line of encoded characters.
-    The default is "".
-    
-  **-wrapchars** *wrapString*
-    Specifies a string to append to each line of encoded characters.
-    The default is "\n".
-  
-  **-wraplength** *numChars*
-    Specifies the number of encoded characters on each line.  This does not
-    include the padding or wrap chararacters (see the **-pad** and
-    **-wrapchars** switches). If *numChars* is 0, then no line wrapping
-    is performed. The default is 60.
+  **blt::fdecode ascii85** *fileName*  ?\ *switches*\ ...?
+    Decodes the contents of *fileName* returning the decoded ascii85 string.
+    *FileName* is a file whose contents are ascii85 encoded.  The file may
+    contain whitespace.  Invalid characters normally return an error unless
+    the **-ignorebadchars** switch is present.  The special 'z' and 'y'
+    encode characters are expanded automatically.  The following switches are
+    available:
 
-**blt::fencode base64** *fileName*  ?\ *switches*\ ...?
-  Encodes the contents of *fileName* with base64 encoding returning the
-  encoded string.  *FileName* is a file whose contents are treated as
-  binary.  The encoded string is returned. The following switches are
-  available:
+      **-data** *varName*
+	Specifies a TCL variable to contain the decoded string.
+	If *varName* is "", then no variable is written.
 
-  **-data** *varName*
-    Specifies a TCL variable to contain the encoded string.
-    If *varName* is "", then no variable is written. The default is "".
+      **-file** *fileName*
+	Specifies the name of a file or channel to contain the decoded string.
+	If *fileName* is "", then no file is written. The default is "".
 
-  **-file** *fileName*
-    Specifies the name of a file or channel to contain the encoded string.
-    If *fileName* is "", then no file is written. The default is "".
-  
-  **-pad** *padString*
-    Specifies a string to prefix to each line of encoded characters.
-    The default is "".
-    
-  **-wrapchars** *wrapString*
-    Specifies a string to append to each line of encoded characters.
-    The default is "\n".
-  
-  **-wraplength** *numChars*
-    Specifies the number of encoded characters on each line.  This does not
-    include the padding or wrap chararacters (see the **-pad** and
-    **-wrapchars** switches). If *numChars* is 0, then no line wrapping
-    is performed. The default is 76.
+      **-ignorebadchars** 
+	Indicates to ignore invalid characters in *encodedString*.
+	The default is to return an error when an invalid character is found.
 
-**blt::fencode hexadecimal** *fileName*  ?\ *switches*\ ...?
-  Encodes the contents of *fileName* with hexadecimal encoding returning
-  the encoded string.  *FileName* is a file whose contents are treated as
-  binary.  The encoded string is returned. The following switches are
-  available:
+  **blt::fdecode base64** *fileName*  ?\ *switches*\ ...?
+    Decodes the contents of *fileName* returning the decoded base64 string.
+    *FileName* is a file whose contents are base64 encoded.  The file may
+    contain whitespace, but the number of encoded characters must be a
+    mulitple of 4.  Invalid characters normally return an error unless the
+    **-ignorebadchars** switch is present. The following switches are
+    available:
 
-  **-data** *varName*
-    Specifies a TCL variable to contain the encoded string.
-    If *varName* is "", then no variable is written. The default is "".
+      **-data** *varName*
+	Specifies a TCL variable to contain the decoded string.
+	If *varName* is "", then no variable is written.  The default is "".
 
-  **-file** *fileName*
-    Specifies the name of a file or channel to contain the encoded string.
-    If *fileName* is "", then no file is written. The default is "".
-  
-  **-lowercase**
-    Indicates to encode characters A through F as a through f respectively.
-    The default is use upper case characters.
-    
-  **-pad** *padString*
-    Specifies a string to prefix to each line of encoded characters.
-    The default is "".
-    
-  **-wrapchars** *wrapString*
-    Specifies a string to append to each line of encoded characters.
-    The default is "\n".
-  
-  **-wraplength** *numChars*
-    Specifies the number of encoded characters on each line.  This does not
-    include the padding or wrap chararacters (see the **-pad** and
-    **-wrapchars** switches). If *numChars* is 0, then no line wrapping
-    is performed. The default is 60.
+      **-file** *fileName*
+	Specifies the name of a file or channel to contain the decoded string.
+	If *fileName* is "", then no file is written. The default is "".
 
+      **-ignorebadchars** 
+	Indicates to ignore invalid characters in *encodedString*.
+	The default is to return an error when an invalid character is found.
+
+  **blt::fdecode hexadecimal** *fileName*  ?\ *switches*\ ...?
+    Decodes the contents of *fileName* returning the decoded hexadecimal
+    string.  *FileName* is a file whose contents are hexadecimal encoded.
+    The file may contain whitespace, but the number of encoded characters
+    must be a mulitple of 2.  Invalid characters normally return an error
+    unless the **-ignorebadchars** switch is present.  The following
+    switches are available:
+
+      **-data** *varName*
+	Specifies a TCL variable to contain the decoded string.
+	If *varName* is "", then no variable is written. The default is "".
+
+      **-file** *fileName*
+	Specifies the name of a file or channel to contain the decoded string.
+	If *fileName* is "", then no file is written. The default is "".
+
+      **-ignorebadchars** 
+	Indicates to ignore invalid characters in *encodedString*.
+	The default is to return an error when an invalid character is found.
+
+  **blt::fencode ascii85** *fileName*  ?\ *switches*\ ...?
+    Encodes the contents of *fileName* with ascii85 encoding returning the
+    encoded string.  *FileName* is a file whose contents are treated as
+    binary.  The encoded string is returned. The following switches are
+    available:
+
+      **-brackets**
+	 Indicates to add beginning and ending brackets "<-" and "->"  to
+	 the resulting encoded string
+
+      **-data** *varName*
+	Specifies a TCL variable to contain the encoded string.
+	If *varName* is "", then no variable is written. The default is "".
+
+      **-file** *fileName*
+	Specifies the name of a file or channel to contain the encoded string.
+	If *fileName* is "", then no file is written. The default is "".
+
+      **-foldzeros**
+	Indicates to encode a 4-byte block of zeros as a single 'z' character.
+	By default, no compression is performed.
+
+      **-foldspaces**
+	Indicates to encode a 4-byte block of spaces as a single 'y' character.
+	By default, no compression is performed.
+
+      **-pad** *padString*
+	Specifies a string to prefix to each line of encoded characters.
+	The default is "".
+
+      **-wrapchars** *wrapString*
+	Specifies a string to append to each line of encoded characters.
+	The default is "\n".
+
+      **-wraplength** *numChars*
+	Specifies the number of encoded characters on each line.  This does not
+	include the padding or wrap chararacters (see the **-pad** and
+	**-wrapchars** switches). If *numChars* is 0, then no line wrapping
+	is performed. The default is 60.
+
+  **blt::fencode base64** *fileName*  ?\ *switches*\ ...?
+    Encodes the contents of *fileName* with base64 encoding returning the
+    encoded string.  *FileName* is a file whose contents are treated as
+    binary.  The encoded string is returned. The following switches are
+    available:
+
+      **-data** *varName*
+	Specifies a TCL variable to contain the encoded string.
+	If *varName* is "", then no variable is written. The default is "".
+
+      **-file** *fileName*
+	Specifies the name of a file or channel to contain the encoded string.
+	If *fileName* is "", then no file is written. The default is "".
+
+      **-pad** *padString*
+	Specifies a string to prefix to each line of encoded characters.
+	The default is "".
+
+      **-wrapchars** *wrapString*
+	Specifies a string to append to each line of encoded characters.
+	The default is "\n".
+
+      **-wraplength** *numChars*
+	Specifies the number of encoded characters on each line.  This does not
+	include the padding or wrap chararacters (see the **-pad** and
+	**-wrapchars** switches). If *numChars* is 0, then no line wrapping
+	is performed. The default is 76.
+
+  **blt::fencode hexadecimal** *fileName*  ?\ *switches*\ ...?
+    Encodes the contents of *fileName* with hexadecimal encoding returning
+    the encoded string.  *FileName* is a file whose contents are treated as
+    binary.  The encoded string is returned. The following switches are
+    available:
+
+      **-data** *varName*
+	Specifies a TCL variable to contain the encoded string.
+	If *varName* is "", then no variable is written. The default is "".
+
+      **-file** *fileName*
+	Specifies the name of a file or channel to contain the encoded string.
+	If *fileName* is "", then no file is written. The default is "".
+
+      **-lowercase**
+	Indicates to encode characters A through F as a through f respectively.
+	The default is use upper case characters.
+
+      **-pad** *padString*
+	Specifies a string to prefix to each line of encoded characters.
+	The default is "".
+
+      **-wrapchars** *wrapString*
+	Specifies a string to append to each line of encoded characters.
+	The default is "\n".
+
+      **-wraplength** *numChars*
+	Specifies the number of encoded characters on each line.  This does not
+	include the padding or wrap chararacters (see the **-pad** and
+	**-wrapchars** switches). If *numChars* is 0, then no line wrapping
+	is performed. The default is 60.
 
 EXAMPLE
 -------
