@@ -107,6 +107,7 @@
 #ifdef WIN32
   #define STRICT
   #define WIN32_LEAN_AND_MEAN
+  #undef ControlMask
   #include <windows.h>
   #undef STRICT
   #undef WIN32_LEAN_AND_MEAN

@@ -275,3 +275,12 @@ Building BLT with Borland bcc55 and Borland compiled Tcl/Tk libraries.
    cd demos
    bltwish.exe graph1.tcl
 
+
+======================================================================
+My windows mingw64 build commands:
+mkdir build
+cd build
+
+ ../configure  --with-tcl=/usr/local/tcl/lib --with-tk=/usr/local/tcl/lib --with-tcllibdir=/usr/local/tcl/bin --with-tklibdir=/usr/local/tcl/bin --with-freetype2incdir=/mingw64/include/freetype2 --with-freetype2libdir=/mingw64/lib
+
+make -j10 CFLAGS='-pipe -O3 -std=gnu17'

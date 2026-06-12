@@ -182,7 +182,7 @@ CreateGC()
     XGCValuesEx *gcPtr;
 
     /* Tk will deallocate the GC with XFreeGC. So use TCL memry allocator. */
-    gcPtr = (XGCValuesEx *)TclpAlloc(sizeof(XGCValuesEx));
+    gcPtr = (XGCValuesEx *)Tcl_Alloc(sizeof(XGCValuesEx));
     if (gcPtr == NULL) {
         return NULL;
     }

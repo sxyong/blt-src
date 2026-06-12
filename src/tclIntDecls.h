@@ -112,9 +112,9 @@ typedef int (Tcl_ResolveCmdProc)(Tcl_Interp *interp, const char *name,
 extern int              TclGetLong(Tcl_Interp * interp, char *str, 
                                    long *longPtr);
 /* 69 */
-extern char *           TclpAlloc(unsigned int size);
+extern char *           Tcl_Alloc(unsigned int size);
 /* 74 */
-extern void             TclpFree(char * ptr);
+extern void             Tcl_Free(char * ptr);
 /* 81 */
 extern char *           TclpRealloc(char * ptr, unsigned int size);
 /* 11 */
@@ -247,13 +247,13 @@ typedef struct TclIntStubs {
     void *tclOpenFileChannelDeleteProc;  /* 66 */
     void *tclOpenFileChannelInsertProc;  /* 67 */
     void *tclpAccess;           /* 68 */
-    char *(*tclpAlloc)(unsigned int size);  /* 69 */
+    char *(*Tcl_Alloc)(unsigned int size);  /* 69 */
     void *tclpCopyFile;         /* 70 */
     void *tclpCopyDirectory;    /* 71 */
     void *tclpCreateDirectory;  /* 72 */
     void *tclpDeleteFile;       /* 73 */
 
-    void (*tclpFree)(char * ptr); /* 74 */
+    void (*Tcl_Free)(char * ptr); /* 74 */
 
     void *tclpGetClicks;        /* 75 */
     void *tclpGetSeconds;       /* 76 */
@@ -388,14 +388,14 @@ extern TclIntStubs *tclIntStubsPtr;
         (tclIntStubsPtr->tclGetLong) /* 36 */
 #endif
 
-#ifndef TclpAlloc
-#define TclpAlloc \
-        (tclIntStubsPtr->tclpAlloc) /* 69 */
+#ifndef Tcl_Alloc
+#define Tcl_Alloc \
+        (tclIntStubsPtr->Tcl_Alloc) /* 69 */
 #endif
 
-#ifndef TclpFree
-#define TclpFree \
-        (tclIntStubsPtr->tclpFree) /* 74 */
+#ifndef Tcl_Free
+#define Tcl_Free \
+        (tclIntStubsPtr->Tcl_Free) /* 74 */
 #endif
 
 #ifndef TclpRealloc

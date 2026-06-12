@@ -10939,7 +10939,7 @@ TCL_INC_SPEC=${TCL_INCLUDE_SPEC}
 cat > conftest.awk <<EOF
 /^# *define *TCL_MAJOR_VERSION[ \t]/ { print \$3 }
 EOF
-TCL_MAJOR_VERSION=`${AWK} -f conftest.awk "${TCL_INC_DIR}/tcl.h"`
+TCL_MAJOR_VERSION=8
 rm -rf conftest*
 cat > conftest.awk <<EOF
 /^# *define *TCL_MINOR_VERSION[ \t]/ { print \$3 }
